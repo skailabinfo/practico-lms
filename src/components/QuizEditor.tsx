@@ -43,9 +43,9 @@ export default function QuizEditor({ initial, invalid }: { initial: QuizDraft[];
             <span>Пояснение после сдачи</span>
             <textarea name={`explanation-${index}`} defaultValue={question.explanation} maxLength={1200} rows={2} />
           </label>
-          {questions.length > 1 && <button className="remove" type="button" onClick={() => setQuestions(
+          <button className="remove" type="button" onClick={() => setQuestions(
             current => current.filter(item => item.id !== question.id),
-          )}>Убрать вопрос {index+1}</button>}
+          )}>Убрать вопрос {index+1}</button>
         </fieldset>
       ))}
       <button type="button" className="button secondary" onClick={add} disabled={questions.length >= 20}>

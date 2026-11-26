@@ -2,6 +2,7 @@
 import { ArrowLeft, BookOpen, Plus, UserPlus, Users } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
+import Progress from '@/components/Progress.astro';
 import Notice from '@/components/Notice.astro';
 import { activateAssignment, addMember, assignCourse, getGroup, listCourses, resendInvite, revokeMember, scheduleLesson } from '@/server/admin.ts';
 import { dateInput, displayDate } from '@/server/display.ts';
@@ -42,7 +43,7 @@ if (Astro.request.method === 'POST') {
 }
 const [data,courses] = await Promise.all([getGroup(id),listCourses(true)]);
 if (!data) return inaccessible();
-const { group, assignments, members, lessons, attempts } = data;
+const { group, assignments, members, lessons, attempts, progress } = data;
 const readyCourses = courses.filter(course => !assignments.some(assignment => assignment.course_id === course.id));
 const hasActive = assignments.some(assignment => assignment.status === 'active');
 const statusLabel: Record<string,string> = {
@@ -105,6 +106,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
               {members.map(member => {
                 const history = attempts.filter(attempt => attempt.user_id === member.id);
                 const latest = history[0];
+                const courses = progress.filter(item => item.user_id === member.id);
                 return <li class="stack-small">
                   <div class="toolbar">
                     <div class="member-title"><h3>{member.name}</h3><p class="meta">{member.email}</p></div>
@@ -115,11 +117,19 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                       {member.mail_status && <span class:list={['status',{ good:member.mail_status === 'sent',problem:member.mail_status === 'failed' }]}>{statusLabel[member.mail_status]}</span>}
                     </div>
                   </div>
-                  {latest && <p><strong>Последний результат: {latest.score} из {latest.maximum}</strong> · {latest.title}</p>}
+                  {member.retry_at && <p class="hint">Следующая попытка отправки: {displayDate(member.retry_at,group.timezone)}.</p>}
+                  {courses.length > 0 && <div class="stack-small member-progress">
+                    {courses.map(item => <div class="stack-small">
+                      <strong>{item.course_title}</strong>
+                      <Progress completed={item.completed} total={item.total} />
+                      {item.last_activity && <p class="hint">Последняя активность: {displayDate(item.last_activity,group.timezone)}</p>}
+                    </div>)}
+                  </div>}
+                  {latest && <p><strong>Последний результат: {latest.score} из {latest.maximum}</strong> · {latest.title} · редакция {latest.version}</p>}
                   {history.length > 1 && <details>
                     <summary class="crumb">История попыток</summary>
                     <ul class="list">
-                      {history.map(item => <li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · {displayDate(item.submitted_at,group.timezone)}</li>)}
+                      {history.map(item => <li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · редакция {item.version} · {displayDate(item.submitted_at,group.timezone)}</li>)}
                     </ul>
                   </details>}
                   {!member.revoked_at && group.status === 'active' && <div class="actions">

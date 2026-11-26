@@ -27,6 +27,8 @@ jobs:
           --health-retries 20
       mailpit:
         image: axllent/mailpit:v1.27.8
+        env:
+          MP_ENABLE_CHAOS: "true"
         ports:
           - 11025:1025
           - 18025:8025
@@ -58,3 +60,7 @@ jobs:
             sleep 1
           done
           npm run test:e2e || { cat /tmp/practico-server.log; exit 1; }
+          kill "$server_pid"
+          wait "$server_pid" || true
+          trap - EXIT
+          npm run test:mail-retry

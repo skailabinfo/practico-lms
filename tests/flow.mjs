@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
@@ -162,6 +163,17 @@ try {
 
   await admin.getByRole('link',{ name:'Добавить урок',exact:true }).click();
   await admin.getByLabel('Название урока').fill(locked);
+  await admin.getByRole('button',{ name:'Сохранить черновик',exact:true }).click();
+  await shown(admin,'Черновик сохранен.',{ exact:true });
+  const draftPath = new URL(admin.url()).pathname;
+  assert.match(draftPath,/\/lessons\/[a-f0-9-]{36}$/);
+  await open(admin,coursePath);
+  const draftRow = admin.getByRole('listitem').filter({ hasText:locked });
+  await draftRow.getByText('Черновик',{ exact:true }).waitFor();
+  await draftRow.getByRole('link',{ name:locked,exact:true }).click();
+  assert.equal(await admin.getByLabel('Название урока').inputValue(),locked);
+  await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
+  await shown(admin,'Добавьте видео, конспект или квиз.',{ exact:true });
   await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill('## Скрытый до открытия\n\nМатериалы второго урока.');
   await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
   await shown(admin,locked,{ exact:true });
@@ -260,6 +272,120 @@ try {
   assert.equal((await student.request.get(resultPath)).status(),200);
   console.log('PASS participant: single-use activation, mobile and keyboard quiz 2/2, idempotent submission, administrator result and progress after login');
 
+  await open(admin,coursePath);
+  await admin.getByRole('link',{ name:lesson,exact:true }).click();
+  const editorPath = new URL(admin.url()).pathname;
+  const editorToken = await admin.locator('[name=edit_token]').inputValue();
+  const draftMarkdown = '## Проверка в редакции 2\n\n[Полезный источник](https://example.test/guide)\n\n'
+    + '[Небезопасная ссылка](javascript:alert(1))\n\n<script id="test-preview-script">alert(1)</script>';
+  await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill(draftMarkdown);
+  const updatedPrompt = 'Как выбрать следующий рабочий процесс?';
+  const quizEditor = admin.getByRole('group',{ name:'Вопрос 1',exact:true });
+  await quizEditor.getByLabel('Формулировка').fill(updatedPrompt);
+  await quizEditor.getByLabel('Пояснение после сдачи').fill('Пояснение для второй редакции.');
+  const preview = admin.getByRole('region',{ name:'Предпросмотр конспекта',exact:true });
+  await admin.getByRole('button',{ name:'Обновить предпросмотр',exact:true }).click();
+  await preview.getByRole('heading',{ name:'Проверка в редакции 2',exact:true }).waitFor();
+  assert.equal(await preview.getByRole('link',{ name:'Полезный источник' }).getAttribute('href'),'https://example.test/guide');
+  assert.equal(await preview.locator('[data-preview-content]').locator('script, [href^="javascript:"]').count(),0);
+  await shot(admin,'06-draft-preview');
+  await admin.setViewportSize({ width:390,height:844 });
+  assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true);
+  const switcher = admin.getByRole('group',{ name:'Режим конспекта',exact:true });
+  await switcher.getByText('Предпросмотр',{ exact:true }).click();
+  await preview.getByRole('heading',{ name:'Проверка в редакции 2' }).waitFor();
+  assert.equal(await admin.getByLabel('Конспект (Markdown)',{ exact:true }).isVisible(),false);
+  await switcher.getByText('Редактор',{ exact:true }).click();
+  assert.equal(await admin.getByLabel('Конспект (Markdown)',{ exact:true }).isVisible(),true);
+  await admin.setViewportSize({ width:1440,height:950 });
+  await admin.getByRole('button',{ name:'Сохранить черновик',exact:true }).click();
+  await shown(admin,'Есть неопубликованные правки',{ exact:true });
+  await open(admin,editorPath);
+  assert.equal(await admin.getByLabel('Конспект (Markdown)',{ exact:true }).inputValue(),draftMarkdown);
+  assert.equal(await quizEditor.getByLabel('Формулировка').inputValue(),updatedPrompt);
+  assert.equal((await replay(admin,editorPath,{ action:'draft',edit_token:editorToken,title:'Старая вкладка',notes_format:'markdown' })).status(),409);
+
+  assert.equal((await student.request.get(editorPath)).status(),404);
+  const blockedPreview = await student.request.post('/admin/notes-preview',{
+    form:{ notes:'## Тест',notes_format:'markdown' }, headers:{ origin }, maxRedirects:0,
+  });
+  assert.equal(blockedPreview.status(),404);
+  await open(student,lessonPath);
+  await student.getByRole('heading',{ name:'Выбор задачи',exact:true }).waitFor();
+  assert.equal(await student.getByText(updatedPrompt,{ exact:false }).count(),0);
+
+  await admin.getByRole('button',{ name:'Опубликовать редакцию',exact:true }).click();
+  await shown(admin,'Редакция 2 · с квизом',{ exact:true });
+  await open(student,lessonPath);
+  await student.getByRole('heading',{ name:'Проверка в редакции 2',exact:true }).waitFor();
+  assert.equal(await student.locator('#test-preview-script, [href^="javascript:"]').count(),0);
+  assert.equal((await replay(student,lessonPath,{ ...form,submission_id:randomUUID() })).status(),400);
+  const replayedOld = await replay(student,lessonPath,form);
+  assert.equal(replayedOld.headers().location,resultPath+'#result');
+
+  await student.getByRole('radio',{ name:'С повторяющейся задачи с проверяемым результатом',exact:true }).check();
+  await student.getByRole('radio',{ name:'Принять без проверки',exact:true }).check();
+  await student.getByRole('button',{ name:'Сдать квиз' }).click();
+  await student.locator('#result').getByText('1 из 2',{ exact:true }).waitFor();
+  const history = await db.query(
+    `SELECT r.version,q.score FROM quiz_attempts q JOIN lesson_revisions r ON r.id=q.revision_id
+     WHERE q.assignment_id=$1 ORDER BY r.version`, [assignmentA],
+  );
+  assert.deepEqual(history.rows,[{ version:1,score:2 },{ version:2,score:1 }]);
+  await open(student,resultPath);
+  await student.locator('#result').getByText('2 из 2',{ exact:true }).waitFor();
+  await shown(student,explanation,{ exact:true });
+  await open(admin,groupA);
+  await shown(admin,'1 из 2 уроков пройдено',{ exact:true });
+  await admin.getByText('История попыток',{ exact:true }).click();
+  await shown(admin,'редакция 1',{ exact:false });
+  await shown(admin,'редакция 2',{ exact:false });
+  await shot(admin,'07-quiz-history');
+  console.log('PASS revisions: saved drafts, sanitized desktop/mobile preview, atomic publication, stale form rejection and both results preserved');
+
+  const htmlNotes = `<!doctype html><html><head><style>
+    .exercise-card { background:rgb(233,241,252); padding:20px; border-radius:16px; }
+    h1 { color:rgb(0,95,204); }
+    .exercise-card { background-image:url(https://example.test/external-style-image.png); }
+    </style></head><body>
+    <section class="exercise-card" onclick="alert(1)">
+      <h2>Упражнение в HTML</h2><p>Выберите цель и запишите критерий успеха.</p>
+      <details><summary>Подсказка</summary><p>Проверьте результат на трех примерах.</p></details>
+      <a href="https://example.test/guide">Открыть источник</a>
+    </section>
+    <script id="unsafe-html-script">alert(1)</script><meta http-equiv="refresh" content="0;url=https://example.test">
+    </body></html>`;
+  await open(admin,editorPath);
+  await admin.getByLabel('Формат конспекта').selectOption('html');
+  await admin.getByLabel('Конспект (HTML)',{ exact:true }).fill(htmlNotes);
+  await admin.getByRole('button',{ name:'Обновить предпросмотр',exact:true }).click();
+  const previewFrame = admin.frameLocator('iframe[title="HTML-конспект"]');
+  await previewFrame.getByRole('heading',{ name:'Упражнение в HTML' }).waitFor();
+  assert.equal(await previewFrame.locator('.exercise-card').evaluate(node => getComputedStyle(node).backgroundColor),'rgb(233, 241, 252)');
+  assert.equal(await previewFrame.locator('script, [onclick], meta[http-equiv=refresh]').count(),0);
+  assert.equal(await previewFrame.getByRole('link',{ name:'Открыть источник' }).getAttribute('rel'),'noopener noreferrer');
+  assert.notEqual(await admin.locator('h1').evaluate(node => getComputedStyle(node).color),'rgb(0, 95, 204)');
+  await shot(admin,'08-html-preview');
+  await admin.getByRole('button',{ name:'Сохранить черновик' }).click();
+  await open(admin,editorPath);
+  assert.equal(await admin.getByLabel('Формат конспекта').inputValue(),'html');
+  assert.equal(await admin.getByLabel('Конспект (HTML)',{ exact:true }).inputValue(),htmlNotes);
+  await open(student,lessonPath);
+  assert.equal(await student.locator('iframe[title="HTML-конспект"]').count(),0);
+  await admin.getByRole('button',{ name:'Опубликовать редакцию' }).click();
+  await shown(admin,'Редакция 3 · с квизом',{ exact:true });
+  await open(student,lessonPath);
+  const publishedFrame = student.frameLocator('iframe[title="HTML-конспект"]');
+  await publishedFrame.getByRole('heading',{ name:'Упражнение в HTML' }).waitFor();
+  assert.equal(await publishedFrame.locator('.exercise-card').evaluate(node => getComputedStyle(node).backgroundColor),'rgb(233, 241, 252)');
+  await publishedFrame.getByText('Подсказка',{ exact:true }).click();
+  await publishedFrame.getByText('Проверьте результат на трех примерах.',{ exact:true }).waitFor();
+  await student.setViewportSize({ width:390,height:844 });
+  assert.equal(await student.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true);
+  await student.setViewportSize({ width:1440,height:950 });
+  assert.equal((await student.request.get(resultPath)).status(),200);
+  console.log('PASS HTML notes: complete document and CSS, isolation, persisted format, matching student view and history');
+
   await open(admin,groupB);
   const assignmentB = await assign(admin,courseId);
   await admin.getByText('Расписание уроков',{ exact:true }).click();
@@ -274,7 +400,6 @@ try {
   assert.notEqual(previousLink,replacement);
   const other = await page();
   assert.equal((await other.request.get(previousLink)).status(),404);
-  const { createHash } = await import('node:crypto');
   const hash = createHash('sha256').update(new URL(replacement).searchParams.get('token')).digest('hex');
   await db.query("UPDATE invitations SET expires_at=now()-interval '1 minute' WHERE token_hash=$1",[hash]);
   assert.equal((await other.request.get(replacement)).status(),404);

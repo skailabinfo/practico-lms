@@ -1,0 +1,83 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import NotesEditor from '@/components/NotesEditor.astro';
+import QuizEditor from '@/components/QuizEditor.tsx';
+import { getLessonEditor, readEditorForm, writeLesson } from '@/server/lesson-editor.ts';
+import { readNotes, readNotesFormat, renderNotes } from '@/server/notes.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const { courseId, lessonId: route } = Astro.params;
+if (!isUuid(courseId) || (route !== 'new' && !isUuid(route))) return inaccessible();
+
+const lessonId = route === 'new' ? null : route;
+const coursePath = `/admin/courses/${courseId}`;
+const editorPath = `${coursePath}/lessons`;
+const data = await getLessonEditor(courseId,lessonId);
+if (!data) return inaccessible();
+const { course, version, hasDraft } = data;
+let content = data.content;
+let editToken = data.editToken;
+let issue: FormIssue | undefined;
+let previewMode = false;
+let html = renderNotes(content.notes,content.notesFormat);
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = field(form,'action');
+  if (!['draft','publish','preview'].includes(action)) return inaccessible();
+  content = readEditorForm(form);
+  editToken = field(form,'edit_token');
+  previewMode = action === 'preview';
+  const result = await runForm(async () => {
+    const format = readNotesFormat(field(form,'notes_format'));
+    html = renderNotes(readNotes(content.notes,format),format);
+    if (previewMode) return new Response(null);
+    const id = await writeLesson(courseId,lessonId,form,action === 'publish');
+    return seeOther(action === 'publish' ? `${coursePath}?published=lesson` : `${editorPath}/${id}?saved=draft`);
+  }, error => { issue = error; });
+  if (result && !previewMode) return result;
+  if (!result) Astro.response.status = issue?.field === 'edit_token' ? 409 : 400;
+}
+
+const heading = lessonId ? 'Редактор урока' : 'Новый урок';
+const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchParams.get('saved') === 'draft';
+---
+<Shell title={heading}>
+  <div class="container page">
+    <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
+    <header class="page-heading">
+      <h1>{heading}</h1>
+      <p>{course.title}</p>
+      <div class="actions">
+        {version && <span class="status good">Опубликована редакция {version}</span>}
+        {hasDraft && <span class="status pending">{version ? 'Есть неопубликованные правки' : 'Черновик'}</span>}
+      </div>
+    </header>
+    <form method="post" action={`${editorPath}/${route}`} class="form">
+      <input type="hidden" name="edit_token" value={editToken} />
+      <Notice message={issue?.message} error />
+      <Notice message={saved ? 'Черновик сохранен.' : previewMode && !issue ? 'Предпросмотр обновлен.' : undefined} />
+      {issue?.field === 'edit_token' && <a class="crumb" href={`${editorPath}/${route}`}>Открыть сохраненную версию</a>}
+      <section class="panel stack">
+        <h2>Материалы</h2>
+        <div class="lesson-meta-fields">
+          <Field name="title" label="Название урока" value={content.title} required max={160} issue={issue} />
+          <Field name="video" label="Ссылка на YouTube" value={content.video} type="url" max={600} issue={issue} />
+        </div>
+        <NotesEditor notes={content.notes} format={content.notesFormat} html={html} previewMode={previewMode} issue={issue} />
+      </section>
+      <div class="panel reading">
+        <QuizEditor client:load initial={content.quiz} invalid={issue?.field === 'quiz'} />
+      </div>
+      {course.status === 'published' && <p class="hint">Публикация обновит урок во всех группах с активным назначением курса.</p>}
+      <div class="actions">
+        <button class="button secondary" type="submit" name="action" value="draft" formnovalidate>Сохранить черновик</button>
+        <button class="button" type="submit" name="action" value="publish">{version ? 'Опубликовать редакцию' : 'Опубликовать урок'}</button>
+      </div>
+    </form>
+  </div>
+</Shell>

@@ -151,9 +151,12 @@ export function startMailWorker() {
           if (!result.accepted.length) throw new Error('SMTP rejected recipient');
         });
         await finish('sent', null);
-      } catch {
-        console.error('mail_send_failed', job.id);
-        await finish('failed', 'SMTP_ERROR');
+      } catch (error) {
+        const responseCode = error && typeof error === 'object' && 'responseCode' in error ? error.responseCode : null;
+        const code = typeof responseCode === 'number' && Number.isInteger(responseCode) && responseCode >= 400 && responseCode < 600
+          ? `SMTP_${responseCode}` : 'SMTP_ERROR';
+        console.error('mail_send_failed', job.id, code);
+        await finish('failed', code);
       }
     } catch {
       console.error('mail_worker_error');

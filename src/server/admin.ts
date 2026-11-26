@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { enqueueAccess } from './mail.ts';
-import { buildQuiz, quizDraft } from './quiz.ts';
-import { FieldError, field, isUuid, localDate, readEmail, readText, readTimezone, youtubeId } from './validation.ts';
+import { FieldError, field, isUuid, localDate, readEmail, readText, readTimezone } from './validation.ts';
 
 export type Group = { id: string; name: string; timezone: string; status: 'active' | 'archived' };
 export type Course = { id: string; title: string; description: string; status: 'draft' | 'published' | 'archived' };
@@ -37,35 +36,16 @@ export async function createCourse(form: FormData) {
 export async function getCourse(id: string) {
   const { rows: [course] } = await db.query<Course>('SELECT * FROM courses WHERE id=$1', [id]);
   if (!course) return null;
-  const { rows: lessons } = await db.query<{ id: string; title: string; position: number; has_quiz: boolean }>(
-    `SELECT l.id,l.position,r.title,jsonb_array_length(r.quiz)>0 AS has_quiz FROM lessons l
-     JOIN lesson_revisions r ON r.id=l.published_revision_id WHERE l.course_id=$1 ORDER BY l.position`, [id],
+  const { rows: lessons } = await db.query<{
+    id: string; title: string; position: number; version: number | null; has_draft: boolean; has_quiz: boolean;
+  }>(
+    `SELECT l.id,l.position,r.version,COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS title,
+            d.lesson_id IS NOT NULL AS has_draft, COALESCE(jsonb_array_length(r.quiz)>0,false) AS has_quiz
+     FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
+     LEFT JOIN lesson_drafts d ON d.lesson_id=l.id
+     WHERE l.course_id=$1 ORDER BY l.position`, [id],
   );
   return { course, lessons };
-}
-
-export async function publishLesson(id: string, form: FormData) {
-  const title = readText(form, 'title', 'Название урока');
-  const video = youtubeId(field(form, 'video').trim());
-  const markdown = field(form, 'markdown');
-  if (markdown.length > 40000) throw new FieldError('Конспект должен содержать до 40 000 символов.', 'markdown');
-  const quiz = buildQuiz(quizDraft(form));
-  if (!video && !markdown.trim() && !quiz.length) {
-    throw new FieldError('Добавьте видео, конспект или квиз.', 'markdown');
-  }
-  await transaction(async connection => {
-    const { rows: [course] } = await connection.query<Course>('SELECT * FROM courses WHERE id=$1 FOR UPDATE', [id]);
-    if (!course || course.status === 'archived') throw new FieldError('Курс недоступен.');
-    const { rows: [lesson] } = await connection.query<{ id: string }>(
-      `INSERT INTO lessons (course_id,position)
-       SELECT $1,COALESCE(max(position),0)+1 FROM lessons WHERE course_id=$1 RETURNING id`, [id],
-    );
-    const { rows: [revision] } = await connection.query<{ id: string }>(
-      `INSERT INTO lesson_revisions (lesson_id,version,title,video_id,markdown,quiz)
-       VALUES ($1,1,$2,$3,$4,$5) RETURNING id`, [lesson.id,title,video,markdown,JSON.stringify(quiz)],
-    );
-    await connection.query('UPDATE lessons SET published_revision_id=$2 WHERE id=$1', [lesson.id,revision.id]);
-  });
 }
 
 export async function publishCourse(id: string) {
@@ -203,16 +183,17 @@ export async function scheduleLesson(groupId: string, form: FormData) {
 export async function getGroup(id: string) {
   const { rows: [group] } = await db.query<Group>('SELECT * FROM groups WHERE id=$1', [id]);
   if (!group) return null;
-  const [assignments, members, lessons, attempts] = await Promise.all([
+  const [assignments, members, lessons, attempts, progress] = await Promise.all([
     db.query<{ id: string; course_id: string; title: string; status: 'draft' | 'active' | 'archived' }>(
       `SELECT a.id,a.course_id,c.title,a.status FROM course_assignments a JOIN courses c ON c.id=a.course_id
        WHERE a.group_id=$1 ORDER BY a.created_at,a.id`, [id],
     ),
-    db.query<{ id: string; name: string; email: string; activated_at: Date | null; revoked_at: Date | null; mail_status: string | null }>(
-      `SELECT u.id,u.name,u.email,u.activated_at,m.revoked_at,o.status AS mail_status
+    db.query<{ id: string; name: string; email: string; activated_at: Date | null; revoked_at: Date | null; mail_status: string | null; retry_at: Date | null }>(
+      `SELECT u.id,u.name,u.email,u.activated_at,m.revoked_at,o.status AS mail_status,
+              CASE WHEN o.status='failed' AND o.attempts<5 THEN o.due_at END AS retry_at
        FROM group_memberships m JOIN "user" u ON u.id=m.user_id
        LEFT JOIN LATERAL (
-         SELECT o.status FROM email_outbox o JOIN course_assignments a ON a.id=o.assignment_id
+         SELECT o.status,o.attempts,o.due_at FROM email_outbox o JOIN course_assignments a ON a.id=o.assignment_id
          WHERE o.user_id=u.id AND a.group_id=m.group_id ORDER BY o.created_at DESC,o.id LIMIT 1
        ) o ON true WHERE m.group_id=$1 ORDER BY m.added_at,u.id`, [id],
     ),
@@ -222,11 +203,23 @@ export async function getGroup(id: string) {
         LEFT JOIN lesson_releases s ON s.assignment_id=a.id AND s.lesson_id=l.id
         WHERE a.group_id=$1 ORDER BY l.position`, [id],
     ),
-    db.query<{ user_id: string; title: string; course_title: string; score: number; maximum: number; submitted_at: Date }>(
-      `SELECT q.user_id,r.title,c.title AS course_title,q.score,q.maximum,q.submitted_at FROM quiz_attempts q
+    db.query<{ user_id: string; title: string; course_title: string; version: number; score: number; maximum: number; submitted_at: Date }>(
+      `SELECT q.user_id,r.title,c.title AS course_title,r.version,q.score,q.maximum,q.submitted_at FROM quiz_attempts q
         JOIN course_assignments a ON a.id=q.assignment_id JOIN lesson_revisions r ON r.id=q.revision_id
         JOIN courses c ON c.id=a.course_id WHERE a.group_id=$1 ORDER BY q.submitted_at DESC,q.id`, [id],
     ),
+    db.query<{ user_id: string; course_title: string; total: number; completed: number; last_activity: Date | null }>(
+      `SELECT m.user_id,c.title AS course_title,count(l.id)::int AS total,count(p.completed_at)::int AS completed,
+              max(GREATEST(p.visited_at,p.completed_at,q.last_attempt)) AS last_activity
+       FROM group_memberships m JOIN course_assignments a ON a.group_id=m.group_id AND a.status='active'
+       JOIN courses c ON c.id=a.course_id
+       LEFT JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL
+       LEFT JOIN lesson_progress p ON p.user_id=m.user_id AND p.assignment_id=a.id AND p.lesson_id=l.id
+       LEFT JOIN LATERAL (
+         SELECT max(submitted_at) AS last_attempt FROM quiz_attempts WHERE assignment_id=a.id AND user_id=m.user_id
+       ) q ON true
+       WHERE m.group_id=$1 GROUP BY m.user_id,a.id,c.title ORDER BY a.created_at,a.id`, [id],
+    ),
   ]);
-  return { group, assignments: assignments.rows, members: members.rows, lessons: lessons.rows, attempts: attempts.rows };
+  return { group, assignments: assignments.rows, members: members.rows, lessons: lessons.rows, attempts: attempts.rows, progress: progress.rows };
 }

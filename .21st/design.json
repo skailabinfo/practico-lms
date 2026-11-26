@@ -8,7 +8,7 @@
     "typography":{"family":"Inter Variable","headingFamily":"Manrope Variable"},"radius":{"panel":"24px","input":"10px","action":"999px"},
     "spacing":{"container":"1200px","reading":"760px","unit":"4px"},"density":"comfortable"
   },
-  "components":{"installed":[],"preferredPrimitives":["Native forms, buttons, links and fieldsets"],"patterns":["Vertical lesson path with scheduled and accessible rows"]},
+  "components":{"installed":[],"preferredPrimitives":["Native forms, buttons, links and fieldsets"],"patterns":["Vertical lesson path with scheduled and accessible rows","Markdown and HTML notes editor and adjacent rendered preview with a compact mobile switch"]},
   "constraints":{"must":["Preserve original Practico logo","Cyrillic local fonts","Visible violet focus","Read at 320px","SSR for protected content"],"avoid":["Decorative badges and motion","Color-only status","Placeholder marketing"]},
   "decisions":[{"area":"Lesson timeline","references":["Lesson Path 43995","Onboarding Timeline 29486"],"decision":"Use compact vertical status markers with Practico program rows, dates and a light-blue current lesson."}]
 }

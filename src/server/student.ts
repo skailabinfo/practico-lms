@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { gradeQuiz, publicQuiz, type QuizQuestion } from './quiz.ts';
+import type { NotesFormat } from './notes.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
@@ -11,10 +12,10 @@ export type LessonRow = {
   completed_at: Date | null; visited_at: Date | null;
 };
 type Lesson = {
-  revision_id: string; course_id: string; title: string; video_id: string | null; markdown: string; quiz: QuizQuestion[];
+  revision_id: string; course_id: string; title: string; video_id: string | null; notes: string; notes_format: NotesFormat; quiz: QuizQuestion[];
 };
 type Attempt = {
-  id: string; revision_id: string; answers: Record<string, string>; score: number; maximum: number;
+  id: string; revision_id: string; version: number; answers: Record<string, string>; score: number; maximum: number;
   quiz: QuizQuestion[];
 };
 
@@ -58,7 +59,7 @@ export async function program(userId: string, assignmentId: string) {
 
 async function readLesson(userId: string, assignmentId: string, lessonId: string, connection?: PoolClient) {
   const { rows: [lesson] } = await (connection ?? db).query<Lesson>(
-    `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,r.markdown,r.quiz ${authorized}
+    `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,r.notes,r.notes_format,r.quiz ${authorized}
      JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id
      LEFT JOIN lesson_releases s ON s.assignment_id=a.id AND s.lesson_id=l.id
      WHERE ${active} AND a.id=$2 AND l.id=$3 AND (s.opens_at IS NULL OR s.opens_at<=now())
@@ -109,7 +110,7 @@ export async function submitQuiz(
     );
     const { rows: [saved] } = await result();
     if (saved) return saved.id;
-    if (lesson.revision_id !== revision) throw new FieldError('Урок обновился. Откройте текущую версию квиза.', 'answers');
+    if (lesson.revision_id !== revision) throw new FieldError('Урок обновился. Ответьте на вопросы текущей редакции.', 'revision_id');
     const score = gradeQuiz(lesson.quiz,answers);
     const { rows: [attempt] } = await connection.query<{ id: string }>(
       `INSERT INTO quiz_attempts (user_id,assignment_id,lesson_id,submission_id,course_id,revision_id,answers,score,maximum)
@@ -130,7 +131,7 @@ export async function submitQuiz(
 export async function getResult(userId: string, assignmentId: string, lessonId: string, attemptId: string) {
   if (!isUuid(attemptId)) return null;
   const { rows: [attempt] } = await db.query<Attempt>(
-    `SELECT q.id,q.score,q.maximum,q.answers,q.revision_id,r.quiz ${authorized}
+    `SELECT q.id,q.score,q.maximum,q.answers,q.revision_id,r.version,r.quiz ${authorized}
      JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL
      LEFT JOIN lesson_releases s ON s.assignment_id=a.id AND s.lesson_id=l.id
      JOIN quiz_attempts q ON q.assignment_id=a.id AND q.user_id=m.user_id AND q.lesson_id=l.id
@@ -139,7 +140,7 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
     [userId,assignmentId,lessonId,attemptId],
   );
   if (!attempt) return null;
-  return { score: attempt.score, maximum: attempt.maximum, items: attempt.quiz.map(question => ({
+  return { score: attempt.score, maximum: attempt.maximum, version: attempt.version, items: attempt.quiz.map(question => ({
     prompt: question.prompt, correct: attempt.answers[question.id] === question.correctId,
     correctText: question.options.find(option => option.id === question.correctId)?.text,
     explanation: question.explanation,

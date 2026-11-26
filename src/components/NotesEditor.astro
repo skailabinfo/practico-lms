@@ -1,0 +1,112 @@
+---
+import Field from './Field.astro';
+import HtmlNotes from './HtmlNotes.astro';
+import { maxNotesLength, type NotesFormat } from '@/server/notes.ts';
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props { notes: string; format: NotesFormat; html: string; previewMode: boolean; issue?: FormIssue }
+const { notes, format, html, previewMode, issue } = Astro.props;
+---
+<div class="stack-small" data-notes-editor data-html-max={maxNotesLength.html} data-markdown-max={maxNotesLength.markdown}>
+  <div class="toolbar">
+    <h3>Конспект</h3>
+    <button class="button quiet" type="submit" name="action" value="preview" formnovalidate data-preview-refresh>
+      Обновить предпросмотр
+    </button>
+  </div>
+  <div class="field notes-format">
+    <label for="notes_format">Формат конспекта</label>
+    <select id="notes_format" name="notes_format" aria-invalid={issue?.field === 'notes_format' || undefined}
+      aria-describedby={issue?.field === 'notes_format' ? 'form-error' : undefined}>
+      <option value="markdown" selected={format === 'markdown'}>Markdown</option>
+      <option value="html" selected={format === 'html'}>HTML</option>
+    </select>
+  </div>
+  <p class="hint" data-html-hint hidden={format !== 'html'}>Вставьте HTML-фрагмент или целую страницу с CSS в теге style. Для оформления доступны встроенные стили и изображения в формате data URL.</p>
+  <fieldset class="actions markdown-switch">
+    <legend class="sr-only">Режим конспекта</legend>
+    <label class="button quiet">
+      <input type="radio" value="editor" name="markdown_view" class="sr-only" checked={!previewMode} />
+      Редактор
+    </label>
+    <label class="button quiet">
+      <input type="radio" value="preview" name="markdown_view" class="sr-only" checked={previewMode} />
+      Предпросмотр
+    </label>
+  </fieldset>
+  <div class="markdown-columns">
+    <div class="markdown-input">
+      <Field name="notes" label={format === 'html' ? 'Конспект (HTML)' : 'Конспект (Markdown)'} value={notes} rows={9} max={maxNotesLength[format]} issue={issue} />
+    </div>
+    <div class="markdown-preview stack-small" role="region" aria-labelledby="preview-title">
+      <h4 id="preview-title">Предпросмотр конспекта</h4>
+      <p class="hint" data-preview-empty hidden={Boolean(html.trim())}>Здесь появится конспект.</p>
+      <div class="prose-body" data-preview-content hidden={format !== 'markdown'} set:html={format === 'markdown' ? html : ''} />
+      <HtmlNotes document={format === 'html' ? html : undefined} hidden={format !== 'html' || !html} />
+    </div>
+  </div>
+  <p class="hint" role="status" data-preview-status></p>
+</div>
+
+<script>
+  for (const editor of document.querySelectorAll<HTMLElement>('[data-notes-editor]')) {
+    const input = editor.querySelector<HTMLTextAreaElement>('textarea');
+    const refresh = editor.querySelector<HTMLButtonElement>('[data-preview-refresh]');
+    const preview = editor.querySelector<HTMLElement>('[data-preview-content]');
+    const empty = editor.querySelector<HTMLElement>('[data-preview-empty]');
+    const status = editor.querySelector<HTMLElement>('[data-preview-status]');
+    const previewSwitch = editor.querySelector<HTMLInputElement>('input[value=preview]');
+    const format = editor.querySelector<HTMLSelectElement>('#notes_format');
+    const label = editor.querySelector<HTMLLabelElement>('label[for="notes"]');
+    const htmlHint = editor.querySelector<HTMLElement>('[data-html-hint]');
+    const frame = editor.querySelector<HTMLIFrameElement>('[data-html-notes]');
+    if (!input || !refresh || !preview || !empty || !status || !previewSwitch || !format || !label || !htmlHint || !frame) continue;
+
+    let pending: AbortController | undefined;
+    async function update() {
+      if (!input || !format || !preview || !empty || !status || !frame) return;
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      status.textContent = 'Обновляется предпросмотр.';
+      const notesFormat = format.value;
+      try {
+        const response = await fetch('/admin/notes-preview', {
+          method:'POST',
+          body:new URLSearchParams({ notes:input.value, notes_format:notesFormat }),
+          signal:request.signal,
+        });
+        const result = await response.json();
+        if (request.signal.aborted) return;
+        if (!response.ok || typeof result.html !== 'string') {
+          status.textContent = result.error ?? 'Не удалось обновить предпросмотр. Повторите попытку.';
+          return;
+        }
+        const isHtml = notesFormat === 'html';
+        // Only Markdown output can enter the app document. HTML stays inside srcdoc.
+        preview.innerHTML = isHtml ? '' : result.html;
+        preview.hidden = isHtml;
+        frame.srcdoc = isHtml ? result.html : '';
+        frame.hidden = !isHtml || !result.html;
+        empty.hidden = Boolean(result.html);
+        status.textContent = 'Предпросмотр обновлен.';
+      } catch {
+        if (!request.signal.aborted) status.textContent = 'Не удалось обновить предпросмотр. Повторите попытку.';
+      }
+    }
+
+    refresh.addEventListener('click', event => {
+      event.preventDefault();
+      if (window.matchMedia('(max-width: 960px)').matches) previewSwitch.checked = true;
+      void update();
+    });
+    previewSwitch.addEventListener('change', () => void update());
+    format.addEventListener('change', () => {
+      const isHtml = format.value === 'html';
+      label.textContent = isHtml ? 'Конспект (HTML)' : 'Конспект (Markdown)';
+      htmlHint.hidden = !isHtml;
+      input.maxLength = Number(isHtml ? editor.dataset.htmlMax : editor.dataset.markdownMax);
+      void update();
+    });
+  }
+</script>

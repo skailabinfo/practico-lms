@@ -1,5 +1,27 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": [{"idx":0,"version":"7","when":1795737600000,"tag":"0000_lms","breakpoints":true}]
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795737600000,
+      "tag": "0000_lms",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795737600001,
+      "tag": "0001_lesson_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795737600002,
+      "tag": "0002_html_notes",
+      "breakpoints": true
+    }
+  ]
 }

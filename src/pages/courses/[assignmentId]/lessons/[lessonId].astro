@@ -5,7 +5,8 @@ import Notice from '@/components/Notice.astro';
 import Progress from '@/components/Progress.astro';
 import Timeline from '@/components/Timeline.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { renderMarkdown } from '@/server/markdown.ts';
+import HtmlNotes from '@/components/HtmlNotes.astro';
+import { renderNotes } from '@/server/notes.ts';
 import { getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
 import { field, isUuid } from '@/server/validation.ts';
 import { randomUUID } from 'node:crypto';
@@ -47,6 +48,7 @@ const next = lessons.slice(index+1).find(lesson => lesson.is_open);
 const attemptId = Astro.url.searchParams.get('result');
 const result = attemptId ? await getResult(userId,assignmentId,lessonId,attemptId) : null;
 if (attemptId && !result) return inaccessible();
+const notes = renderNotes(content.notes,content.notes_format);
 const lessonLink = (id: string) => `${base}/lessons/${id}`;
 ---
 <Shell title={content.title}>
@@ -86,6 +88,7 @@ const lessonLink = (id: string) => `${base}/lessons/${id}`;
             <span class="status good"><Check size={16} aria-hidden="true" /> Квиз сдан</span>
             <h2 id="result-title">Результат квиза</h2>
             <p class="result-score">{result.score} из {result.maximum}</p>
+            <p class="hint">Редакция {result.version}</p>
           </div>
           <ol class="list">
             {result.items.map(item => <li class="stack-small">
@@ -110,9 +113,11 @@ const lessonLink = (id: string) => `${base}/lessons/${id}`;
             Открыть на YouTube <ExternalLink size={15} aria-hidden="true" />
           </a>
         </section>}
-        {content.markdown && <section class="panel stack">
+        {notes && <section class="panel stack">
           <h2>Конспект</h2>
-          <div class="prose-body reading" set:html={renderMarkdown(content.markdown)} />
+          {content.notes_format === 'html'
+            ? <HtmlNotes document={notes} />
+            : <div class="prose-body reading" set:html={notes} />}
         </section>}
         {content.quiz.length > 0 && !result && <section class="panel stack quiz" id="quiz">
           <div class="panel-header"><CircleHelp size={21} aria-hidden="true" /><h2>Квиз</h2></div>

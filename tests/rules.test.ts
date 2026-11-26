@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildQuiz, gradeQuiz, publicQuiz } from '../src/server/quiz.ts';
+import { renderNotes } from '../src/server/notes.ts';
 import { renderMarkdown } from '../src/server/markdown.ts';
 import { FieldError, localDate, normalizeEmail, youtubeId } from '../src/server/validation.ts';
 
@@ -41,4 +42,18 @@ test('dates use the group zone and reject invalid or ambiguous clock times', () 
 
 test('email normalization preserves plus aliases', () => {
   assert.equal(normalizeEmail(' Anna+PILOT@PRACTICO.TEST '),'anna+pilot@practico.test');
+});
+
+test('HTML notes retain author styles inside a restricted document and strip active content', () => {
+  const notes = renderNotes(
+    '<style>.card{padding:12px}</style><section class="card" onclick="alert(1)">Урок</section>'
+     + '<script>bad()</script><base href="https://example.test"><iframe src="https://example.test"></iframe>'
+     + '<a href="javascript:alert(1)">Плохая</a><a href="https://example.test">Хорошая</a>',
+    'html',
+  );
+  assert.match(notes, /default-src 'none'; style-src 'unsafe-inline'; img-src data:/);
+  assert.match(notes, /<style>\.card\{padding:12px\}<\/style>/);
+  assert.match(notes, /<section class="card">Урок<\/section>/);
+  assert.match(notes, /target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(notes, /<script|<base|<iframe|onclick=|href="javascript:/);
 });

@@ -1,0 +1,105 @@
+import type { Course } from './admin.ts';
+import { db, transaction } from './db.ts';
+import { readNotes, readNotesFormat, type NotesFormat } from './notes.ts';
+import { buildQuiz, quizDraft, type QuizDraft, type QuizQuestion } from './quiz.ts';
+import { FieldError, field, readText, youtubeId } from './validation.ts';
+
+export type LessonDraft = { title: string; video: string; notes: string; notesFormat: NotesFormat; quiz: QuizDraft[] };
+const blank: LessonDraft = { title:'', video:'', notes:'', notesFormat:'markdown', quiz:[] };
+
+export function readEditorForm(form: FormData): LessonDraft {
+  return { title:field(form,'title'), video:field(form,'video'), notes:field(form,'notes'), notesFormat:field(form,'notes_format') === 'html' ? 'html' : 'markdown', quiz:quizDraft(form) };
+}
+
+type EditorRow = {
+  id: string; published_revision_id: string | null; version: number | null; edit_token: string | null;
+  draft_title: string | null; video_url: string | null; draft_notes: string | null; draft_notes_format: NotesFormat | null; draft_quiz: QuizDraft[] | null;
+  published_title: string | null; video_id: string | null; published_notes: string | null; published_notes_format: NotesFormat | null; published_quiz: QuizQuestion[] | null;
+};
+
+export async function getLessonEditor(courseId: string, lessonId: string | null) {
+  const { rows: [course] } = await db.query<Pick<Course,'title' | 'status'>>(
+    "SELECT title,status FROM courses WHERE id=$1 AND status<>'archived'", [courseId],
+  );
+  if (!course) return null;
+  if (!lessonId) return { course, version:null, hasDraft:false, editToken:'', content:blank };
+
+  const { rows: [row] } = await db.query<EditorRow>(
+    `SELECT l.id,l.published_revision_id,r.version,r.title AS published_title,
+            r.video_id,r.notes AS published_notes,r.notes_format AS published_notes_format,r.quiz AS published_quiz,
+            d.edit_token,d.title AS draft_title,d.video_url,d.notes AS draft_notes,d.notes_format AS draft_notes_format,d.quiz AS draft_quiz
+     FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
+     LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1 AND l.course_id=$2`, [lessonId,courseId],
+  );
+  if (!row) return null;
+  const content = row.edit_token ? {
+    title:row.draft_title ?? '', video:row.video_url ?? '', notes:row.draft_notes ?? '', notesFormat:row.draft_notes_format ?? 'markdown', quiz:row.draft_quiz ?? [],
+  } : {
+    title:row.published_title ?? '',
+    video:row.video_id ? `https://www.youtube.com/watch?v=${row.video_id}` : '',
+    notes:row.published_notes ?? '', notesFormat:row.published_notes_format ?? 'markdown',
+    quiz:(row.published_quiz ?? []).map(question => ({
+      prompt:question.prompt,
+      options:question.options.map(option => option.text),
+      correct:String(question.options.findIndex(option => option.id === question.correctId)),
+      explanation:question.explanation,
+    })),
+  };
+  return { course, version:row.version, hasDraft:Boolean(row.edit_token), editToken:row.edit_token ?? row.published_revision_id ?? '', content };
+}
+
+export async function writeLesson(courseId: string, lessonId: string | null, form: FormData, publish: boolean) {
+  const draft = readEditorForm(form);
+  const title = readText(form,'title','Название урока',160,publish);
+  const video = readText(form,'video','Ссылка на YouTube',600,false);
+  const format = readNotesFormat(field(form,'notes_format'));
+  const notes = readNotes(draft.notes,format);
+  if (draft.quiz.length > 20) throw new FieldError('Добавьте до 20 вопросов.', 'quiz');
+  const quiz = publish ? buildQuiz(draft.quiz) : [];
+  const videoId = publish ? youtubeId(video) : null;
+  if (publish && !videoId && !notes.trim() && !quiz.length) {
+    throw new FieldError('Добавьте видео, конспект или квиз.', 'notes');
+  }
+
+  return transaction(async connection => {
+    const course = await connection.query("SELECT id FROM courses WHERE id=$1 AND status<>'archived' FOR UPDATE", [courseId]);
+    if (!course.rowCount) throw new FieldError('Курс недоступен.');
+    let id = lessonId;
+    if (id) {
+      const { rows: [lesson] } = await connection.query<{ edit_token: string | null }>(
+        `SELECT COALESCE(d.edit_token,l.published_revision_id) AS edit_token FROM lessons l
+         LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1 AND l.course_id=$2 FOR UPDATE OF l`, [id,courseId],
+      );
+      if (!lesson) throw new FieldError('Урок недоступен.');
+      if (field(form,'edit_token') !== (lesson.edit_token ?? '')) {
+        throw new FieldError('Урок изменился в другой вкладке. Откройте сохраненную версию, прежде чем продолжить.', 'edit_token');
+      }
+    } else {
+      const { rows: [created] } = await connection.query<{ id: string }>(
+        `INSERT INTO lessons (course_id,position)
+         SELECT $1,COALESCE(max(position),0)+1 FROM lessons WHERE course_id=$1 RETURNING id`, [courseId],
+      );
+      id = created.id;
+    }
+
+    if (!publish) {
+      await connection.query(
+        `INSERT INTO lesson_drafts (lesson_id,title,video_url,notes,notes_format,quiz) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (lesson_id) DO UPDATE SET title=EXCLUDED.title,video_url=EXCLUDED.video_url,notes=EXCLUDED.notes,
+            notes_format=EXCLUDED.notes_format,
+            quiz=EXCLUDED.quiz,edit_token=gen_random_uuid(),updated_at=now()`,
+        [id,title,video,notes,format,JSON.stringify(draft.quiz)],
+      );
+      return id;
+    }
+
+    const { rows: [revision] } = await connection.query<{ id: string }>(
+      `INSERT INTO lesson_revisions (lesson_id,version,title,video_id,notes,notes_format,quiz)
+       SELECT $1,COALESCE(max(version),0)+1,$2,$3,$4,$5,$6 FROM lesson_revisions WHERE lesson_id=$1 RETURNING id`,
+      [id,title,videoId,notes,format,JSON.stringify(quiz)],
+    );
+    await connection.query('UPDATE lessons SET published_revision_id=$2 WHERE id=$1', [id,revision.id]);
+    await connection.query('DELETE FROM lesson_drafts WHERE lesson_id=$1', [id]);
+    return id;
+  });
+}

@@ -41,8 +41,14 @@ const published = Astro.url.searchParams.get('published');
         <Notice message={published === 'lesson' ? 'Урок опубликован.' : undefined} />
         {lessons.length ? <ol class="list">
           {lessons.map(lesson => <li class="toolbar">
-            <div><span class="hint">Урок {lesson.position}</span><p class="list-title">{lesson.title}</p></div>
-            <span class="status good">{lesson.has_quiz ? 'Опубликован · с квизом' : 'Опубликован'}</span>
+            <div>
+              <span class="hint">Урок {lesson.position}</span>
+              <p class="list-title"><a href={`/admin/courses/${id}/lessons/${lesson.id}`}>{lesson.title}</a></p>
+            </div>
+            <div class="actions">
+              {lesson.version && <span class="status good">Редакция {lesson.version}{lesson.has_quiz ? ' · с квизом' : ''}</span>}
+              {lesson.has_draft && <span class="status pending">{lesson.version ? 'Есть неопубликованные правки' : 'Черновик'}</span>}
+            </div>
           </li>)}
         </ol> : <p class="empty">Уроков пока нет. Добавьте первый урок с материалами.</p>}
       </section>

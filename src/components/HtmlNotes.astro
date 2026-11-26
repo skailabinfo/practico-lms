@@ -1,0 +1,26 @@
+---
+interface Props { document?: string; hidden?: boolean }
+const { document, hidden } = Astro.props;
+---
+<iframe class="html-notes" data-html-notes title="HTML-конспект" srcdoc={document || undefined} hidden={hidden}
+  sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>
+
+<script>
+  for (const frame of document.querySelectorAll<HTMLIFrameElement>('[data-html-notes]')) {
+    let observer: ResizeObserver | undefined;
+    function fit() {
+      observer?.disconnect();
+      const notes = frame.contentDocument?.querySelector('[data-practico-notes-root]');
+      if (!notes) return;
+      const resize = () => {
+        const height = Math.ceil(notes.getBoundingClientRect().height);
+        if (height > 0) frame.style.height = `${Math.min(height + 2,2400)}px`;
+      };
+      observer = new ResizeObserver(resize);
+      observer.observe(notes);
+      resize();
+    }
+    frame.addEventListener('load', fit);
+    fit();
+  }
+</script>
