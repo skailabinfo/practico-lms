@@ -1,0 +1,58 @@
+---
+import { ArrowUpRight, Plus, Search, Users } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { createGroup, listGroups } from '@/server/admin.ts';
+import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field } from '@/server/validation.ts';
+
+let issue: FormIssue | undefined;
+let form = new FormData();
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const result = await runForm(async () => {
+    const group = await createGroup(form);
+    return seeOther(`/admin/groups/${group.id}`);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
+const groups = await listGroups(search);
+---
+<Shell title="Группы">
+  <div class="container page">
+    <header class="page-heading">
+      <h1>Группы</h1>
+      <p>Участники, назначенные курсы и расписание занятий.</p>
+    </header>
+    <div class="grid-main">
+      <section class="panel stack">
+        <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Список групп</h2></div>
+        <form method="get" class="search" role="search">
+          <Field name="q" label="Поиск по названию" value={search} max={160} />
+          <button class="button quiet" type="submit"><Search size={16} aria-hidden="true" /> Найти</button>
+        </form>
+        {groups.length ? <ul class="list">
+          {groups.map(group => <li class="toolbar">
+            <div>
+              <a class="list-title" href={`/admin/groups/${group.id}`}>{group.name} <ArrowUpRight className="inline" size={15} aria-hidden="true" /></a>
+              <div class="meta">{group.timezone}</div>
+            </div>
+            <span class:list={['status', { good: group.status === 'active' }]}>{group.status === 'active' ? 'Активная' : 'В архиве'}</span>
+          </li>)}
+        </ul> : <p class="empty">{search ? 'По этому запросу ничего не найдено.' : 'Групп пока нет. Создайте первую группу.'}</p>}
+      </section>
+      <section class="panel stack">
+        <h2>Новая группа</h2>
+        <form method="post" class="form">
+          <Notice message={issue?.message} error />
+          <Field name="name" label="Название группы" value={field(form,'name')} required max={160} issue={issue} />
+          <Field name="timezone" label="Часовой пояс IANA" value={field(form,'timezone')} hint="Например, Asia/Jerusalem." required max={80} issue={issue} />
+          <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Создать группу</button>
+        </form>
+      </section>
+    </div>
+  </div>
+</Shell>

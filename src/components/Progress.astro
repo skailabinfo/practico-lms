@@ -1,0 +1,9 @@
+---
+interface Props { completed: number; total: number }
+const { completed, total } = Astro.props;
+const label = `${completed} из ${total} уроков пройдено`;
+---
+<div class="progress-block">
+  <p>{label}</p>
+  <progress value={completed} max={Math.max(total, 1)} aria-label={label}></progress>
+</div>

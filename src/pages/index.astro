@@ -1,0 +1,4 @@
+---
+const user = Astro.locals.user;
+return Astro.redirect(user?.role === 'admin' ? '/admin/groups' : user ? '/courses' : '/login');
+---

@@ -1,0 +1,41 @@
+import { createHash } from 'node:crypto';
+import { db } from './db.ts';
+import { FieldError } from './validation.ts';
+
+export function safeTarget(target: string | null | undefined) {
+  return target && /^\/courses(?:\/[a-f0-9-]+(?:\/lessons\/[a-f0-9-]+)?)?$/i.test(target) ? target : '/courses';
+}
+
+export function inaccessible() {
+  return new Response('Страница недоступна.', { status:404, headers:{ 'Content-Type':'text/plain; charset=utf-8' } });
+}
+
+export function seeOther(path: string, cookies: string[] = []) {
+  const headers = new Headers({ location: path });
+  for (const cookie of cookies) headers.append('set-cookie', cookie);
+  return new Response(null, { status:303, headers });
+}
+
+export type FormIssue = { message: string; field?: string };
+export async function runForm(run: () => Promise<Response>, failed: (issue: FormIssue) => void) {
+  try { return await run(); }
+  catch (error) {
+    if (error instanceof FieldError) {
+      failed({ message:error.message, field:error.field });
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function limitAction(type: string, ip: string, email = '') {
+  const key = createHash('sha256').update(`${type}:${ip}:${email}`).digest('hex');
+  const { rows: [{ hits }] } = await db.query<{ hits: number }>(
+    `INSERT INTO action_limits (key,hits,expires_at) VALUES ($1,1,now()+interval '15 minutes')
+     ON CONFLICT (key) DO UPDATE
+     SET hits=CASE WHEN action_limits.expires_at<=now() THEN 1 ELSE action_limits.hits+1 END,
+       expires_at=CASE WHEN action_limits.expires_at<=now() THEN EXCLUDED.expires_at ELSE action_limits.expires_at END
+     RETURNING hits`, [key],
+  );
+  if (hits > 15) throw new FieldError('Слишком много попыток. Попробуйте через 15 минут.');
+}

@@ -1,0 +1,49 @@
+---
+import { ArrowLeft, ArrowRight, CalendarClock, Users } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Progress from '@/components/Progress.astro';
+import Timeline from '@/components/Timeline.astro';
+import { releaseLabel } from '@/server/display.ts';
+import { inaccessible, seeOther } from '@/server/http.ts';
+import { program, visitLesson } from '@/server/student.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.assignmentId;
+if (!isUuid(id)) return inaccessible();
+const userId = Astro.locals.user!.id;
+if (Astro.request.method === 'POST') {
+  const lessonId = field(await Astro.request.formData(),'lesson_id');
+  if (!isUuid(lessonId) || !await visitLesson(userId,id,lessonId,false)) return inaccessible();
+  return seeOther(`/courses/${id}/lessons/${lessonId}`);
+}
+const data = await program(userId,id);
+if (!data) return inaccessible();
+const { assignment, lessons, next, upcoming, completed } = data;
+---
+<Shell title={assignment.title}>
+  <div class="container page">
+    <a class="crumb" href="/courses"><ArrowLeft size={16} aria-hidden="true" /> Мои курсы</a>
+    <div class="stack">
+      <header class="panel course-overview">
+        <p class="meta"><Users size={17} aria-hidden="true" /> {assignment.group_name}</p>
+        <div class="stack-small">
+          <h1>{assignment.title}</h1>
+          {assignment.description && <p class="muted reading">{assignment.description}</p>}
+        </div>
+        <Progress completed={completed} total={lessons.length} />
+        {next ? <form method="post" class="actions">
+          <input type="hidden" name="lesson_id" value={next.id} />
+          <button class="button" type="submit">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
+        </form> : upcoming?.opens_at ? <p class="meta"><CalendarClock size={17} aria-hidden="true" /> Следующий урок. {releaseLabel(upcoming.opens_at,assignment.timezone)}</p>
+        : completed > 0 && <p class="status good">Курс пройден</p>}
+      </header>
+      <section class="panel program-panel">
+        <h2>Программа курса</h2>
+        <p class="hint">Время открытия указано для {assignment.timezone}.</p>
+        {lessons.length
+          ? <Timeline lessons={lessons} assignmentId={id} timeZone={assignment.timezone} nextId={next?.id} />
+          : <p class="empty">Опубликованных уроков пока нет.</p>}
+      </section>
+    </div>
+  </div>
+</Shell>

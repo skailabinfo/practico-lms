@@ -1,0 +1,20 @@
+---
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props {
+  name: string; id?: string; label: string; type?: 'text' | 'email' | 'password' | 'url' | 'datetime-local'; value?: string; hint?: string;
+  autocomplete?: string; required?: boolean; min?: number; max?: number; rows?: number; issue?: FormIssue;
+}
+const { name, id = name, label, type = 'text', value, hint, autocomplete, required, min, max, rows, issue } = Astro.props;
+const invalid = issue?.field === name;
+const hintId = hint ? `${id}-hint` : undefined;
+const describedBy = [hintId, invalid && 'form-error'].filter(Boolean).join(' ') || undefined;
+---
+<div class="field">
+  <label for={id}>{label}</label>
+  {rows
+    ? <textarea id={id} name={name} required={required} maxlength={max} rows={rows} aria-invalid={invalid || undefined} aria-describedby={describedBy}>{value}</textarea>
+    : <input id={id} name={name} type={type} value={value} autocomplete={autocomplete} required={required}
+        minlength={min} maxlength={max} aria-invalid={invalid || undefined} aria-describedby={describedBy} />}
+  {hint && <small id={hintId} class="hint">{hint}</small>}
+</div>

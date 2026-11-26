@@ -1,0 +1,171 @@
+---
+import { ArrowLeft, BookOpen, Plus, UserPlus, Users } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { activateAssignment, addMember, assignCourse, getGroup, listCourses, resendInvite, revokeMember, scheduleLesson } from '@/server/admin.ts';
+import { dateInput, displayDate } from '@/server/display.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.groupId;
+if (!isUuid(id)) return inaccessible();
+const path = `/admin/groups/${id}`;
+let issue: FormIssue | undefined;
+let form = new FormData();
+const messages: Record<string,string> = {
+  assign:'Курс назначен группе. Активируйте доступ, когда группа будет готова.',
+  activate:'Доступ к курсу открыт.',
+  add:'Участник сохранен.',
+  resend:'Новое приглашение поставлено в очередь.',
+  revoke:'Доступ участника отозван.',
+  schedule:'Расписание сохранено.',
+};
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const action = field(form,'action');
+  const result = await runForm(async () => {
+    const userId = field(form,'user_id');
+    switch (action) {
+      case 'assign': await assignCourse(id,field(form,'course_id')); break;
+      case 'activate': await activateAssignment(id,field(form,'assignment_id')); break;
+      case 'add': await addMember(id,form); break;
+      case 'resend': await resendInvite(id,userId); break;
+      case 'revoke': await revokeMember(id,userId); break;
+      case 'schedule': await scheduleLesson(id,form); break;
+      default: return inaccessible();
+    }
+    return seeOther(`${path}?saved=${action}`);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const [data,courses] = await Promise.all([getGroup(id),listCourses(true)]);
+if (!data) return inaccessible();
+const { group, assignments, members, lessons, attempts } = data;
+const readyCourses = courses.filter(course => !assignments.some(assignment => assignment.course_id === course.id));
+const hasActive = assignments.some(assignment => assignment.status === 'active');
+const statusLabel: Record<string,string> = {
+  queued:'В очереди', sending:'Отправляется', failed:'Ошибка отправки',
+  sent:'Передано почтовому серверу', cancelled:'Отменено',
+};
+const saved = Astro.url.searchParams.get('saved') ?? '';
+---
+<Shell title={group.name}>
+  <div class="container page">
+    <a class="crumb" href="/admin/groups"><ArrowLeft size={16} aria-hidden="true" /> Группы</a>
+    <header class="page-heading">
+      <h1>{group.name}</h1>
+      <p>Часовой пояс группы: {group.timezone}</p>
+    </header>
+    <div class="stack">
+      <Notice message={issue?.message} error />
+      <Notice message={Object.hasOwn(messages,saved) ? messages[saved] : undefined} />
+      <div class="grid-main">
+        <div class="stack">
+          <section class="panel stack">
+            <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Назначенные курсы</h2></div>
+            {assignments.length ? <ul class="list">
+              {assignments.map(assignment => <li class="stack-small">
+                <div class="toolbar">
+                  <a class="list-title" href={`/admin/courses/${assignment.course_id}`}>{assignment.title}</a>
+                  <span class:list={['status',{ good:assignment.status === 'active' }]}>
+                    {assignment.status === 'active' ? 'Доступ открыт' : assignment.status === 'draft' ? 'Ожидает активации' : 'В архиве'}
+                  </span>
+                </div>
+                {assignment.status === 'draft' && group.status === 'active' && <form method="post" action={path}>
+                  <input type="hidden" name="action" value="activate" />
+                  <input type="hidden" name="assignment_id" value={assignment.id} />
+                  <button class="button" type="submit">Активировать назначение</button>
+                </form>}
+                {group.status === 'active' && <details open={issue?.field === 'opens_at' && field(form,'assignment_id') === assignment.id}>
+                  <summary class="crumb">Расписание уроков</summary>
+                  <div class="stack-small">
+                    {lessons.filter(lesson => lesson.assignment_id === assignment.id).map(lesson => {
+                      const fieldId = `release-${assignment.id}-${lesson.id}`;
+                      const ownError = issue?.field === 'opens_at' && field(form,'lesson_id') === lesson.id && field(form,'assignment_id') === assignment.id;
+                      return <form method="post" action={path} class="schedule actions">
+                        <input type="hidden" name="action" value="schedule" />
+                        <input type="hidden" name="assignment_id" value={assignment.id} />
+                        <input type="hidden" name="lesson_id" value={lesson.id} />
+                        <Field id={fieldId} name="opens_at" label={`Открытие: ${lesson.title}`} type="datetime-local"
+                          value={ownError ? field(form,'opens_at') : dateInput(lesson.opens_at,group.timezone)} issue={ownError ? issue : undefined} />
+                        <button class="button quiet" type="submit">Сохранить дату</button>
+                      </form>;
+                    })}
+                    <p class="hint">Время указано для {group.timezone}. Пустая дата открывает урок сразу.</p>
+                  </div>
+                </details>}
+              </li>)}
+            </ul> : <p class="empty">Назначений пока нет.</p>}
+          </section>
+          <section class="panel stack">
+            <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Участники и результаты</h2></div>
+            {members.length ? <ul class="list">
+              {members.map(member => {
+                const history = attempts.filter(attempt => attempt.user_id === member.id);
+                const latest = history[0];
+                return <li class="stack-small">
+                  <div class="toolbar">
+                    <div class="member-title"><h3>{member.name}</h3><p class="meta">{member.email}</p></div>
+                    <div class="actions">
+                      <span class:list={['status', { good:member.activated_at && !member.revoked_at }]}>
+                        {member.revoked_at ? 'Доступ отозван' : member.activated_at ? 'Аккаунт активирован' : 'Ожидает активации'}
+                      </span>
+                      {member.mail_status && <span class:list={['status',{ good:member.mail_status === 'sent',problem:member.mail_status === 'failed' }]}>{statusLabel[member.mail_status]}</span>}
+                    </div>
+                  </div>
+                  {latest && <p><strong>Последний результат: {latest.score} из {latest.maximum}</strong> · {latest.title}</p>}
+                  {history.length > 1 && <details>
+                    <summary class="crumb">История попыток</summary>
+                    <ul class="list">
+                      {history.map(item => <li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · {displayDate(item.submitted_at,group.timezone)}</li>)}
+                    </ul>
+                  </details>}
+                  {!member.revoked_at && group.status === 'active' && <div class="actions">
+                    {!member.activated_at && hasActive && <form method="post" action={path}>
+                      <input type="hidden" name="action" value="resend" /><input type="hidden" name="user_id" value={member.id} />
+                      <button type="submit" class="button secondary">Отправить приглашение еще раз</button>
+                    </form>}
+                    <form method="post" action={path}>
+                      <input type="hidden" name="action" value="revoke" /><input type="hidden" name="user_id" value={member.id} />
+                      <button type="submit" class="button quiet">Отозвать доступ</button>
+                    </form>
+                  </div>}
+                </li>;
+              })}
+            </ul> : <p class="empty">Участников пока нет.</p>}
+          </section>
+        </div>
+        <aside class="stack" aria-label="Действия с группой">
+          {group.status === 'active' && <>
+            <section class="panel stack">
+              <h2>Назначить курс</h2>
+              {readyCourses.length ? <form method="post" action={path} class="form">
+                <input type="hidden" name="action" value="assign" />
+                <div class="field">
+                  <label for="course_id">Опубликованный курс</label>
+                  <select name="course_id" id="course_id" required aria-invalid={issue?.field === 'course_id' || undefined} aria-describedby={issue?.field === 'course_id' ? 'form-error' : undefined}>
+                    <option value="">Выберите курс</option>
+                    {readyCourses.map(course => <option value={course.id} selected={field(form,'course_id') === course.id}>{course.title}</option>)}
+                  </select>
+                </div>
+                <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Назначить курс</button>
+              </form> : <p class="muted">Доступных для назначения курсов нет. <a href="/admin/courses">Открыть курсы</a></p>}
+            </section>
+            <section class="panel stack">
+              <h2>Добавить участника</h2>
+              <form method="post" action={path} class="form">
+                <input type="hidden" name="action" value="add" />
+                <Field name="name" label="Имя участника" value={field(form,'name')} max={160} required issue={issue} />
+                <Field name="email" label="Email участника" type="email" value={field(form,'email')} max={254} required issue={issue} />
+                <p class="hint">{hasActive ? 'Приглашение будет отправлено после добавления.' : 'Приглашение отправится после активации назначения.'}</p>
+                <button class="button" type="submit"><UserPlus size={17} aria-hidden="true" /> Добавить участника</button>
+              </form>
+            </section>
+          </>}
+        </aside>
+      </div>
+    </div>
+  </div>
+</Shell>

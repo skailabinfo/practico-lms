@@ -1,0 +1,60 @@
+---
+import { ArrowLeft, Plus } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import { getCourse, publishCourse } from '@/server/admin.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.courseId;
+if (!isUuid(id)) return inaccessible();
+let issue: FormIssue | undefined;
+if (Astro.request.method === 'POST') {
+  const result = await runForm(async () => {
+    await publishCourse(id);
+    return seeOther(`/admin/courses/${id}?published=course`);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const data = await getCourse(id);
+if (!data) return inaccessible();
+const { course, lessons } = data;
+const published = Astro.url.searchParams.get('published');
+---
+<Shell title={course.title}>
+  <div class="container page">
+    <a class="crumb" href="/admin/courses"><ArrowLeft size={16} aria-hidden="true" /> Курсы</a>
+    <header class="page-heading">
+      <h1>{course.title}</h1>
+      {course.description && <p>{course.description}</p>}
+      <span class:list={['status',{ good:course.status === 'published' }]}>
+        {course.status === 'published' ? 'Опубликован' : course.status === 'archived' ? 'В архиве' : 'Черновик'}
+      </span>
+    </header>
+    <div class="grid-main">
+      <section class="panel stack">
+        <div class="toolbar">
+          <h2>Программа</h2>
+          <a class="button secondary" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" /> Добавить урок</a>
+        </div>
+        <Notice message={published === 'lesson' ? 'Урок опубликован.' : undefined} />
+        {lessons.length ? <ol class="list">
+          {lessons.map(lesson => <li class="toolbar">
+            <div><span class="hint">Урок {lesson.position}</span><p class="list-title">{lesson.title}</p></div>
+            <span class="status good">{lesson.has_quiz ? 'Опубликован · с квизом' : 'Опубликован'}</span>
+          </li>)}
+        </ol> : <p class="empty">Уроков пока нет. Добавьте первый урок с материалами.</p>}
+      </section>
+      <section class="panel stack">
+        <h2>Публикация курса</h2>
+        <Notice message={issue?.message} error />
+        <Notice message={published === 'course' ? 'Курс опубликован.' : undefined} />
+        {course.status === 'draft' ? <>
+          <p class="muted">После публикации курс можно назначить группе.</p>
+          <form method="post"><button class="button" type="submit">Опубликовать курс</button></form>
+        </> : <a class="button secondary" href="/admin/groups">Перейти к группам</a>}
+      </section>
+    </div>
+  </div>
+</Shell>

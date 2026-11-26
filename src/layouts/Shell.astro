@@ -1,0 +1,60 @@
+---
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/inter';
+import '@/styles/global.css';
+import { BookOpen, LogOut, Users } from 'lucide-react';
+import { supportEmail } from '@/server/config.ts';
+
+interface Props { title: string }
+const { title } = Astro.props;
+const user = Astro.locals.user;
+const admin = user?.role === 'admin';
+const home = admin ? '/admin/groups' : user ? '/courses' : '/login';
+const pathname = Astro.url.pathname;
+---
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} | Practico</title>
+    <link rel="icon" href="/brand/practico-logo.png" type="image/png" />
+  </head>
+  <body>
+    <a class="skip" href="#main">К содержимому</a>
+    <header class="header">
+      <div class="container header-inner">
+        <a class="brand" href={home}>
+          <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
+          <span>{admin ? 'Администрирование' : 'Кабинет обучения'}</span>
+        </a>
+        {user && (
+          <div class="header-actions">
+            <nav aria-label="Основная навигация">
+              {admin ? <>
+                <a class="nav-link" href="/admin/groups" aria-current={pathname.startsWith('/admin/groups') ? 'page' : undefined}>
+                  <Users size={16} aria-hidden="true" /> Группы
+                </a>
+                <a class="nav-link" href="/admin/courses" aria-current={pathname.startsWith('/admin/courses') ? 'page' : undefined}>
+                  <BookOpen size={16} aria-hidden="true" /> Курсы
+                </a>
+              </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
+                <BookOpen size={16} aria-hidden="true" /> Мои курсы
+              </a>}
+            </nav>
+            <form method="post" action="/logout">
+              <button class="signout" type="submit"><LogOut size={16} aria-hidden="true" /> Выйти</button>
+            </form>
+          </div>
+        )}
+      </div>
+    </header>
+    <main id="main" tabindex="-1"><slot /></main>
+    <footer class="footer">
+      <div class="container">
+        <span>Practico</span>
+        {supportEmail && <a href={`mailto:${supportEmail}`}>Поддержка</a>}
+      </div>
+    </footer>
+  </body>
+</html>

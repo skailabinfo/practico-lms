@@ -1,0 +1,34 @@
+---
+import { ArrowRight, Check, LockKeyhole } from 'lucide-react';
+import type { LessonRow } from '@/server/student.ts';
+import { releaseLabel } from '@/server/display.ts';
+
+interface Props { lessons: LessonRow[]; assignmentId: string; timeZone: string; currentId?: string; nextId?: string; compact?: boolean }
+const { lessons, assignmentId, timeZone, currentId, nextId, compact } = Astro.props;
+---
+<ol class="list timeline" aria-label="Уроки курса">
+  {lessons.map(lesson => {
+    const enabled = lesson.is_open;
+    const isCurrent = lesson.id === currentId;
+    const highlighted = enabled && (isCurrent || lesson.id === nextId);
+    const Tag = enabled ? 'a' : 'div';
+    const status = !enabled && lesson.opens_at ? releaseLabel(lesson.opens_at, timeZone)
+      : lesson.completed_at ? 'Пройден' : lesson.visited_at ? 'В процессе' : 'Доступен';
+    return (
+      <li>
+        <Tag class:list={['timeline-row', { current:highlighted, completed:enabled && lesson.completed_at }]}
+          href={enabled ? `/courses/${assignmentId}/lessons/${lesson.id}` : undefined}
+          aria-current={isCurrent ? 'page' : undefined}>
+          <span class="marker" aria-hidden="true">
+            {!enabled ? <LockKeyhole size={16} /> : lesson.completed_at ? <Check size={19} /> : highlighted ? <ArrowRight size={17} /> : lesson.position}
+          </span>
+          <span>
+            {!compact && <small class="hint">Урок {lesson.position}</small>}
+            <span class="lesson-title">{lesson.title}</span>
+          </span>
+          <span class:list={['status row-state', { good:enabled && lesson.completed_at, pending:highlighted }]}>{status}</span>
+        </Tag>
+      </li>
+    );
+  })}
+</ol>

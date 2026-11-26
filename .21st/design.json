@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "project": {"name":"Practico LMS","productType":"Russian-language learning portal and administration","stack":["Astro SSR","React","TypeScript","Tailwind CSS"]},
+  "sources": {"tokens":["src/styles/global.css"],"components":["src/components"],"assets":["public/brand"],"instructions":["AGENTS.md",".21st/DESIGN.md","PRACTICO_LMS_HANDOFF.md"]},
+  "design": {
+    "colorMode":"light",
+    "colors":{"brand":"#0080FF","action":"#005FCC","ink":"#1E1E1E","muted":"#626773","line":"#1E1E1E1C","surface":"#FFFFFF","canvas":"#F5F8FC","blueSoft":"#E9F1FC","green":"#2E8749","greenSoft":"#E9FCF0","orange":"#FF6805","orangeSoft":"#FFEBE1","violet":"#5243C3","violetSoft":"#EBE9FC"},
+    "typography":{"family":"Inter Variable","headingFamily":"Manrope Variable"},"radius":{"panel":"24px","input":"10px","action":"999px"},
+    "spacing":{"container":"1200px","reading":"760px","unit":"4px"},"density":"comfortable"
+  },
+  "components":{"installed":[],"preferredPrimitives":["Native forms, buttons, links and fieldsets"],"patterns":["Vertical lesson path with scheduled and accessible rows"]},
+  "constraints":{"must":["Preserve original Practico logo","Cyrillic local fonts","Visible violet focus","Read at 320px","SSR for protected content"],"avoid":["Decorative badges and motion","Color-only status","Placeholder marketing"]},
+  "decisions":[{"area":"Lesson timeline","references":["Lesson Path 43995","Onboarding Timeline 29486"],"decision":"Use compact vertical status markers with Practico program rows, dates and a light-blue current lesson."}]
+}

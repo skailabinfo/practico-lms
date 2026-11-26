@@ -1,0 +1,50 @@
+---
+import { ArrowRight } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { activate, getInvitation } from '@/server/invitations.ts';
+import { limitAction, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { signIn } from '@/server/auth.ts';
+import { program } from '@/server/student.ts';
+import { field } from '@/server/validation.ts';
+
+let issue: FormIssue | undefined;
+let token = Astro.url.searchParams.get('token') ?? '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  token = field(form,'token');
+  const result = await runForm(async () => {
+    await limitAction('activate', Astro.clientAddress);
+    const password = field(form,'password');
+    const activated = await activate(token,password);
+    const available = await program(activated.user_id, activated.assignment_id);
+    const cookies = await signIn(activated.email,password,Astro.request.headers);
+    return seeOther(available ? `/courses/${activated.assignment_id}` : '/courses', cookies);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const invite = await getInvitation(token);
+if (!invite && !issue) Astro.response.status = 404;
+---
+<Shell title="Активация аккаунта">
+  <div class="container auth-wrap">
+    <section class="panel auth-panel stack" aria-labelledby="invite-title">
+      <div class="stack-small">
+        <h1 id="invite-title">Активация аккаунта</h1>
+        {invite && <p class="muted">Установите пароль для аккаунта <strong>{invite.email}</strong>.</p>}
+      </div>
+      {invite ? <form method="post" action="/invite" class="form">
+        <Notice message={issue?.message} error />
+        <input type="hidden" name="token" value={token} />
+        <Field name="password" label="Новый пароль" type="password" autocomplete="new-password" min={10} max={128}
+          hint="От 10 до 128 символов." required issue={issue} />
+        <button class="button" type="submit">Активировать аккаунт <ArrowRight size={16} aria-hidden="true" /></button>
+      </form> : <>
+        <Notice message={issue?.message ?? 'Ссылка недействительна. Попросите администратора отправить новое приглашение.'} error />
+        <a class="button secondary" href="/login">Перейти ко входу</a>
+      </>}
+    </section>
+  </div>
+</Shell>

@@ -1,0 +1,43 @@
+---
+import { ArrowRight } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { signIn } from '@/server/auth.ts';
+import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, normalizeEmail, readEmail } from '@/server/validation.ts';
+
+if (Astro.locals.user) return Astro.redirect(Astro.locals.user.role === 'admin' ? '/admin/groups' : '/courses');
+let issue: FormIssue | undefined;
+let email = '';
+let target = safeTarget(Astro.url.searchParams.get('next'));
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = normalizeEmail(field(form, 'email')).slice(0,254);
+  target = safeTarget(field(form,'next'));
+  const result = await runForm(async () => {
+    await limitAction('login', Astro.clientAddress, email);
+    const cookies = await signIn(readEmail(email), field(form,'password'), Astro.request.headers);
+    return seeOther(target === '/courses' ? '/' : target, cookies);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+---
+<Shell title="Вход">
+  <div class="container auth-wrap">
+    <section class="panel auth-panel stack" aria-labelledby="login-title">
+      <div class="stack-small">
+        <h1 id="login-title">Вход в кабинет</h1>
+        <p class="muted">Войдите с email и паролем. При первом входе установите пароль по ссылке из приглашения.</p>
+      </div>
+      <form method="post" class="form">
+        <Notice message={issue?.message} error />
+        <input type="hidden" name="next" value={target} />
+        <Field name="email" label="Email" type="email" value={email} autocomplete="username" max={254} required issue={issue} />
+        <Field name="password" label="Пароль" type="password" autocomplete="current-password" max={128} required issue={issue} />
+        <button class="button" type="submit">Войти <ArrowRight size={16} aria-hidden="true" /></button>
+      </form>
+    </section>
+  </div>
+</Shell>

@@ -1,0 +1,5 @@
+---
+interface Props { message?: string; error?: boolean }
+const { message, error } = Astro.props;
+---
+{message && <p class:list={['notice', error ? 'error' : 'success']} id={error ? 'form-error' : undefined} role={error ? 'alert' : 'status'}>{message}</p>}

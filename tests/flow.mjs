@@ -1,0 +1,308 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright';
+import pg from 'pg';
+
+const origin = process.env.APP_ORIGIN ?? 'http://localhost:4328';
+const mailpit = process.env.MAILPIT_URL ?? 'http://127.0.0.1:18025';
+const adminEmail = process.env.ADMIN_EMAIL ?? 'admin@practico.test';
+const adminPassword = process.env.ADMIN_PASSWORD ?? 'Local-practico-123';
+const password = 'Local-participant-123';
+const demoDir = process.env.DEMO_DIR;
+const unique = Date.now().toString(36).slice(-6);
+const emailA = `anna+${unique}@practico.test`;
+const emailB = `oleg+${unique}@practico.test`;
+const course = 'ИИ в рабочих процессах';
+const lesson = 'Первый рабочий сценарий для команды';
+const locked = 'Как проверить результат и подготовить следующий рабочий сценарий для команды';
+const explanation = 'Начинайте с повторяющейся задачи, для которой можно проверить результат.';
+const db = new pg.Pool({ connectionString:process.env.DATABASE_URL });
+const browser = await chromium.launch({ executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+const contexts = [];
+
+async function page() {
+  const context = await browser.newContext({ baseURL:origin, viewport:{ width:1440,height:950 }, reducedMotion:'reduce' });
+  await context.route(/youtube(?:-nocookie)?\.com/, route => route.abort());
+  contexts.push(context);
+  return context.newPage();
+}
+
+async function open(target, path) {
+  const response = await target.goto(path);
+  assert.ok(response, `Missing response for ${path}`);
+  return response;
+}
+
+async function shown(target, text, options = {}) {
+  await target.getByText(text,options).first().waitFor({ state:'visible' });
+}
+
+async function login(target,email,secret) {
+  await open(target,'/login');
+  await target.getByLabel('Email',{ exact:true }).fill(email);
+  await target.getByLabel('Пароль',{ exact:true }).fill(secret);
+  await target.getByRole('button',{ name:'Войти',exact:true }).click();
+}
+
+async function shot(target,name) {
+  if (!demoDir) return;
+  await mkdir(demoDir,{ recursive:true });
+  await target.evaluate(() => document.fonts.ready);
+  const path = `${demoDir}/${name}.png`;
+  if (name === '03-mobile-quiz') {
+    await target.locator('#quiz').screenshot({ path, animations:'disabled' });
+  } else {
+    await target.evaluate(() => window.scrollTo(0,0));
+    await target.screenshot({ path, fullPage:name !== '04-quiz-result', animations:'disabled' });
+  }
+  await writeFile(`${demoDir}/${name}.html`, await target.content());
+}
+
+async function group(admin,name,timezone) {
+  await open(admin,'/admin/groups');
+  await admin.getByLabel('Название группы').fill(name);
+  await admin.getByLabel('Часовой пояс IANA').fill(timezone);
+  await admin.getByRole('button',{ name:'Создать группу' }).click();
+  await admin.getByRole('heading',{ name,exact:true }).waitFor();
+  return new URL(admin.url()).pathname;
+}
+
+async function addMember(admin,name,email) {
+  await admin.getByLabel('Имя участника').fill(name);
+  await admin.getByLabel('Email участника').fill(email);
+  await admin.getByRole('button',{ name:'Добавить участника',exact:true }).click();
+  await shown(admin,email,{ exact:true });
+}
+
+async function assign(admin,id) {
+  await admin.getByLabel('Опубликованный курс').selectOption(id);
+  await admin.getByRole('button',{ name:'Назначить курс',exact:true }).click();
+  await shown(admin,'Ожидает активации',{ exact:true });
+  return admin.locator('input[name=assignment_id]').first().getAttribute('value');
+}
+
+async function activateAssignment(admin) {
+  await admin.getByRole('button',{ name:'Активировать назначение',exact:true }).click();
+  await shown(admin,'Доступ открыт',{ exact:true });
+}
+
+async function mailFor(email,count) {
+  let items = [];
+  for (let attempt=0; attempt<35; attempt++) {
+    const response = await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`);
+    assert.ok(response.ok);
+    items = (await response.json()).messages ?? [];
+    if (items.length >= count) break;
+    await delay(500);
+  }
+  assert.equal(items.length,count,`unexpected number of messages for ${email}`);
+  const raw = await (await fetch(`${mailpit}/api/v1/message/${items[0].ID}`)).json();
+  const link = raw.Text.match(/https?:\/\/[^\s]+\/invite\?token=[A-Za-z0-9_-]+/)?.[0];
+  assert.ok(link,'activation URL is present in the test email');
+  assert.match(raw.HTML,/Активировать аккаунт/);
+  return link;
+}
+
+async function activateStudent(student,url) {
+  assert.equal((await open(student,url)).status(),200);
+  await student.getByLabel('Новый пароль').fill(password);
+  await student.getByRole('button',{ name:'Активировать аккаунт' }).click();
+  await student.getByRole('heading',{ name:course,exact:true }).waitFor();
+}
+
+async function replay(target,path,form) {
+  return target.request.post(path,{ form,headers:{ origin },maxRedirects:0 });
+}
+
+try {
+  const admin = await page();
+  await login(admin,adminEmail,adminPassword);
+  await admin.getByRole('heading',{ name:'Группы',exact:true }).waitFor();
+  const groupA = await group(admin,`Поток А · ${unique}`,'Asia/Jerusalem');
+  const groupB = await group(admin,`Поток Б · ${unique}`,'Europe/Moscow');
+
+  await admin.getByRole('link',{ name:'Курсы',exact:true }).click();
+  await admin.getByLabel('Название курса').fill(course);
+  await admin.getByLabel('Описание').fill('Практический курс: выбор сценария, постановка задачи и проверка результата.');
+  await admin.getByRole('button',{ name:'Создать курс',exact:true }).click();
+  await admin.getByRole('heading',{ name:course,exact:true }).waitFor();
+  const coursePath = new URL(admin.url()).pathname;
+  const courseId = coursePath.split('/').at(-1);
+
+  await admin.getByRole('button',{ name:'Опубликовать курс',exact:true }).click();
+  await admin.getByRole('alert').getByText('Опубликуйте хотя бы один урок перед публикацией курса.').waitFor();
+  await admin.getByRole('link',{ name:'Добавить урок',exact:true }).click();
+  await admin.getByLabel('Название урока').fill(lesson);
+  await admin.getByLabel('Ссылка на YouTube').fill('https://example.test/video');
+  await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
+  await admin.getByRole('alert').getByText('Вставьте ссылку на видео YouTube.').waitFor();
+  assert.equal(await admin.getByLabel('Название урока').inputValue(),lesson);
+  await admin.getByLabel('Ссылка на YouTube').fill('https://youtu.be/aircAruvnKk');
+  await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill(
+    '## Выбор задачи\n\nОпишите входные данные, ожидаемый результат и способ его проверить.\n\n'
+    + '| Шаг | Действие |\n| --- | --- |\n| 1 | Выбрать повторяющуюся операцию |\n'
+    + '| 2 | Проверить ответ на нескольких примерах |',
+  );
+  await admin.locator('astro-island:not([ssr])').waitFor({ state:'attached' });
+  const q1 = admin.getByRole('group',{ name:'Вопрос 1',exact:true });
+  await q1.getByLabel('Формулировка').fill('С какой задачи начать работу?');
+  await q1.getByLabel('Вариант 1',{ exact:true }).fill('С повторяющейся задачи с проверяемым результатом');
+  await q1.getByLabel('Вариант 2',{ exact:true }).fill('С любой задачи без критериев');
+  await q1.getByLabel('Правильный ответ').selectOption('0');
+  await q1.getByLabel('Пояснение после сдачи').fill(explanation);
+  await admin.getByRole('button',{ name:'Добавить вопрос',exact:true }).click();
+  const q2 = admin.getByRole('group',{ name:'Вопрос 2',exact:true });
+  await q2.getByLabel('Формулировка').fill('Как проверить первый ответ?');
+  await q2.getByLabel('Вариант 1',{ exact:true }).fill('Принять без проверки');
+  await q2.getByLabel('Вариант 2',{ exact:true }).fill('Сверить с критериями на нескольких примерах');
+  await q2.getByLabel('Правильный ответ').selectOption('1');
+  await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
+  await shown(admin,lesson,{ exact:true });
+
+  await admin.getByRole('link',{ name:'Добавить урок',exact:true }).click();
+  await admin.getByLabel('Название урока').fill(locked);
+  await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill('## Скрытый до открытия\n\nМатериалы второго урока.');
+  await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
+  await shown(admin,locked,{ exact:true });
+  await admin.getByRole('button',{ name:'Опубликовать курс',exact:true }).click();
+  await shown(admin,'Курс опубликован.',{ exact:true });
+
+  await open(admin,groupA);
+  const assignmentA = await assign(admin,courseId);
+  await addMember(admin,'Анна Соколова',emailA);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM email_outbox WHERE assignment_id=$1',[assignmentA])).rows[0].n,0);
+  await admin.getByText('Расписание уроков',{ exact:true }).click();
+  const year = new Date().getUTCFullYear()+1;
+  await admin.getByLabel(`Открытие: ${locked}`,{ exact:true }).fill(`${year}-12-15T10:00`);
+  await admin.getByLabel(`Открытие: ${locked}`,{ exact:true }).locator('xpath=ancestor::form').getByRole('button').click();
+  await shown(admin,'Расписание сохранено.',{ exact:true });
+  await activateAssignment(admin);
+  assert.equal((await replay(admin,groupA,{ action:'activate',assignment_id:assignmentA })).status(),303);
+  assert.equal((await replay(admin,groupA,{ action:'assign',course_id:courseId })).status(),303);
+  const linkA = await mailFor(emailA,1);
+  await open(admin,groupA);
+  await shown(admin,'Передано почтовому серверу',{ exact:true });
+  await shot(admin,'01-admin-invitation');
+  console.log('PASS admin: two groups, course, lesson validation, publication, assignment and one Mailpit invitation');
+
+  const student = await page();
+  assert.equal((await open(student,linkA)).status(),200);
+  await shown(student,emailA,{ exact:true });
+  assert.equal((await open(student,linkA)).status(),200);
+  await activateStudent(student,linkA);
+  assert.match(student.url(),new RegExp(`/courses/${assignmentA}$`));
+  const programA = `/courses/${assignmentA}`;
+  await shown(student,'0 из 2 уроков пройдено',{ exact:true });
+  await shown(student,`Откроется 15 декабря ${year} в 10:00`,{ exact:true });
+  assert.equal(await student.getByRole('link',{ name: new RegExp(locked) }).count(),0);
+  await shot(student,'02-program');
+  assert.equal((await student.request.get(linkA)).status(),404);
+  assert.equal((await replay(student,'/invite',{ token:new URL(linkA).searchParams.get('token'),password })).status(),400);
+  await student.getByRole('button',{ name:'Продолжить обучение' }).click();
+  await student.getByRole('heading',{ name:lesson,exact:true }).waitFor();
+  const lessonPath = new URL(student.url()).pathname;
+  const lessonId = lessonPath.split('/').at(-1);
+  await shown(student,'В процессе',{ exact:true });
+  const lessonResponse = await student.request.get(lessonPath);
+  const html = await lessonResponse.text();
+  assert.equal(lessonResponse.headers()['cache-control'],'private, no-store');
+  assert.doesNotMatch(html,/correctId|Пояснение после сдачи/);
+  assert.ok(!html.includes(explanation));
+  await student.locator('iframe[title^="Видео урока"]').waitFor({ state:'visible' });
+  await student.getByRole('link',{ name:'Открыть на YouTube' }).waitFor();
+  await student.getByRole('table').waitFor();
+  assert.equal((await replay(student,lessonPath,{ action:'quiz',submission_id:'bad' })).status(),400);
+
+  for (const width of [1440,1024,768,390,320]) {
+    await student.setViewportSize({ width,height:950 });
+    assert.equal(await student.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,`viewport ${width} has overflow`);
+  }
+  await student.setViewportSize({ width:390,height:844 });
+  const mobileNav = student.getByText('Показать программу',{ exact:true });
+  await mobileNav.focus();
+  assert.equal(await mobileNav.evaluate(element => getComputedStyle(element).outlineStyle),'solid');
+  await student.keyboard.press('Enter');
+  await student.getByRole('list',{ name:'Уроки курса' }).filter({ visible:true }).waitFor();
+
+  const radio1 = student.getByRole('radio',{ name:'С повторяющейся задачи с проверяемым результатом',exact:true });
+  await radio1.focus();
+  await student.keyboard.press('Space');
+  const radio2 = student.getByRole('radio',{ name:'Сверить с критериями на нескольких примерах',exact:true });
+  await radio2.focus();
+  await student.keyboard.press('Space');
+  const form = await student.locator('#quiz form').evaluate(element => Object.fromEntries(new FormData(element)));
+  assert.equal(Object.keys(form).filter(name => name.startsWith('answer-')).length,2);
+  await shot(student,'03-mobile-quiz');
+  const submit = student.getByRole('button',{ name:'Сдать квиз' });
+  await submit.focus();
+  await student.keyboard.press('Enter');
+  await student.getByRole('heading',{ name:'Результат квиза',exact:true }).waitFor();
+  const resultPath = new URL(student.url()).pathname + new URL(student.url()).search;
+  const resultText = student.locator('#result').getByText('2 из 2',{ exact:true });
+  await resultText.waitFor();
+  await shown(student,explanation,{ exact:true });
+  await student.setViewportSize({ width:1440,height:950 });
+  await shot(student,'04-quiz-result');
+  const retry = await replay(student,lessonPath,form);
+  assert.equal(retry.status(),303);
+  assert.equal(retry.headers().location,resultPath+'#result');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM quiz_attempts WHERE assignment_id=$1',[assignmentA])).rows[0].n,1);
+  await open(admin,groupA);
+  await shown(admin,'Последний результат: 2 из 2',{ exact:true });
+  await shown(admin,'Аккаунт активирован',{ exact:true });
+  await shot(admin,'05-admin-result');
+
+  await student.getByRole('button',{ name:'Выйти',exact:true }).click();
+  await login(student,emailA,password);
+  await student.getByRole('heading',{ name:'Мои курсы',exact:true }).waitFor();
+  await shown(student,'1 из 2 уроков пройдено',{ exact:true });
+  assert.equal((await student.request.get(resultPath)).status(),200);
+  console.log('PASS participant: single-use activation, mobile and keyboard quiz 2/2, idempotent submission, administrator result and progress after login');
+
+  await open(admin,groupB);
+  const assignmentB = await assign(admin,courseId);
+  await admin.getByText('Расписание уроков',{ exact:true }).click();
+  await admin.getByLabel(`Открытие: ${lesson}`,{ exact:true }).fill(`${year}-12-16T11:00`);
+  await admin.getByLabel(`Открытие: ${lesson}`,{ exact:true }).locator('xpath=ancestor::form').getByRole('button').click();
+  await activateAssignment(admin);
+  await addMember(admin,'Олег Миронов',emailB);
+  assert.equal((await replay(admin,groupB,{ action:'add',name:'Олег Миронов',email:emailB.toUpperCase() })).status(),303);
+  const previousLink = await mailFor(emailB,1);
+  await admin.getByRole('button',{ name:'Отправить приглашение еще раз' }).click();
+  const replacement = await mailFor(emailB,2);
+  assert.notEqual(previousLink,replacement);
+  const other = await page();
+  assert.equal((await other.request.get(previousLink)).status(),404);
+  const { createHash } = await import('node:crypto');
+  const hash = createHash('sha256').update(new URL(replacement).searchParams.get('token')).digest('hex');
+  await db.query("UPDATE invitations SET expires_at=now()-interval '1 minute' WHERE token_hash=$1",[hash]);
+  assert.equal((await other.request.get(replacement)).status(),404);
+  await admin.getByRole('button',{ name:'Отправить приглашение еще раз' }).click();
+  await activateStudent(other,await mailFor(emailB,3));
+  assert.equal(new URL(other.url()).pathname,`/courses/${assignmentB}`);
+  await shown(other,`Откроется 16 декабря ${year} в 11:00`,{ exact:true });
+  const scheduledPath = `/courses/${assignmentB}/lessons/${lessonId}`;
+  assert.equal((await other.request.get(scheduledPath)).status(),404);
+  assert.equal((await replay(other,scheduledPath,form)).status(),404);
+  assert.equal((await other.request.get(lessonPath)).status(),404);
+  assert.equal((await other.request.get(resultPath)).status(),404);
+  assert.equal((await student.request.get(`/courses/${assignmentB}`)).status(),404);
+  assert.equal((await replay(other,lessonPath,form)).status(),404);
+  const crossOrigin = await student.request.post(lessonPath,{ form,headers:{ origin:'https://example.test' },maxRedirects:0 });
+  assert.equal(crossOrigin.status(),403);
+
+  await open(admin,groupA);
+  await admin.getByRole('button',{ name:'Отозвать доступ',exact:true }).click();
+  await shown(admin,'Доступ отозван',{ exact:true });
+  assert.equal((await student.request.get(lessonPath)).status(),404);
+  assert.equal((await replay(student,lessonPath,form)).status(),404);
+  await addMember(admin,'Анна Соколова',emailA);
+  await open(student,programA);
+  await shown(student,'1 из 2 уроков пройдено',{ exact:true });
+  console.log('PASS access: independent dates and groups, direct URL and POST denied, revoked/expired links, resend and progress restored on rejoin');
+} finally {
+  await Promise.all(contexts.map(context => context.close()));
+  await browser.close();
+  await db.end();
+}

@@ -1,0 +1,54 @@
+---
+import { ArrowUpRight, BookOpen, Plus } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { createCourse, listCourses } from '@/server/admin.ts';
+import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field } from '@/server/validation.ts';
+
+let issue: FormIssue | undefined;
+let form = new FormData();
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const result = await runForm(async () => {
+    const course = await createCourse(form);
+    return seeOther(`/admin/courses/${course.id}`);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const courses = await listCourses();
+const status = { draft:'Черновик', published:'Опубликован', archived:'В архиве' };
+---
+<Shell title="Курсы">
+  <div class="container page">
+    <header class="page-heading">
+      <h1>Курсы</h1>
+      <p>Создавайте программы и публикуйте уроки для групп.</p>
+    </header>
+    <div class="grid-main">
+      <section class="panel stack">
+        <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Список курсов</h2></div>
+        {courses.length ? <ul class="list">
+          {courses.map(course => <li class="toolbar">
+            <div class="stack-small">
+              <a class="list-title" href={`/admin/courses/${course.id}`}>{course.title} <ArrowUpRight className="inline" size={15} aria-hidden="true" /></a>
+              {course.description && <p class="meta">{course.description}</p>}
+            </div>
+            <span class:list={['status', { good:course.status === 'published' }]}>{status[course.status]}</span>
+          </li>)}
+        </ul> : <p class="empty">Курсов пока нет. Создайте курс и добавьте первый урок.</p>}
+      </section>
+      <section class="panel stack">
+        <h2>Новый курс</h2>
+        <form method="post" class="form">
+          <Notice message={issue?.message} error />
+          <Field name="title" label="Название курса" value={field(form,'title')} required max={160} issue={issue} />
+          <Field name="description" label="Описание" value={field(form,'description')} rows={3} max={1800} issue={issue} />
+          <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Создать курс</button>
+        </form>
+      </section>
+    </div>
+  </div>
+</Shell>
