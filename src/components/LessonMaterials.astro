@@ -1,0 +1,39 @@
+---
+import { BookOpenText, CirclePlay, ListChecks } from 'lucide-react';
+import LessonVideo from './LessonVideo.astro';
+import HtmlNotes from './HtmlNotes.astro';
+import { renderNotes, type NotesFormat } from '@/server/notes.ts';
+import type { LessonView } from '@/server/lesson-views.ts';
+
+interface Props {
+  title: string; path: string; videoId: string | null; notes: string; format: NotesFormat;
+  views: LessonView[]; selected?: LessonView;
+}
+
+const { title, path, videoId, notes, format, views, selected } = Astro.props;
+const tabs = {
+  video: { label:'Видео', Icon:CirclePlay },
+  notes: { label:'Конспект', Icon:BookOpenText },
+  quiz: { label:'Квиз', Icon:ListChecks },
+};
+const rendered = selected === 'notes' ? renderNotes(notes,format) : '';
+---
+<section class="panel lesson-materials" id="materials" tabindex="-1" aria-label="Материалы урока">
+  <nav class="lesson-views" aria-label="Разделы урока">
+    {views.map(id => {
+      const { label, Icon } = tabs[id];
+      return <a href={`${path}?view=${id}`} aria-current={selected === id ? 'page' : undefined}>
+        <Icon size={19} aria-hidden="true" /> {label}
+      </a>;
+    })}
+  </nav>
+  <div class="lesson-view stack">
+    {selected === 'video' && videoId && <LessonVideo videoId={videoId} title={title} />}
+    {selected === 'notes' && <section class="stack">
+      <h2>Конспект</h2>
+      {format === 'html' ? <HtmlNotes document={rendered} /> : <div class="prose-body reading" set:html={rendered} />}
+    </section>}
+    {selected === 'quiz' && <slot name="quiz" />}
+    <slot name="actions" />
+  </div>
+</section>

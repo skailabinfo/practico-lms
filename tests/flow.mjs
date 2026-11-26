@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import pg from 'pg';
@@ -21,6 +25,11 @@ const explanation = 'Начинайте с повторяющейся задач
 const db = new pg.Pool({ connectionString:process.env.DATABASE_URL });
 const browser = await chromium.launch({ executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 const contexts = [];
+const run = promisify(execFile);
+async function author(...args) {
+  const output = await run(process.execPath,['scripts/lesson.ts',...args]);
+  return JSON.parse(output.stdout);
+}
 
 async function page() {
   const context = await browser.newContext({ baseURL:origin, viewport:{ width:1440,height:950 }, reducedMotion:'reduce' });
@@ -515,6 +524,47 @@ try {
   await open(student,programA);
   await shown(student,'1 из 2 уроков пройдено',{ exact:true });
   console.log('PASS access: independent dates and groups, direct URL and POST denied, revoked/expired links, resend and progress restored on rejoin');
+
+  const folder = await mkdtemp(join(tmpdir(),'practico-author-'));
+  try {
+    const source = join(folder,'lesson.json');
+    const draftTitle = 'Проверка урока, созданного из чата';
+    await writeFile(join(folder,'notes.html'),'<style>.practice{padding:16px}</style><section class="practice"><h2>Первая версия конспекта</h2><p>Сформулируйте критерий.</p></section>');
+    await writeFile(source,JSON.stringify({
+      title:draftTitle,video:'https://youtu.be/aircAruvnKk',notesFile:'notes.html',
+      quiz:[{ prompt:'Что нужно сформулировать?',options:['Критерий','Дату встречи'],correct:'0' }],
+    }));
+    const created = await author('draft',courseId,source);
+    assert.equal(created.status,'draft');
+    const live = `${programA}/lessons/${created.id}`;
+    assert.equal((await student.request.get(created.previewUrl)).status(),404);
+    assert.equal((await student.request.get(live)).status(),404);
+    await open(admin,created.previewUrl);
+    await admin.getByRole('heading',{ name:draftTitle,exact:true }).waitFor();
+    await admin.frameLocator('iframe[title="HTML-конспект"]').getByRole('heading',{ name:'Первая версия конспекта',exact:true }).waitFor();
+    const first = await author('show',courseId,created.id);
+    await writeFile(join(folder,'notes.html'),'<h2>Уточненный конспект</h2><p>Запишите проверяемый критерий.</p>');
+    await writeFile(source,JSON.stringify({editToken:first.editToken,notesFile:'notes.html'}));
+    await author('draft',courseId,source,created.id);
+
+    const previewPath = new URL(created.previewUrl).pathname;
+    assert.equal((await replay(admin,previewPath,{ action:'approve',edit_token:first.editToken })).status(),409);
+    assert.equal((await student.request.get(live)).status(),404);
+    await open(admin,previewPath);
+    await admin.frameLocator('iframe[title="HTML-конспект"]').getByRole('heading',{ name:'Уточненный конспект',exact:true }).waitFor();
+    const reviewTabs = admin.getByRole('navigation',{ name:'Разделы урока' });
+    await reviewTabs.getByRole('link',{ name:'Видео',exact:true }).click();
+    await admin.getByRole('link',{ name:'Смотреть видео',exact:true }).waitFor();
+    await reviewTabs.getByRole('link',{ name:'Квиз',exact:true }).click();
+    await admin.getByRole('group',{ name:/Что нужно сформулировать/ }).waitFor();
+    await admin.getByRole('button',{ name:'Одобрить и опубликовать',exact:true }).click();
+    await shown(admin,'Урок опубликован.',{ exact:true });
+    await open(student,live+'?view=notes');
+    await student.frameLocator('iframe[title="HTML-конспект"]').getByRole('heading',{ name:'Уточненный конспект',exact:true }).waitFor();
+    console.log('PASS Codex authoring: create and revise lesson, preview HTML, video and quiz, reject stale approval and publish via admin');
+  } finally {
+    await rm(folder,{ recursive:true,force:true });
+  }
 } finally {
   await Promise.all(contexts.map(context => context.close()));
   await browser.close();

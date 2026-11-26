@@ -1,14 +1,14 @@
 ---
-import { ArrowLeft, ArrowRight, BookOpenText, CalendarDays, Check, ChevronRight, CirclePlay, ListChecks } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import Progress from '@/components/Progress.astro';
 import Timeline from '@/components/Timeline.astro';
-import LessonVideo from '@/components/LessonVideo.astro';
+import LessonMaterials from '@/components/LessonMaterials.astro';
+import QuizQuestions from '@/components/QuizQuestions.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import HtmlNotes from '@/components/HtmlNotes.astro';
-import { renderNotes } from '@/server/notes.ts';
+import { lessonViews } from '@/server/lesson-views.ts';
 import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
 import { field, isUuid } from '@/server/validation.ts';
 import { randomUUID } from 'node:crypto';
@@ -58,15 +58,9 @@ const result = attemptId ? await getResult(userId,assignmentId,lessonId,attemptI
 if (attemptId && !result) return inaccessible();
 const lessonLink = (id: string) => `${base}/lessons/${id}`;
 const calendarPath = `${base}/calendar`;
-const sections = [
-  { id:'video', label:'Видео', Icon:CirclePlay, visible:Boolean(content.video_id) },
-  { id:'notes', label:'Конспект', Icon:BookOpenText, visible:Boolean(content.notes.trim()) },
-  { id:'quiz', label:'Квиз', Icon:ListChecks, visible:Boolean(content.quiz.length || result) },
-].filter(section => section.visible);
-const requested = Astro.url.searchParams.get('view');
-const selected = result || issue ? 'quiz' : sections.find(section => section.id === requested)?.id ?? sections[0]?.id;
-const notes = selected === 'notes' ? renderNotes(content.notes,content.notes_format) : '';
-const following = sections[sections.findIndex(section => section.id === selected)+1];
+const requested = result || issue ? 'quiz' : Astro.url.searchParams.get('view');
+const { views, selected } = lessonViews({ videoId:content.video_id, notes:content.notes, hasQuiz:Boolean(content.quiz.length || result) },requested);
+const following = selected ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
 <Shell title={content.title}>
@@ -103,21 +97,10 @@ const viewPath = (id: string) => `${path}?view=${id}`;
           <Progress completed={completed} total={lessons.length} />
           <Timeline lessons={lessons} assignmentId={assignmentId} timeZone={assignment.timezone} currentId={lessonId} compact />
         </details>
-        <section class="panel lesson-materials" id="materials" tabindex="-1" aria-label="Материалы урока">
-          <nav class="lesson-views" aria-label="Разделы урока">
-            {sections.map(({ id, label, Icon }) => <a href={viewPath(id)} aria-current={selected === id ? 'page' : undefined}>
-              <Icon size={19} aria-hidden="true" /> {label}
-            </a>)}
-          </nav>
-          <div class="lesson-view stack">
-            {selected === 'video' && content.video_id && <LessonVideo videoId={content.video_id} title={content.title} />}
-            {selected === 'notes' && <section class="stack">
-              <h2>Конспект</h2>
-              {content.notes_format === 'html'
-                ? <HtmlNotes document={notes} />
-                : <div class="prose-body reading" set:html={notes} />}
-            </section>}
-            {selected === 'quiz' && result && <section class="result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
+        <LessonMaterials title={content.title} path={path} videoId={content.video_id} notes={content.notes}
+          format={content.notes_format} views={views} selected={selected}>
+          <Fragment slot="quiz">
+            {result && <section class="result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
               <div class="result-summary stack-small">
                 <span class="status good"><Check size={16} aria-hidden="true" /> Квиз сдан</span>
                 <h2 id="result-title">Результат квиза</h2>
@@ -136,7 +119,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
                 {content.quiz.length > 0 && <a class="button quiet" href={viewPath('quiz')}>Пройти квиз еще раз</a>}
               </div>
             </section>}
-            {selected === 'quiz' && content.quiz.length > 0 && !result && <section class="stack quiz" id="quiz">
+            {content.quiz.length > 0 && !result && <section class="stack quiz" id="quiz">
               <div class="stack-small">
                 <h2>Квиз урока</h2>
                 <p class="muted">Выберите один ответ на каждый вопрос.</p>
@@ -146,16 +129,12 @@ const viewPath = (id: string) => `${path}?view=${id}`;
                 <input type="hidden" name="action" value="quiz" />
                 <input type="hidden" name="revision_id" value={content.revision_id} />
                 <input type="hidden" name="submission_id" value={submissionId} />
-                {content.quiz.map((question,number) => <fieldset class="stack-small" aria-describedby={issue ? 'form-error' : undefined}>
-                  <legend>{number+1}. {question.prompt}</legend>
-                  {question.options.map(option => <label class="option">
-                    <input type="radio" name={`answer-${question.id}`} value={option.id} checked={answers[question.id] === option.id} required />
-                    {option.text}
-                  </label>)}
-                </fieldset>)}
+                <QuizQuestions questions={content.quiz} answers={answers} invalid={Boolean(issue)} />
                 <button class="button" type="submit">Сдать квиз <ArrowRight size={16} aria-hidden="true" /></button>
               </form>
             </section>}
+          </Fragment>
+          <Fragment slot="actions">
             <Notice message={Astro.url.searchParams.has('complete') && current.completed_at ? 'Урок отмечен пройденным.' : undefined} />
             {((!current.visited_at && content.quiz.length > 0) || following || (!content.quiz.length && !current.completed_at)) && <div class="lesson-view-actions actions">
               {!current.visited_at && content.quiz.length > 0 && <form method="post" action={path}>
@@ -163,8 +142,8 @@ const viewPath = (id: string) => `${path}?view=${id}`;
                 <input type="hidden" name="view" value={selected} />
                 <button type="submit" class="button quiet">Начать урок</button>
               </form>}
-              {following && <a class="button secondary" href={viewPath(following.id)}>
-                {following.id === 'notes' ? 'К конспекту' : 'К квизу'} <ArrowRight size={16} aria-hidden="true" />
+              {following && <a class="button secondary" href={viewPath(following)}>
+                {following === 'notes' ? 'К конспекту' : 'К квизу'} <ArrowRight size={16} aria-hidden="true" />
               </a>}
               {content.quiz.length === 0 && !current.completed_at && <form method="post" action={path}>
                 <input type="hidden" name="action" value="complete" />
@@ -172,8 +151,8 @@ const viewPath = (id: string) => `${path}?view=${id}`;
                 <button type="submit" class="button">Отметить пройденным</button>
               </form>}
             </div>}
-          </div>
-        </section>
+          </Fragment>
+        </LessonMaterials>
         {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
           {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
           {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}

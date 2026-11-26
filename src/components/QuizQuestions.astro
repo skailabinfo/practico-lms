@@ -1,0 +1,12 @@
+---
+import type { PublicQuestion } from '@/server/quiz.ts';
+interface Props { questions: PublicQuestion[]; answers?: Record<string,string>; invalid?: boolean }
+const { questions, answers = {}, invalid } = Astro.props;
+---
+{questions.map((question,number) => <fieldset class="stack-small" aria-describedby={invalid ? 'form-error' : undefined}>
+  <legend>{number+1}. {question.prompt}</legend>
+  {question.options.map(option => <label class="option">
+    <input type="radio" name={`answer-${question.id}`} value={option.id} checked={answers[question.id] === option.id} required />
+    {option.text}
+  </label>)}
+</fieldset>)}

@@ -1,0 +1,88 @@
+---
+import { ArrowLeft, Check, Pencil } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import LessonMaterials from '@/components/LessonMaterials.astro';
+import QuizQuestions from '@/components/QuizQuestions.astro';
+import Notice from '@/components/Notice.astro';
+import { getLessonEditor, lessonForm, reviewLesson, writeLesson } from '@/server/lesson-editor.ts';
+import { lessonViews } from '@/server/lesson-views.ts';
+import { publicQuiz } from '@/server/quiz.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { FieldError, field, isUuid } from '@/server/validation.ts';
+
+const { courseId, lessonId } = Astro.params;
+if (!isUuid(courseId) || !isUuid(lessonId)) return inaccessible();
+const coursePath = `/admin/courses/${courseId}`;
+const editorPath = `${coursePath}/lessons/${lessonId}`;
+const path = `${editorPath}/preview`;
+const data = await getLessonEditor(courseId,lessonId);
+if (!data?.hasDraft) return inaccessible();
+
+let issue: FormIssue | undefined;
+const isApproval = Astro.request.method === 'POST';
+if (isApproval) {
+  const input = await Astro.request.formData();
+  if (field(input,'action') !== 'approve') return inaccessible();
+  const response = await runForm(async () => {
+    await writeLesson(courseId,lessonId,lessonForm(data.content,field(input,'edit_token')),true);
+    return seeOther(`${coursePath}?published=lesson`);
+  }, error => { issue = error; });
+  if (response) return response;
+  Astro.response.status = issue?.field === 'edit_token' ? 409 : 400;
+}
+
+let material: ReturnType<typeof reviewLesson> | undefined;
+try { material = reviewLesson(data.content); }
+catch (error) {
+  if (!(error instanceof FieldError)) throw error;
+  issue ??= { message:error.message,field:error.field };
+}
+const requested = Astro.url.searchParams.get('view') ?? 'notes';
+const display = material ? lessonViews({ videoId:material.videoId, notes:material.notes, hasQuiz:Boolean(material.quiz.length) },requested) : null;
+const title = data.content.title.trim() || 'Урок без названия';
+---
+<Shell title={`Предпросмотр · ${title}`}>
+  <div class="container page lesson-page">
+    <div class="review-lesson stack">
+      <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> {data.course.title}</a>
+      <header class="lesson-heading">
+        <div class="actions"><span class="status pending">Предпросмотр черновика</span>
+          {data.version && <span class="meta">Редакция {data.version+1}</span>}
+        </div>
+        <h1>{title}</h1>
+      </header>
+      <div class="panel review-actions toolbar">
+        <p class="muted">После одобрения {data.course.status === 'published' ? 'урок станет доступен по расписанию курса.' : 'урок будет опубликован в черновике курса.'}</p>
+        <div class="actions">
+          <a class="button quiet" href={editorPath}><Pencil size={16} aria-hidden="true" /> Редактор</a>
+          {material && !issue && <form method="post" action={path}>
+            <input type="hidden" name="edit_token" value={data.editToken} />
+            <button class="button" type="submit" name="action" value="approve"><Check size={17} aria-hidden="true" /> Одобрить и опубликовать</button>
+          </form>}
+        </div>
+      </div>
+      <Notice message={issue?.message} error />
+      {issue?.field === 'edit_token' && <a class="button secondary review-reload" href={path}>Открыть актуальный черновик</a>}
+      {material && display && <LessonMaterials title={title} path={path} videoId={material.videoId} notes={material.notes}
+        format={material.format} views={display.views} selected={display.selected}>
+        <section class="stack quiz" slot="quiz">
+          <div class="stack-small">
+            <h2>Квиз урока</h2>
+            <p class="muted">Выберите один ответ на каждый вопрос.</p>
+          </div>
+          <QuizQuestions questions={publicQuiz(material.quiz)} />
+          <details>
+            <summary class="crumb">Ответы для проверки</summary>
+            <ol class="list">
+              {material.quiz.map(question => <li class="stack-small">
+                <strong>{question.prompt}</strong>
+                <p>{question.options.find(option => option.id === question.correctId)?.text}</p>
+                {question.explanation && <p class="muted">{question.explanation}</p>}
+              </li>)}
+            </ol>
+          </details>
+        </section>
+      </LessonMaterials>}
+    </div>
+  </div>
+</Shell>

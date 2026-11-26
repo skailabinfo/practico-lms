@@ -7,10 +7,14 @@ import { signIn } from '@/server/auth.ts';
 import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
 import { field, normalizeEmail, readEmail } from '@/server/validation.ts';
 
-if (Astro.locals.user) return Astro.redirect(Astro.locals.user.role === 'admin' ? '/admin/groups' : '/courses');
+let target = safeTarget(Astro.url.searchParams.get('next'));
+if (Astro.locals.user) {
+  const adminTarget = target.startsWith('/admin/');
+  const admin = Astro.locals.user.role === 'admin';
+  return Astro.redirect(admin ? adminTarget ? target : '/admin/groups' : adminTarget ? '/courses' : target);
+}
 let issue: FormIssue | undefined;
 let email = '';
-let target = safeTarget(Astro.url.searchParams.get('next'));
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   email = normalizeEmail(field(form, 'email')).slice(0,254);

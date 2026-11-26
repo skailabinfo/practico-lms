@@ -48,7 +48,23 @@ export async function getLessonEditor(courseId: string, lessonId: string | null)
   return { course, version:row.version, hasDraft:Boolean(row.edit_token), editToken:row.edit_token ?? row.published_revision_id ?? '', content };
 }
 
-export async function writeLesson(courseId: string, lessonId: string | null, form: FormData, publish: boolean) {
+export function lessonForm(content: LessonDraft, editToken: string) {
+  const form = new FormData();
+  form.set('title',content.title);
+  form.set('video',content.video);
+  form.set('notes_format',content.notesFormat);
+  form.set('notes',content.notes);
+  form.set('edit_token',editToken);
+  content.quiz.forEach((item,index) => {
+    form.append('question',item.prompt);
+    for (const option of item.options) form.append(`options-${index}`,option);
+    form.set(`correct-${index}`,item.correct);
+    form.set(`explanation-${index}`,item.explanation);
+  });
+  return form;
+}
+
+function validateLesson(form: FormData, publish: boolean) {
   const draft = readEditorForm(form);
   const title = readText(form,'title','Название урока',160,publish);
   const video = readText(form,'video','Ссылка на YouTube',600,false);
@@ -61,6 +77,15 @@ export async function writeLesson(courseId: string, lessonId: string | null, for
     throw new FieldError('Добавьте видео, конспект или квиз.', 'notes');
   }
 
+  return { title, video, notes, format, quiz, videoId, draft };
+}
+
+export function reviewLesson(content: LessonDraft) {
+  return validateLesson(lessonForm(content,''),true);
+}
+
+export async function writeLesson(courseId: string, lessonId: string | null, form: FormData, publish: boolean) {
+  const { title, video, notes, format, quiz, videoId, draft } = validateLesson(form,publish);
   return transaction(async connection => {
     const course = await connection.query("SELECT id FROM courses WHERE id=$1 AND status<>'archived' FOR UPDATE", [courseId]);
     if (!course.rowCount) throw new FieldError('Курс недоступен.');

@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Eye } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
@@ -75,6 +75,7 @@ const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchPara
       </div>
       {course.status === 'published' && <p class="hint">Публикация обновит урок во всех группах с активным назначением курса.</p>}
       <div class="actions">
+        {hasDraft && <a class="button quiet" href={`${editorPath}/${route}/preview`}><Eye size={16} aria-hidden="true" /> Предпросмотр черновика</a>}
         <button class="button secondary" type="submit" name="action" value="draft" formnovalidate>Сохранить черновик</button>
         <button class="button" type="submit" name="action" value="publish">{version ? 'Опубликовать редакцию' : 'Опубликовать урок'}</button>
       </div>

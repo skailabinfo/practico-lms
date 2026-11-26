@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, CalendarDays, Plus } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Eye, Plus } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import { getCourse, publishCourse } from '@/server/admin.ts';
@@ -51,6 +51,9 @@ const published = Astro.url.searchParams.get('published');
             <div class="actions">
               {lesson.version && <span class="status good">Редакция {lesson.version}{lesson.has_quiz ? ' · с квизом' : ''}</span>}
               {lesson.has_draft && <span class="status pending">{lesson.version ? 'Есть неопубликованные правки' : 'Черновик'}</span>}
+              {lesson.has_draft && <a class="button quiet" href={`/admin/courses/${id}/lessons/${lesson.id}/preview`}>
+                <Eye size={16} aria-hidden="true" /> Предпросмотр
+              </a>}
             </div>
           </li>)}
         </ol> : <p class="empty">Уроков пока нет. Добавьте первый урок с материалами.</p>}

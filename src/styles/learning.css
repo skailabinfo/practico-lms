@@ -81,6 +81,11 @@
 .schedule-group .actions { align-items:end; }
 .schedule-group .field { flex:1 1 220px; }
 .schedule-group p { align-self:center; }
+.review-lesson { width:min(100%,900px); margin-inline:auto; }
+.review-lesson .crumb { margin-bottom:0; }
+.review-actions { padding:14px 18px; }
+.review-actions > p { flex:1 1 250px; font-size:.875rem; }
+.review-reload { justify-self:start; }
 @media (max-width:960px) {
   .lesson-page .lesson-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
   .lesson-heading { padding-top:0; }

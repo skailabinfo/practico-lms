@@ -3,7 +3,9 @@ import { db } from './db.ts';
 import { FieldError } from './validation.ts';
 
 export function safeTarget(target: string | null | undefined) {
-  return target && /^\/courses(?:\/[a-f0-9-]+(?:\/calendar|\/lessons\/[a-f0-9-]+)?)?$/i.test(target) ? target : '/courses';
+  const student = /^\/courses(?:\/[a-f0-9-]+(?:\/calendar|\/lessons\/[a-f0-9-]+)?)?$/i;
+  const review = /^\/admin\/courses\/[a-f0-9-]+\/lessons\/[a-f0-9-]+\/preview$/i;
+  return target && (student.test(target) || review.test(target)) ? target : '/courses';
 }
 
 export function inaccessible() {
