@@ -145,7 +145,13 @@ try {
 
   const unknownEmail = `absent+${unique}@practico.test`;
   await admin.getByLabel('Email',{ exact:true }).fill(unknownEmail);
-  await admin.getByLabel('Пароль',{ exact:true }).fill('An-incorrect-password');
+  const passwordField = admin.getByLabel('Пароль',{ exact:true });
+  await passwordField.fill('An-incorrect-password');
+  await admin.getByRole('button',{ name:'Показать пароль',exact:true }).press('Enter');
+  assert.equal(await passwordField.getAttribute('type'),'text');
+  assert.equal(await passwordField.inputValue(),'An-incorrect-password');
+  await admin.getByRole('button',{ name:'Скрыть пароль',exact:true }).click();
+  assert.equal(await passwordField.getAttribute('type'),'password');
   await admin.getByRole('button',{ name:'Войти',exact:true }).click();
   await admin.getByRole('alert').waitFor();
   assert.equal(await admin.getByLabel('Email',{ exact:true }).inputValue(),unknownEmail);

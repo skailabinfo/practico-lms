@@ -1,21 +1,11 @@
 ---
 import Shell from './Shell.astro';
+import { SignInPage } from '@/components/ui/sign-in';
 import '@/styles/login.css';
 
 interface Props { title: string; description?: string }
 const { title, description } = Astro.props;
 ---
 <Shell title={title} access>
-  <div class="access-page">
-    <section class="access-card" aria-labelledby="access-title">
-      <a class="access-brand" href="/login">
-        <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
-      </a>
-      <header class="access-intro">
-        <h1 id="access-title">{title}</h1>
-        {description && <p>{description}</p>}
-      </header>
-      <slot />
-    </section>
-  </div>
+  <SignInPage title={title} description={description}><slot /></SignInPage>
 </Shell>

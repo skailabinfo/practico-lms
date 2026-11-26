@@ -1,6 +1,7 @@
 ---
 import AccessCard from '@/layouts/AccessCard.astro';
 import Field from '@/components/Field.astro';
+import { SignInPassword } from '@/components/ui/sign-in';
 import Notice from '@/components/Notice.astro';
 import { signIn } from '@/server/auth.ts';
 import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
@@ -29,13 +30,13 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 400;
 }
 ---
-<AccessCard title="Вход в кабинет">
+<AccessCard title="Вход в кабинет" description="Используйте email из приглашения.">
   <form method="post" class="form access-form">
     <Notice message={issue?.message} error />
     <Notice message={!issue && Astro.url.searchParams.has('reset') ? 'Пароль обновлен. Войдите с новым паролем.' : undefined} />
     <input type="hidden" name="next" value={target} />
     <Field name="email" label="Email" type="email" value={email} placeholder="name@example.com" autocomplete="username" max={254} required issue={issue} />
-    <Field name="password" label="Пароль" type="password" autocomplete="current-password" max={128} required issue={issue} />
+    <SignInPassword invalid={issue?.field === 'password'} client:load />
     <div class="access-options">
       <label class="access-remember"><input type="checkbox" name="remember" checked={remember} /> Запомнить меня</label>
       <a href="/forgot-password">Забыли пароль?</a>
