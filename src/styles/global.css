@@ -20,8 +20,8 @@
   --radius-panel: 24px;
   --radius-input: 10px;
   --radius-button: 999px;
-  --font-ui: "Inter Variable", system-ui, sans-serif;
-  --font-heading: "Manrope Variable", system-ui, sans-serif;
+  --font-ui: "Manrope Variable", system-ui, sans-serif;
+  --font-heading: var(--font-ui);
   --gutter: clamp(16px, 4vw, 40px);
   color: var(--color-ink);
   background: var(--color-canvas);

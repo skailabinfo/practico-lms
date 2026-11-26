@@ -131,6 +131,19 @@ try {
   const admin = await page();
   await open(admin,'/login');
   await admin.getByRole('heading',{ name:'Вход в кабинет',exact:true }).waitFor();
+  const art = admin.locator('.access-art');
+  const motion = admin.getByRole('checkbox',{ name:'Пауза анимации' });
+  assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationName),'none');
+  assert.equal(await motion.count(),0);
+  await admin.emulateMedia({ reducedMotion:'no-preference' });
+  assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationName),'access-art-turn');
+  await motion.press('Space');
+  assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationPlayState),'paused');
+  await motion.press('Space');
+  assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationPlayState),'running');
+  await admin.emulateMedia({ reducedMotion:'reduce' });
+  await admin.evaluate(() => document.fonts.ready);
+  assert.match(await admin.getByLabel('Email',{ exact:true }).evaluate(el => getComputedStyle(el).fontFamily),/Manrope/);
   await shot(admin,'00-login');
   for (const width of [1024,760,390,320]) {
     await admin.setViewportSize({ width,height:850 });

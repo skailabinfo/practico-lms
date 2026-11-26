@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Pause, Play } from 'lucide-react';
 
 interface SignInPageProps {
   title: string;
@@ -22,7 +22,13 @@ export function SignInPage({ title, description, children }: SignInPageProps) {
           {children}
         </div>
       </section>
-      <div className="access-art" aria-hidden="true" />
+      <div className="access-art">
+        <label className="access-motion" title="Пауза анимации">
+          <input type="checkbox" aria-label="Пауза анимации" />
+          <Pause aria-hidden="true" size={18} />
+          <Play aria-hidden="true" size={18} />
+        </label>
+      </div>
     </div>
   );
 }

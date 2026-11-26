@@ -44,9 +44,18 @@
 .access-intro p { color: var(--color-muted); font-size: .9375rem; line-height: 1.6; }
 
 .access-art {
+  position: relative;
+  overflow: hidden;
+  container-type: size;
   margin: clamp(12px, 1.5vw, 24px);
   margin-inline-start: 0;
   border-radius: var(--radius-panel);
+}
+
+.access-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
   background-color: var(--color-action);
   background-image: linear-gradient(135deg,
     color-mix(in srgb, var(--color-brand) 84%, transparent),
@@ -55,6 +64,40 @@
   background-blend-mode: color, normal;
   background-position: 54% center;
   background-size: cover;
+}
+
+.access-motion { display: none; }
+
+@keyframes access-art-turn {
+  to { transform: rotate(1turn); }
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .access-art::before {
+    /* A square as wide as the diagonal covers every corner throughout the turn. */
+    inset: 50% auto auto 50%;
+    width: max(142cqw, 142cqh);
+    width: calc(hypot(100cqw, 100cqh) + 2px);
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    animation: access-art-turn 96s linear infinite;
+  }
+  .access-art:has(.access-motion input:checked)::before { animation-play-state: paused; }
+  .access-motion {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset: auto 16px 16px auto;
+    width: 44px;
+    height: 44px;
+    color: var(--color-ink);
+    background: color-mix(in srgb, var(--color-white) 92%, transparent);
+    border-radius: var(--radius-input);
+  }
+  .access-motion input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .access-motion:has(input:focus-visible) { outline: 3px solid var(--color-violet); outline-offset: 3px; }
+  .access-motion input:not(:checked) ~ .lucide-play,
+  .access-motion input:checked ~ .lucide-pause { display: none; }
 }
 
 .access-form { gap: 19px; }
