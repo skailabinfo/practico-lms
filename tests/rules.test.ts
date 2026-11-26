@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildQuiz, gradeQuiz, publicQuiz } from '../src/server/quiz.ts';
 import { renderNotes } from '../src/server/notes.ts';
 import { renderMarkdown } from '../src/server/markdown.ts';
+import { calendarMonth, dayKey } from '../src/server/calendar.ts';
 import { FieldError, localDate, normalizeEmail, youtubeId } from '../src/server/validation.ts';
 
 test('quiz public data omits answers and scores all submitted options on the server', () => {
@@ -56,4 +57,14 @@ test('HTML notes retain author styles inside a restricted document and strip act
   assert.match(notes, /<section class="card">Урок<\/section>/);
   assert.match(notes, /target="_blank" rel="noopener noreferrer"/);
   assert.doesNotMatch(notes, /<script|<base|<iframe|onclick=|href="javascript:/);
+});
+
+test('calendar uses group-local dates and starts each month on the correct weekday', () => {
+  assert.equal(dayKey(new Date('2026-11-27T22:30:00Z'),'Asia/Jerusalem'),'2026-11-28');
+  const november = calendarMonth('2026-11','2026-11-28');
+  assert.equal(november.offset,6);
+  assert.equal(november.days.length,30);
+  assert.equal(november.previous,'2026-10');
+  assert.equal(calendarMonth('2026-13','2026-02-10').month,'2026-02');
+  assert.equal(calendarMonth('2028-02','2026-02-10').days.length,29);
 });

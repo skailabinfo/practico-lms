@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Plus } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import { getCourse, publishCourse } from '@/server/admin.ts';
@@ -36,7 +36,10 @@ const published = Astro.url.searchParams.get('published');
       <section class="panel stack">
         <div class="toolbar">
           <h2>Программа</h2>
-          <a class="button secondary" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" /> Добавить урок</a>
+          {course.status !== 'archived' && <div class="actions">
+            <a class="button quiet" href={`/admin/courses/${id}/calendar`}><CalendarDays size={16} aria-hidden="true" /> Календарь</a>
+            <a class="button secondary" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" /> Добавить урок</a>
+          </div>}
         </div>
         <Notice message={published === 'lesson' ? 'Урок опубликован.' : undefined} />
         {lessons.length ? <ol class="list">

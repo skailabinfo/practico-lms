@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, BookOpen, Plus, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, Plus, UserPlus, Users } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Progress from '@/components/Progress.astro';
@@ -79,6 +79,10 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                   <input type="hidden" name="assignment_id" value={assignment.id} />
                   <button class="button" type="submit">Активировать назначение</button>
                 </form>}
+                {group.status === 'active' && assignment.status !== 'archived' && <a class="crumb"
+                  href={`/admin/courses/${assignment.course_id}/calendar?assignment=${assignment.id}`}>
+                  <CalendarDays size={16} aria-hidden="true" /> Календарь встреч
+                </a>}
                 {group.status === 'active' && <details open={issue?.field === 'opens_at' && field(form,'assignment_id') === assignment.id}>
                   <summary class="crumb">Расписание уроков</summary>
                   <div class="stack-small">

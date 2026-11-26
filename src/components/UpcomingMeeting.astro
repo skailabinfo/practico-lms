@@ -1,0 +1,22 @@
+---
+import { CalendarDays, Video } from 'lucide-react';
+import { calendarDay, meetingTime } from '@/server/calendar.ts';
+import type { Meeting } from '@/server/meetings.ts';
+
+interface Props {
+  meeting: (Meeting & { in_progress: boolean }) | undefined;
+  timezone: string;
+}
+const { meeting, timezone } = Astro.props;
+---
+{meeting && <section class="upcoming-meeting" aria-label="Ближайшая встреча">
+  <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /> {meeting.in_progress ? 'Встреча идет' : 'Ближайшая встреча'}</div>
+  <div class="stack-small meeting-detail">
+    <h2>{meeting.title}</h2>
+    <p>{calendarDay(meeting.starts_at,timezone)} · {meetingTime(meeting.starts_at,meeting.ends_at,timezone)}</p>
+    <p>{timezone}</p>
+  </div>
+  {meeting.zoom_url && <div class="actions"><a class="button quiet" href={meeting.zoom_url} target="_blank" rel="noopener noreferrer">
+    <Video size={16} aria-hidden="true" /> Открыть Zoom
+  </a></div>}
+</section>}

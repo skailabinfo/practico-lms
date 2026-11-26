@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { gradeQuiz, publicQuiz, type QuizQuestion } from './quiz.ts';
 import type { NotesFormat } from './notes.ts';
+import type { Meeting } from './meetings.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
@@ -24,6 +25,16 @@ const authorized = `FROM course_assignments a JOIN courses c ON c.id=a.course_id
 const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const heading = 'a.id,a.course_id,c.title,c.description,g.name AS group_name,g.timezone';
+
+export async function courseMeetings(userId: string, assignmentId: string, nextOnly = false) {
+  return (await db.query<Meeting & { in_progress:boolean }>(
+    `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.cancelled_at,(e.starts_at<=now() AND e.ends_at>now()) AS in_progress
+     ${authorized} JOIN course_meetings e ON e.assignment_id=a.id
+     WHERE ${active} AND a.id=$2 AND e.cancelled_at IS NULL
+       ${nextOnly ? 'AND e.ends_at>now()' : ''} ORDER BY e.starts_at,e.id ${nextOnly ? 'LIMIT 1' : ''}`,
+    [userId,assignmentId],
+  )).rows;
+}
 
 export async function myCourses(userId: string) {
   return (await db.query<Assignment & { total: number; completed: number }>(

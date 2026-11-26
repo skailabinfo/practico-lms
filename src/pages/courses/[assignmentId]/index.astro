@@ -1,11 +1,12 @@
 ---
-import { ArrowLeft, ArrowRight, CalendarClock, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Users } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Progress from '@/components/Progress.astro';
+import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import Timeline from '@/components/Timeline.astro';
 import { releaseLabel } from '@/server/display.ts';
 import { inaccessible, seeOther } from '@/server/http.ts';
-import { program, visitLesson } from '@/server/student.ts';
+import { courseMeetings, program, visitLesson } from '@/server/student.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.assignmentId;
@@ -16,9 +17,10 @@ if (Astro.request.method === 'POST') {
   if (!isUuid(lessonId) || !await visitLesson(userId,id,lessonId,false)) return inaccessible();
   return seeOther(`/courses/${id}/lessons/${lessonId}`);
 }
-const data = await program(userId,id);
+const [data,[meeting]] = await Promise.all([program(userId,id),courseMeetings(userId,id,true)]);
 if (!data) return inaccessible();
 const { assignment, lessons, next, upcoming, completed } = data;
+const calendarPath = `/courses/${id}/calendar`;
 ---
 <Shell title={assignment.title}>
   <div class="container page">
@@ -31,12 +33,16 @@ const { assignment, lessons, next, upcoming, completed } = data;
           {assignment.description && <p class="muted reading">{assignment.description}</p>}
         </div>
         <Progress completed={completed} total={lessons.length} />
-        {next ? <form method="post" class="actions">
-          <input type="hidden" name="lesson_id" value={next.id} />
-          <button class="button" type="submit">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
-        </form> : upcoming?.opens_at ? <p class="meta"><CalendarClock size={17} aria-hidden="true" /> Следующий урок. {releaseLabel(upcoming.opens_at,assignment.timezone)}</p>
-        : completed > 0 && <p class="status good">Курс пройден</p>}
+        <div class="actions">
+          {next ? <form method="post" class="actions">
+            <input type="hidden" name="lesson_id" value={next.id} />
+            <button class="button" type="submit">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
+          </form> : upcoming?.opens_at ? <p class="meta"><CalendarClock size={17} aria-hidden="true" /> Следующий урок. {releaseLabel(upcoming.opens_at,assignment.timezone)}</p>
+          : completed > 0 && <p class="status good">Курс пройден</p>}
+          <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>
+        </div>
       </header>
+      <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} />
       <section class="panel program-panel">
         <h2>Программа курса</h2>
         <p class="hint">Время открытия указано для {assignment.timezone}.</p>

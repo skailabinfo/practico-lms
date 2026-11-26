@@ -1,0 +1,95 @@
+---
+import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Clock3, Video } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import { calendarDay, calendarMonth, calendarTime, dayKey, meetingTime } from '@/server/calendar.ts';
+import { inaccessible } from '@/server/http.ts';
+import { courseMeetings, program } from '@/server/student.ts';
+import { isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.assignmentId;
+if (!isUuid(id)) return inaccessible();
+const userId = Astro.locals.user!.id;
+const [data, meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
+if (!data) return inaccessible();
+const { assignment, lessons } = data;
+const { timezone } = assignment;
+const today = dayKey(new Date(),timezone);
+const month = calendarMonth(Astro.url.searchParams.get('month'),today);
+const path = `/courses/${id}/calendar`;
+const allEvents = [
+  ...meetings.map(event => ({
+    id:event.id,title:event.title,start:event.starts_at,end:event.ends_at,kind:'meeting' as const,
+    href:event.zoom_url,inProgress:event.in_progress,
+  })),
+  ...lessons.flatMap(lesson => lesson.opens_at ? [{
+    id:lesson.id,title:lesson.title,start:lesson.opens_at,end:null,kind:'lesson' as const,
+    href:lesson.is_open ? `/courses/${id}/lessons/${lesson.id}` : null,inProgress:false,
+  }] : []),
+].map(event => ({ ...event, day:dayKey(event.start,timezone) }))
+  .sort((left,right) => left.start.getTime()-right.start.getTime());
+const events = allEvents.filter(event => event.day.startsWith(month.month));
+const days = Map.groupBy(events,event => event.day);
+const nearest = allEvents.find(event => (event.end ?? event.start).getTime() >= Date.now());
+const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+---
+<Shell title={`Календарь · ${assignment.title}`}>
+  <div class="container page calendar-page">
+    <a class="crumb" href={`/courses/${id}`}><ArrowLeft size={16} aria-hidden="true" /> {assignment.title}</a>
+    <header class="page-heading">
+      <h1>Календарь курса</h1>
+      <p>{assignment.group_name} · {timezone}</p>
+    </header>
+    <div class="calendar-layout">
+      <section class="panel month-panel stack-small" aria-labelledby="month-title">
+        <div class="toolbar month-header">
+          <h2 id="month-title">{month.label}</h2>
+          <nav class="actions" aria-label="Месяцы">
+            <a class="icon-button" href={`${path}?month=${month.previous}`} aria-label="Предыдущий месяц"><ChevronLeft size={21} aria-hidden="true" /></a>
+            <a class="icon-button" href={`${path}?month=${month.next}`} aria-label="Следующий месяц"><ChevronRight size={21} aria-hidden="true" /></a>
+          </nav>
+        </div>
+        <div class="month-grid">
+          {weekdays.map(day => <span class="weekday">{day}</span>)}
+          {Array.from({ length:month.offset },() => <span aria-hidden="true"></span>)}
+          {month.days.map(day => {
+            const events = days.get(day);
+            const status = { today:day === today, 'has-events':Boolean(events) };
+            const date = Number(day.slice(-2));
+            return events ? <a class:list={['month-day',status]} href={`#day-${day}`}
+              aria-current={day === today ? 'date' : undefined}
+              aria-label={calendarDay(events[0].start,timezone)+', событий: '+events.length}>
+              {date}<span class="calendar-dot" aria-hidden="true"></span>
+            </a> : <span class:list={['month-day',status]} aria-current={day === today ? 'date' : undefined}>{date}</span>;
+          })}
+        </div>
+        {month.month !== today.slice(0,7) && <a class="crumb" href={path}>Текущий месяц</a>}
+      </section>
+      <section class="panel agenda-panel stack" aria-labelledby="agenda-title">
+        <div class="toolbar">
+          <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2 id="agenda-title">События месяца</h2></div>
+          {nearest && !nearest.day.startsWith(month.month) && <a class="button secondary" href={`${path}?month=${nearest.day.slice(0,7)}#day-${nearest.day}`}>К ближайшему событию</a>}
+        </div>
+        {days.size ? <div class="stack agenda-days">
+          {[...days].map(([day,entries]) => <section class="agenda-day stack-small" id={`day-${day}`} tabindex="-1">
+            <h3 class="agenda-date">{calendarDay(entries[0].start,timezone)}</h3>
+            <ul class="list">
+              {entries.map(event => <li class="agenda-item">
+                <span class:list={['event-icon',{ 'is-meeting':event.kind === 'meeting' }]} aria-hidden="true">
+                  {event.kind === 'meeting' ? <Video size={19} /> : <Clock3 size={19} />}
+                </span>
+                <div class="stack-small">
+                  <p class="hint">{event.kind === 'meeting' ? event.inProgress ? 'Встреча идет' : 'Онлайн-встреча' : 'Открытие урока'}</p>
+                  <h4>{event.title}</h4>
+                  <p class="meta">{event.end ? meetingTime(event.start,event.end,timezone) : calendarTime(event.start,timezone)}</p>
+                </div>
+                {event.kind === 'meeting' && event.href && event.end && event.end.getTime() > Date.now() &&
+                  <a class="button secondary" href={event.href} target="_blank" rel="noopener noreferrer">Открыть Zoom</a>}
+                {event.kind === 'lesson' && event.href && <a class="button quiet" href={event.href}>Открыть урок</a>}
+              </li>)}
+            </ul>
+          </section>)}
+        </div> : <p class="empty">В этом месяце нет встреч и запланированных открытий уроков.</p>}
+      </section>
+    </div>
+  </div>
+</Shell>

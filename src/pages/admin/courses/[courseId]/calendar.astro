@@ -1,0 +1,106 @@
+---
+import { ArrowLeft, CalendarDays, Plus, Video } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { getCourse } from '@/server/admin.ts';
+import { calendarDay, meetingTime } from '@/server/calendar.ts';
+import { dateInput } from '@/server/display.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { courseSchedules, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.courseId;
+if (!isUuid(id)) return inaccessible();
+const coursePath = `/admin/courses/${id}`;
+const path = `${coursePath}/calendar`;
+const [data,schedules] = await Promise.all([getCourse(id),courseSchedules(id)]);
+if (!data || data.course.status === 'archived') return inaccessible();
+
+let issue: FormIssue | undefined;
+let form: FormData | undefined;
+if (Astro.request.method === 'POST') {
+  const input = await Astro.request.formData();
+  form = input;
+  const result = await runForm(async () => {
+    const assignmentId = await writeMeeting(id,input);
+    return seeOther(`${path}?assignment=${assignmentId}&saved=${field(input,'action')}`);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get('assignment');
+const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
+const meetings = schedule ? await scheduledMeetings(schedule.id) : [];
+const edit = form ? field(form,'meeting_id') : Astro.url.searchParams.get('edit');
+const meeting = meetings.find(item => item.id === edit && !item.cancelled_at);
+const saved = Astro.url.searchParams.get('saved');
+const values = (name: string, fallback: string) => form ? field(form,name) : fallback;
+---
+<Shell title={`Календарь · ${data.course.title}`}>
+  <div class="container page calendar-admin">
+    <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> {data.course.title}</a>
+    <header class="page-heading">
+      <h1>Календарь курса</h1>
+      <p>Встречи и Zoom-ссылки для участников выбранной группы.</p>
+    </header>
+    {schedule ? <>
+      <div class="panel schedule-group">
+        <form method="get" class="actions">
+          <div class="field">
+            <label for="schedule-group">Группа</label>
+            <select id="schedule-group" name="assignment">
+              {schedules.map(item => <option value={item.id} selected={item.id === schedule.id}>{item.name}</option>)}
+            </select>
+          </div>
+          <button class="button quiet" type="submit">Открыть расписание</button>
+          <p class="hint">{schedule.timezone}{schedule.status === 'draft' ? ' · Назначение ожидает активации' : ''}</p>
+        </form>
+      </div>
+      <div class="grid-main">
+        <section class="panel stack">
+          <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2>Встречи группы</h2></div>
+          <Notice message={saved === 'save' ? 'Встреча сохранена.' : saved === 'cancel' ? 'Встреча отменена.' : undefined} />
+          {meetings.length ? <ul class="list">
+            {meetings.map(item => <li class="stack-small">
+              <div class="toolbar">
+                <h3>{item.title}</h3>
+                {item.cancelled_at ? <span class="status problem">Отменена</span>
+                  : item.zoom_url && <span class="status pending"><Video size={16} aria-hidden="true" /> Zoom</span>}
+              </div>
+              <p class="meta">{calendarDay(item.starts_at,schedule.timezone)} · {meetingTime(item.starts_at,item.ends_at,schedule.timezone)}</p>
+              {!item.cancelled_at && <div class="actions">
+                <a class="button quiet" href={`${path}?assignment=${schedule.id}&edit=${item.id}#meeting-form`}>Изменить</a>
+                <form method="post" action={path}>
+                  <input type="hidden" name="assignment_id" value={schedule.id} />
+                  <input type="hidden" name="meeting_id" value={item.id} />
+                  <button class="button quiet" name="action" value="cancel" type="submit">Отменить встречу</button>
+                </form>
+              </div>}
+            </li>)}
+          </ul> : <p class="empty">Встреч пока нет.</p>}
+        </section>
+        <section class="panel stack" id="meeting-form">
+          <h2>{meeting ? 'Изменить встречу' : 'Новая встреча'}</h2>
+          <form method="post" action={path} class="form">
+            <Notice message={issue?.message} error />
+            <input type="hidden" name="assignment_id" value={schedule.id} />
+            {meeting && <input type="hidden" name="meeting_id" value={meeting.id} />}
+            <Field name="title" label="Название встречи" value={values('title',meeting?.title ?? '')} required max={160} issue={issue} />
+            <Field name="starts_at" label="Начало" type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null,schedule.timezone))} required issue={issue} />
+            <Field name="ends_at" label="Окончание" type="datetime-local" value={values('ends_at',dateInput(meeting?.ends_at ?? null,schedule.timezone))} required issue={issue} />
+            <Field name="zoom_url" label="Ссылка Zoom" type="url" value={values('zoom_url',meeting?.zoom_url ?? '')} hint="Вставьте ссылку для участника из приглашения." max={1000} issue={issue} />
+            <button class="button" type="submit" name="action" value="save">
+              {!meeting && <Plus size={16} aria-hidden="true" />} {meeting ? 'Сохранить изменения' : 'Добавить встречу'}
+            </button>
+            {meeting && <a class="crumb" href={`${path}?assignment=${schedule.id}`}>Перейти к новой встрече</a>}
+          </form>
+        </section>
+      </div>
+    </> : <section class="panel reading stack-small">
+      <h2>Курс пока без группы</h2>
+      <p class="muted">Назначьте курс группе, чтобы задать ее расписание.</p>
+      <a class="crumb" href="/admin/groups">Открыть группы</a>
+    </section>}
+  </div>
+</Shell>

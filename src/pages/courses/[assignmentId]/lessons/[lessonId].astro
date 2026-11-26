@@ -1,13 +1,15 @@
 ---
-import { ArrowLeft, ArrowRight, Check, CircleHelp, ExternalLink } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpenText, CalendarDays, Check, ChevronRight, CirclePlay, ListChecks } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import Progress from '@/components/Progress.astro';
 import Timeline from '@/components/Timeline.astro';
+import LessonVideo from '@/components/LessonVideo.astro';
+import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import HtmlNotes from '@/components/HtmlNotes.astro';
 import { renderNotes } from '@/server/notes.ts';
-import { getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
+import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
 import { field, isUuid } from '@/server/validation.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -25,7 +27,11 @@ if (Astro.request.method === 'POST') {
     const action = field(form,'action');
     if (action === 'start' || action === 'complete') {
       if (!await visitLesson(userId,assignmentId,lessonId,action === 'complete')) return inaccessible();
-      return seeOther(action === 'complete' ? `${path}?complete=1` : path);
+      const target = new URLSearchParams();
+      const view = field(form,'view');
+      if (['video','notes','quiz'].includes(view)) target.set('view',view);
+      if (action === 'complete') target.set('complete','1');
+      return seeOther(target.size ? `${path}?${target}` : path);
     }
     if (action !== 'quiz') return inaccessible();
     submissionId = field(form,'submission_id');
@@ -37,7 +43,9 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 400;
   if (!isUuid(submissionId)) submissionId = randomUUID();
 }
-const [content,data] = await Promise.all([getLesson(userId,assignmentId,lessonId),program(userId,assignmentId)]);
+const [content,data,[meeting]] = await Promise.all([
+  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId,true),
+]);
 if (!data || !content) return inaccessible();
 const { assignment, lessons, completed } = data;
 const index = lessons.findIndex(lesson => lesson.id === lessonId && lesson.is_open);
@@ -48,103 +56,128 @@ const next = lessons.slice(index+1).find(lesson => lesson.is_open);
 const attemptId = Astro.url.searchParams.get('result');
 const result = attemptId ? await getResult(userId,assignmentId,lessonId,attemptId) : null;
 if (attemptId && !result) return inaccessible();
-const notes = renderNotes(content.notes,content.notes_format);
 const lessonLink = (id: string) => `${base}/lessons/${id}`;
+const calendarPath = `${base}/calendar`;
+const sections = [
+  { id:'video', label:'Видео', Icon:CirclePlay, visible:Boolean(content.video_id) },
+  { id:'notes', label:'Конспект', Icon:BookOpenText, visible:Boolean(content.notes.trim()) },
+  { id:'quiz', label:'Квиз', Icon:ListChecks, visible:Boolean(content.quiz.length || result) },
+].filter(section => section.visible);
+const requested = Astro.url.searchParams.get('view');
+const selected = result || issue ? 'quiz' : sections.find(section => section.id === requested)?.id ?? sections[0]?.id;
+const notes = selected === 'notes' ? renderNotes(content.notes,content.notes_format) : '';
+const following = sections[sections.findIndex(section => section.id === selected)+1];
+const viewPath = (id: string) => `${path}?view=${id}`;
 ---
 <Shell title={content.title}>
-  <div class="container page">
-    <a class="crumb" href={base}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
+  <div class="container page lesson-page">
+    <nav class="lesson-crumbs" aria-label="Путь к уроку">
+      <a href="/courses">Мои курсы</a>
+      <ChevronRight size={15} aria-hidden="true" />
+      <a href={base}>{assignment.title}</a>
+    </nav>
     <div class="lesson-grid">
-      <aside class="panel sidebar desktop-program" aria-label="Программа курса">
-        <h2>Программа</h2>
-        <Progress completed={completed} total={lessons.length} />
-        <Timeline lessons={lessons} assignmentId={assignmentId} timeZone={assignment.timezone} currentId={lessonId} compact />
-      </aside>
-      <div class="stack">
-        <header class="panel stack">
-          <div class="stack-small">
-            <p class="meta">{assignment.group_name} · Урок {current.position}</p>
-            <h1>{content.title}</h1>
+      <div class="lesson-rail">
+        <aside class="panel lesson-program desktop-program" aria-label="Программа курса">
+          <h2>Программа</h2>
+          <Progress completed={completed} total={lessons.length} />
+          <Timeline lessons={lessons} assignmentId={assignmentId} timeZone={assignment.timezone} currentId={lessonId} compact />
+          <a class="lesson-calendar-link" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса <ChevronRight size={16} aria-hidden="true" /></a>
+        </aside>
+        <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} />
+      </div>
+      <div class="lesson-main stack">
+        <header class="lesson-heading">
+          <div class="actions">
+            <span class="meta">Урок {index+1} из {lessons.length}</span>
             <span class:list={['status',{ good:current.completed_at,pending:current.visited_at && !current.completed_at }]}>
+              {current.completed_at && <Check size={15} aria-hidden="true" />}
               {current.completed_at ? 'Пройден' : current.visited_at ? 'В процессе' : 'Доступен'}
             </span>
           </div>
-          {!current.visited_at && <form method="post" action={path}>
-            <input type="hidden" name="action" value="start" />
-            <button type="submit" class="button secondary">Начать урок</button>
-          </form>}
-          {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
-            {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
-            {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}
-          </nav>}
+          <h1>{content.title}</h1>
+          <a class="crumb mobile-calendar-link" href={calendarPath}><CalendarDays size={16} aria-hidden="true" /> Календарь курса</a>
         </header>
         <details class="panel mobile-program">
           <summary>Показать программу</summary>
           <Progress completed={completed} total={lessons.length} />
           <Timeline lessons={lessons} assignmentId={assignmentId} timeZone={assignment.timezone} currentId={lessonId} compact />
         </details>
-        {result && <section class="panel result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
-          <div class="stack-small">
-            <span class="status good"><Check size={16} aria-hidden="true" /> Квиз сдан</span>
-            <h2 id="result-title">Результат квиза</h2>
-            <p class="result-score">{result.score} из {result.maximum}</p>
-            <p class="hint">Редакция {result.version}</p>
+        <section class="panel lesson-materials" id="materials" tabindex="-1" aria-label="Материалы урока">
+          <nav class="lesson-views" aria-label="Разделы урока">
+            {sections.map(({ id, label, Icon }) => <a href={viewPath(id)} aria-current={selected === id ? 'page' : undefined}>
+              <Icon size={19} aria-hidden="true" /> {label}
+            </a>)}
+          </nav>
+          <div class="lesson-view stack">
+            {selected === 'video' && content.video_id && <LessonVideo videoId={content.video_id} title={content.title} />}
+            {selected === 'notes' && <section class="stack">
+              <h2>Конспект</h2>
+              {content.notes_format === 'html'
+                ? <HtmlNotes document={notes} />
+                : <div class="prose-body reading" set:html={notes} />}
+            </section>}
+            {selected === 'quiz' && result && <section class="result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
+              <div class="result-summary stack-small">
+                <span class="status good"><Check size={16} aria-hidden="true" /> Квиз сдан</span>
+                <h2 id="result-title">Результат квиза</h2>
+                <p class="result-score">{result.score} из {result.maximum}</p>
+                <p class="hint">Редакция {result.version}</p>
+              </div>
+              <ol class="list">
+                {result.items.map(item => <li class="stack-small">
+                  <strong>{item.prompt}</strong>
+                  <p>{item.correct ? 'Верно.' : `Правильный ответ: ${item.correctText}.`}</p>
+                  {item.explanation && <p class="muted">{item.explanation}</p>}
+                </li>)}
+              </ol>
+              <div class="actions">
+                <a class="button secondary" href={base}>К программе курса</a>
+                {content.quiz.length > 0 && <a class="button quiet" href={viewPath('quiz')}>Пройти квиз еще раз</a>}
+              </div>
+            </section>}
+            {selected === 'quiz' && content.quiz.length > 0 && !result && <section class="stack quiz" id="quiz">
+              <div class="stack-small">
+                <h2>Квиз урока</h2>
+                <p class="muted">Выберите один ответ на каждый вопрос.</p>
+              </div>
+              <form method="post" action={path} class="form">
+                <Notice message={issue?.message} error />
+                <input type="hidden" name="action" value="quiz" />
+                <input type="hidden" name="revision_id" value={content.revision_id} />
+                <input type="hidden" name="submission_id" value={submissionId} />
+                {content.quiz.map((question,number) => <fieldset class="stack-small" aria-describedby={issue ? 'form-error' : undefined}>
+                  <legend>{number+1}. {question.prompt}</legend>
+                  {question.options.map(option => <label class="option">
+                    <input type="radio" name={`answer-${question.id}`} value={option.id} checked={answers[question.id] === option.id} required />
+                    {option.text}
+                  </label>)}
+                </fieldset>)}
+                <button class="button" type="submit">Сдать квиз <ArrowRight size={16} aria-hidden="true" /></button>
+              </form>
+            </section>}
+            <Notice message={Astro.url.searchParams.has('complete') && current.completed_at ? 'Урок отмечен пройденным.' : undefined} />
+            {((!current.visited_at && content.quiz.length > 0) || following || (!content.quiz.length && !current.completed_at)) && <div class="lesson-view-actions actions">
+              {!current.visited_at && content.quiz.length > 0 && <form method="post" action={path}>
+                <input type="hidden" name="action" value="start" />
+                <input type="hidden" name="view" value={selected} />
+                <button type="submit" class="button quiet">Начать урок</button>
+              </form>}
+              {following && <a class="button secondary" href={viewPath(following.id)}>
+                {following.id === 'notes' ? 'К конспекту' : 'К квизу'} <ArrowRight size={16} aria-hidden="true" />
+              </a>}
+              {content.quiz.length === 0 && !current.completed_at && <form method="post" action={path}>
+                <input type="hidden" name="action" value="complete" />
+                <input type="hidden" name="view" value={selected} />
+                <button type="submit" class="button">Отметить пройденным</button>
+              </form>}
+            </div>}
           </div>
-          <ol class="list">
-            {result.items.map(item => <li class="stack-small">
-              <strong>{item.prompt}</strong>
-              <p>{item.correct ? 'Верно.' : `Правильный ответ: ${item.correctText}.`}</p>
-              {item.explanation && <p class="muted">{item.explanation}</p>}
-            </li>)}
-          </ol>
-          <div class="actions">
-            <a class="button secondary" href={base}>К программе курса</a>
-            <a class="button quiet" href={`${path}#quiz`}>Пройти квиз еще раз</a>
-          </div>
-        </section>}
-        {content.video_id && <section class="panel stack">
-          <h2>Видео занятия</h2>
-          <div class="video">
-            <iframe title={`Видео урока: ${content.title}`} src={`https://www.youtube-nocookie.com/embed/${content.video_id}`}
-              loading="lazy" allow="accelerometer; autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen
-              referrerpolicy="strict-origin-when-cross-origin"></iframe>
-          </div>
-          <a class="crumb" href={`https://www.youtube.com/watch?v=${content.video_id}`} target="_blank" rel="noopener noreferrer">
-            Открыть на YouTube <ExternalLink size={15} aria-hidden="true" />
-          </a>
-        </section>}
-        {notes && <section class="panel stack">
-          <h2>Конспект</h2>
-          {content.notes_format === 'html'
-            ? <HtmlNotes document={notes} />
-            : <div class="prose-body reading" set:html={notes} />}
-        </section>}
-        {content.quiz.length > 0 && !result && <section class="panel stack quiz" id="quiz">
-          <div class="panel-header"><CircleHelp size={21} aria-hidden="true" /><h2>Квиз</h2></div>
-          <form method="post" action={path} class="form">
-            <Notice message={issue?.message} error />
-            <input type="hidden" name="action" value="quiz" />
-            <input type="hidden" name="revision_id" value={content.revision_id} />
-            <input type="hidden" name="submission_id" value={submissionId} />
-            {content.quiz.map((question,number) => <fieldset class="stack-small" aria-describedby={issue ? 'form-error' : undefined}>
-              <legend>{number+1}. {question.prompt}</legend>
-              {question.options.map(option => <label class="option">
-                <input type="radio" name={`answer-${question.id}`} value={option.id} checked={answers[question.id] === option.id} required />
-                {option.text}
-              </label>)}
-            </fieldset>)}
-            <button class="button" type="submit">Сдать квиз <ArrowRight size={16} aria-hidden="true" /></button>
-          </form>
-        </section>}
-        {content.quiz.length === 0 && !current.completed_at && <form class="actions" method="post" action={path}>
-          <input type="hidden" name="action" value="complete" />
-          <button type="submit" class="button">Отметить пройденным</button>
-        </form>}
-        <Notice message={Astro.url.searchParams.has('complete') && current.completed_at ? 'Урок отмечен пройденным.' : undefined} />
-        <nav class="lesson-nav" aria-label="Навигация после урока">
-          <a class="button quiet" href={base}><ArrowLeft size={16} aria-hidden="true" /> К программе</a>
-          {next && <a class="button secondary" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}
-        </nav>
+        </section>
+        {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
+          {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
+          {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}
+        </nav>}
       </div>
     </div>
   </div>

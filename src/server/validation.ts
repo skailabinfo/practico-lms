@@ -60,14 +60,14 @@ export function readTimezone(value: string) {
   throw new FieldError('Введите часовой пояс IANA, например Asia/Jerusalem.', 'timezone');
 }
 
-export function localDate(value: string, timezone: string) {
+export function localDate(value: string, timezone: string, fieldName = 'opens_at') {
   if (!value) return null;
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
-    throw new FieldError('Укажите дату и время открытия.', 'opens_at');
+    throw new FieldError('Укажите дату и время.', fieldName);
   }
   const utc = new Date(`${value}Z`);
   if (Number.isNaN(utc.getTime()) || utc.toISOString().slice(0,16) !== value || utc.getUTCFullYear() < 2000) {
-    throw new FieldError('Укажите действительную дату открытия.', 'opens_at');
+    throw new FieldError('Укажите действительную дату.', fieldName);
   }
   const formatter = new Intl.DateTimeFormat('sv-SE', {
     timeZone: timezone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23',
@@ -80,7 +80,7 @@ export function localDate(value: string, timezone: string) {
   const matches = [...new Set(offsets)].map(offset => new Date(utc.getTime() - offset))
     .filter(date => formatter.format(date).replace(' ', 'T') === value);
   if (matches.length !== 1) {
-    throw new FieldError('В часовом поясе группы это время пропущено или повторяется. Выберите другое время.', 'opens_at');
+    throw new FieldError('В часовом поясе группы это время пропущено или повторяется. Выберите другое время.', fieldName);
   }
   return matches[0];
 }
