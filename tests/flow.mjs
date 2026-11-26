@@ -184,14 +184,21 @@ try {
   const assignmentA = await assign(admin,courseId);
   await addMember(admin,'Анна Соколова',emailA);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM email_outbox WHERE assignment_id=$1',[assignmentA])).rows[0].n,0);
-  await admin.getByText('Расписание уроков',{ exact:true }).click();
   const year = new Date().getUTCFullYear()+1;
-  await admin.getByLabel(`Открытие: ${locked}`,{ exact:true }).fill(`${year}-12-15T10:00`);
-  await admin.getByLabel(`Открытие: ${locked}`,{ exact:true }).locator('xpath=ancestor::form').getByRole('button').click();
-  await shown(admin,'Расписание сохранено.',{ exact:true });
-
   await open(admin,coursePath);
   await admin.getByRole('link',{ name:'Календарь',exact:true }).click();
+  const release = admin.getByLabel(`Открытие: ${locked}`,{ exact:true });
+  await release.fill(`${year}-12-15T10:00`);
+  await release.locator('xpath=ancestor::form').getByRole('button',{ name:'Сохранить дату' }).click();
+  await shown(admin,'Дата открытия сохранена.',{ exact:true });
+  assert.equal(await release.inputValue(),`${year}-12-15T10:00`);
+
+  const calendarAdminPath = new URL(admin.url()).pathname;
+  const linked = admin.getByRole('link',{ name:`Добавить Zoom-встречу к уроку ${lesson}`,exact:true });
+  await linked.click();
+  const firstLessonId = await admin.getByLabel('Связанный урок').inputValue();
+  assert.match(firstLessonId,/^[a-f0-9-]{36}$/);
+  assert.equal(await admin.getByLabel('Название встречи').inputValue(),lesson);
   const roundtable = 'Практический разбор в Zoom';
   const zoom = 'https://us02web.zoom.us/j/12345678901?pwd=demo';
   const meetingDay = new Date(Date.now()+3*86400000).toLocaleDateString('sv-SE',{ timeZone:'Asia/Jerusalem' });
@@ -207,8 +214,12 @@ try {
   await admin.getByLabel('Ссылка Zoom').fill(zoom);
   await admin.getByRole('button',{ name:'Добавить встречу' }).click();
   await shown(admin,'Встреча сохранена.',{ exact:true });
-  const calendarAdminPath = new URL(admin.url()).pathname;
+  assert.equal((await replay(admin,calendarAdminPath,{
+    action:'save',assignment_id:assignmentA,lesson_id:randomUUID(),title:'Урок другого курса',
+    starts_at:`${meetingDay}T20:00`,ends_at:`${meetingDay}T21:00`,zoom_url:zoom,
+  })).status(),400);
   await admin.getByRole('link',{ name:'Изменить',exact:true }).click();
+  assert.equal(await admin.getByLabel('Связанный урок').inputValue(),firstLessonId);
   await admin.getByLabel('Окончание',{ exact:true }).fill(`${meetingDay}T19:30`);
   await admin.getByRole('button',{ name:'Сохранить изменения' }).click();
   await shown(admin,'18:00 – 19:30',{ exact:false });
@@ -251,6 +262,7 @@ try {
   await shown(student,roundtable,{ exact:true });
   await shown(student,'18:00 – 19:30',{ exact:true });
   assert.equal(await student.getByRole('link',{ name:'Открыть Zoom' }).getAttribute('href'),zoom);
+  assert.equal(await student.getByRole('link',{ name:lesson,exact:true }).getAttribute('href'),`${programA}/lessons/${firstLessonId}`);
   assert.equal(await student.getByText('Отмененная встреча',{ exact:true }).count(),0);
   assert.equal((await student.request.get(calendarAdminPath)).status(),404);
   await student.getByRole('link',{ name:/событий: 1/ }).click();
@@ -280,7 +292,9 @@ try {
   assert.equal(await views.getByRole('link',{ name:'Видео',exact:true }).getAttribute('aria-current'),'page');
   assert.equal(await student.getByRole('heading',{ name:'Конспект',exact:true }).count(),0);
   assert.equal(await student.getByRole('heading',{ name:'Квиз урока',exact:true }).count(),0);
-  await shown(student,roundtable,{ exact:true });
+  const linkedMeeting = student.getByRole('region',{ name:'Встреча по уроку',exact:true });
+  await linkedMeeting.getByRole('heading',{ name:roundtable,exact:true }).waitFor();
+  assert.equal(await linkedMeeting.getByRole('link',{ name:'Открыть Zoom' }).getAttribute('href'),zoom);
   await shot(student,'09-lesson');
   await student.getByRole('link',{ name:'Смотреть видео',exact:true }).click();
   const player = student.locator('iframe[title^="Видео урока"]');
@@ -486,7 +500,7 @@ try {
   const otherCalendar = await other.request.get(`/courses/${assignmentB}/calendar?month=${meetingDay.slice(0,7)}`);
   assert.equal(otherCalendar.status(),200);
   assert.doesNotMatch(await otherCalendar.text(), /Практический разбор в Zoom|12345678901/);
-  console.log('PASS calendar: create, validate, reschedule and cancel by group; month grid, lesson releases, Zoom and access checks');
+  console.log('PASS calendar: release dates saved in course admin, Zoom linked to a lesson, reschedule and cancel, participant views and group access');
   assert.equal((await student.request.get(`/courses/${assignmentB}`)).status(),404);
   assert.equal((await replay(other,lessonPath,form)).status(),404);
   const crossOrigin = await student.request.post(lessonPath,{ form,headers:{ origin:'https://example.test' },maxRedirects:0 });

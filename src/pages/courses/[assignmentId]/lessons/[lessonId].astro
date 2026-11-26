@@ -44,7 +44,7 @@ if (Astro.request.method === 'POST') {
   if (!isUuid(submissionId)) submissionId = randomUUID();
 }
 const [content,data,[meeting]] = await Promise.all([
-  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId,true),
+  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId,{ upcoming:true,lessonId }),
 ]);
 if (!data || !content) return inaccessible();
 const { assignment, lessons, completed } = data;
@@ -84,7 +84,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
           <Timeline lessons={lessons} assignmentId={assignmentId} timeZone={assignment.timezone} currentId={lessonId} compact />
           <a class="lesson-calendar-link" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса <ChevronRight size={16} aria-hidden="true" /></a>
         </aside>
-        <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} />
+        <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} lessonId={lessonId} />
       </div>
       <div class="lesson-main stack">
         <header class="lesson-heading">

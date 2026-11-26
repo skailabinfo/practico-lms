@@ -26,13 +26,15 @@ const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const heading = 'a.id,a.course_id,c.title,c.description,g.name AS group_name,g.timezone';
 
-export async function courseMeetings(userId: string, assignmentId: string, nextOnly = false) {
+export async function courseMeetings(userId: string, assignmentId: string, options: { upcoming?: boolean; lessonId?: string } = {}) {
   return (await db.query<Meeting & { in_progress:boolean }>(
-    `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.cancelled_at,(e.starts_at<=now() AND e.ends_at>now()) AS in_progress
+    `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.cancelled_at,e.lesson_id,(e.starts_at<=now() AND e.ends_at>now()) AS in_progress
      ${authorized} JOIN course_meetings e ON e.assignment_id=a.id
      WHERE ${active} AND a.id=$2 AND e.cancelled_at IS NULL
-       ${nextOnly ? 'AND e.ends_at>now()' : ''} ORDER BY e.starts_at,e.id ${nextOnly ? 'LIMIT 1' : ''}`,
-    [userId,assignmentId],
+       AND ($3::uuid IS NULL OR e.lesson_id IS NULL OR e.lesson_id=$3)
+       ${options.upcoming ? 'AND e.ends_at>now()' : ''}
+     ORDER BY CASE WHEN e.lesson_id=$3 THEN 0 ELSE 1 END,e.starts_at,e.id ${options.upcoming ? 'LIMIT 1' : ''}`,
+    [userId,assignmentId,options.lessonId ?? null],
   )).rows;
 }
 

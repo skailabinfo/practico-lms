@@ -17,7 +17,7 @@ if (Astro.request.method === 'POST') {
   if (!isUuid(lessonId) || !await visitLesson(userId,id,lessonId,false)) return inaccessible();
   return seeOther(`/courses/${id}/lessons/${lessonId}`);
 }
-const [data,[meeting]] = await Promise.all([program(userId,id),courseMeetings(userId,id,true)]);
+const [data,[meeting]] = await Promise.all([program(userId,id),courseMeetings(userId,id,{ upcoming:true })]);
 if (!data) return inaccessible();
 const { assignment, lessons, next, upcoming, completed } = data;
 const calendarPath = `/courses/${id}/calendar`;

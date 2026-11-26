@@ -29,6 +29,13 @@
       "when": 1795737600003,
       "tag": "0003_course_meetings",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795737600004,
+      "tag": "0004_link_meetings_to_lessons",
+      "breakpoints": true
     }
   ]
 }

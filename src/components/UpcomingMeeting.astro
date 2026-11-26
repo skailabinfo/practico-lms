@@ -6,11 +6,13 @@ import type { Meeting } from '@/server/meetings.ts';
 interface Props {
   meeting: (Meeting & { in_progress: boolean }) | undefined;
   timezone: string;
+  lessonId?: string;
 }
-const { meeting, timezone } = Astro.props;
+const { meeting, timezone, lessonId } = Astro.props;
+const label = meeting?.in_progress ? 'Встреча идет' : lessonId && meeting?.lesson_id === lessonId ? 'Встреча по уроку' : 'Ближайшая встреча';
 ---
-{meeting && <section class="upcoming-meeting" aria-label="Ближайшая встреча">
-  <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /> {meeting.in_progress ? 'Встреча идет' : 'Ближайшая встреча'}</div>
+{meeting && <section class="upcoming-meeting" aria-label={label}>
+  <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /> {label}</div>
   <div class="stack-small meeting-detail">
     <h2>{meeting.title}</h2>
     <p>{calendarDay(meeting.starts_at,timezone)} · {meetingTime(meeting.starts_at,meeting.ends_at,timezone)}</p>

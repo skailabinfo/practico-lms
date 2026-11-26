@@ -1,13 +1,13 @@
 ---
-import { ArrowLeft, CalendarDays, Plus, Video } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Clock3, Plus, Video } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
-import { getCourse } from '@/server/admin.ts';
+import { getCourse, scheduleLesson } from '@/server/admin.ts';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
 import { dateInput } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { courseSchedules, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
+import { courseSchedules, scheduledLessonDates, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.courseId;
@@ -23,26 +23,39 @@ if (Astro.request.method === 'POST') {
   const input = await Astro.request.formData();
   form = input;
   const result = await runForm(async () => {
+    const action = field(input,'action');
+    if (action === 'release') {
+      const target = schedules.find(item => item.id === field(input,'assignment_id'));
+      if (!target) return inaccessible();
+      await scheduleLesson(target.group_id,input);
+      return seeOther(`${path}?assignment=${target.id}&saved=release#lesson-releases`);
+    }
     const assignmentId = await writeMeeting(id,input);
-    return seeOther(`${path}?assignment=${assignmentId}&saved=${field(input,'action')}`);
+    return seeOther(`${path}?assignment=${assignmentId}&saved=${action}`);
   }, error => { issue = error; });
   if (result) return result;
   Astro.response.status = 400;
 }
 const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get('assignment');
 const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
-const meetings = schedule ? await scheduledMeetings(schedule.id) : [];
+const [meetings, releases] = schedule
+  ? await Promise.all([scheduledMeetings(schedule.id),scheduledLessonDates(schedule.id)])
+  : [[],new Map<string,Date>()] as const;
+const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
+const action = form ? field(form,'action') : '';
 const edit = form ? field(form,'meeting_id') : Astro.url.searchParams.get('edit');
 const meeting = meetings.find(item => item.id === edit && !item.cancelled_at);
+const requestedLesson = Astro.url.searchParams.get('lesson') ?? '';
+const preselectedLesson = lessons.get(requestedLesson);
 const saved = Astro.url.searchParams.get('saved');
-const values = (name: string, fallback: string) => form ? field(form,name) : fallback;
+const values = (name: string, fallback: string) => form && action === 'save' ? field(form,name) : fallback;
 ---
 <Shell title={`Календарь · ${data.course.title}`}>
   <div class="container page calendar-admin">
     <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> {data.course.title}</a>
     <header class="page-heading">
       <h1>Календарь курса</h1>
-      <p>Встречи и Zoom-ссылки для участников выбранной группы.</p>
+      <p>Даты открытия уроков и онлайн-встречи выбранной группы.</p>
     </header>
     {schedule ? <>
       <div class="panel schedule-group">
@@ -58,35 +71,74 @@ const values = (name: string, fallback: string) => form ? field(form,name) : fal
         </form>
       </div>
       <div class="grid-main">
-        <section class="panel stack">
-          <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2>Встречи группы</h2></div>
-          <Notice message={saved === 'save' ? 'Встреча сохранена.' : saved === 'cancel' ? 'Встреча отменена.' : undefined} />
-          {meetings.length ? <ul class="list">
-            {meetings.map(item => <li class="stack-small">
-              <div class="toolbar">
-                <h3>{item.title}</h3>
-                {item.cancelled_at ? <span class="status problem">Отменена</span>
-                  : item.zoom_url && <span class="status pending"><Video size={16} aria-hidden="true" /> Zoom</span>}
-              </div>
-              <p class="meta">{calendarDay(item.starts_at,schedule.timezone)} · {meetingTime(item.starts_at,item.ends_at,schedule.timezone)}</p>
-              {!item.cancelled_at && <div class="actions">
-                <a class="button quiet" href={`${path}?assignment=${schedule.id}&edit=${item.id}#meeting-form`}>Изменить</a>
-                <form method="post" action={path}>
-                  <input type="hidden" name="assignment_id" value={schedule.id} />
-                  <input type="hidden" name="meeting_id" value={item.id} />
-                  <button class="button quiet" name="action" value="cancel" type="submit">Отменить встречу</button>
-                </form>
-              </div>}
-            </li>)}
-          </ul> : <p class="empty">Встреч пока нет.</p>}
-        </section>
+        <div class="stack">
+          <section class="panel stack" id="lesson-releases">
+            <div class="panel-header"><Clock3 size={21} aria-hidden="true" /><h2>Открытие уроков</h2></div>
+            <p class="hint">Пустая дата открывает опубликованный урок сразу. Часовой пояс {schedule.timezone}.</p>
+            <Notice message={saved === 'release' ? 'Дата открытия сохранена.' : undefined} />
+            <Notice message={action === 'release' ? issue?.message : undefined} error />
+            {data.lessons.length ? <ul class="list">
+              {data.lessons.map(lesson => {
+                const submitted = form && action === 'release' && field(form,'lesson_id') === lesson.id ? form : undefined;
+                const release = releases.get(lesson.id);
+                const appointment = `${path}?assignment=${schedule.id}&lesson=${lesson.id}#meeting-form`;
+                return <li class="stack-small">
+                  <div class="toolbar">
+                    <h3>{lesson.title}</h3>
+                    {lesson.version === null && <span class="status">Черновик</span>}
+                  </div>
+                  <form method="post" action={path} class="release-editor">
+                    <input type="hidden" name="assignment_id" value={schedule.id} />
+                    <input type="hidden" name="lesson_id" value={lesson.id} />
+                    <Field id={`release-${lesson.id}`} name="opens_at" type="datetime-local" label={`Открытие: ${lesson.title}`}
+                      value={submitted ? field(submitted,'opens_at') : dateInput(release ?? null,schedule.timezone)} issue={submitted ? issue : undefined} />
+                    <button class="button quiet" type="submit" name="action" value="release">Сохранить дату</button>
+                  </form>
+                  <a class="meeting-shortcut" href={appointment}><Video size={16} aria-hidden="true" /> Добавить Zoom-встречу<span class="sr-only"> к уроку {lesson.title}</span></a>
+                </li>;
+              })}
+            </ul> : <p class="empty">У курса пока нет уроков.</p>}
+          </section>
+          <section class="panel stack">
+            <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2>Встречи группы</h2></div>
+            <Notice message={saved === 'save' ? 'Встреча сохранена.' : saved === 'cancel' ? 'Встреча отменена.' : undefined} />
+            {meetings.length ? <ul class="list">
+              {meetings.map(item => <li class="stack-small">
+                <div class="toolbar">
+                  <h3>{item.title}</h3>
+                  {item.cancelled_at ? <span class="status problem">Отменена</span>
+                    : item.zoom_url && <span class="status pending"><Video size={16} aria-hidden="true" /> Zoom</span>}
+                </div>
+                <p class="meta">{calendarDay(item.starts_at,schedule.timezone)} · {meetingTime(item.starts_at,item.ends_at,schedule.timezone)}</p>
+                {item.lesson_id && <p class="hint">Урок · {lessons.get(item.lesson_id)?.title}</p>}
+                {!item.cancelled_at && <div class="actions">
+                  <a class="button quiet" href={`${path}?assignment=${schedule.id}&edit=${item.id}#meeting-form`}>Изменить</a>
+                  <form method="post" action={path}>
+                    <input type="hidden" name="assignment_id" value={schedule.id} />
+                    <input type="hidden" name="meeting_id" value={item.id} />
+                    <button class="button quiet" name="action" value="cancel" type="submit">Отменить встречу</button>
+                  </form>
+                </div>}
+              </li>)}
+            </ul> : <p class="empty">Встреч пока нет.</p>}
+          </section>
+        </div>
         <section class="panel stack" id="meeting-form">
           <h2>{meeting ? 'Изменить встречу' : 'Новая встреча'}</h2>
           <form method="post" action={path} class="form">
-            <Notice message={issue?.message} error />
+            <Notice message={action !== 'release' ? issue?.message : undefined} error />
             <input type="hidden" name="assignment_id" value={schedule.id} />
             {meeting && <input type="hidden" name="meeting_id" value={meeting.id} />}
-            <Field name="title" label="Название встречи" value={values('title',meeting?.title ?? '')} required max={160} issue={issue} />
+            <div class="field">
+              <label for="meeting-lesson">Связанный урок</label>
+              <select id="meeting-lesson" name="lesson_id" aria-invalid={issue?.field === 'lesson_id' || undefined}
+                aria-describedby={issue?.field === 'lesson_id' ? 'form-error' : undefined}>
+                <option value="">Весь курс</option>
+                {data.lessons.map(lesson => <option value={lesson.id}
+                  selected={values('lesson_id',meeting ? meeting.lesson_id ?? '' : preselectedLesson?.id ?? '') === lesson.id}>{lesson.title}</option>)}
+              </select>
+            </div>
+            <Field name="title" label="Название встречи" value={values('title',meeting?.title ?? preselectedLesson?.title ?? '')} required max={160} issue={issue} />
             <Field name="starts_at" label="Начало" type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null,schedule.timezone))} required issue={issue} />
             <Field name="ends_at" label="Окончание" type="datetime-local" value={values('ends_at',dateInput(meeting?.ends_at ?? null,schedule.timezone))} required issue={issue} />
             <Field name="zoom_url" label="Ссылка Zoom" type="url" value={values('zoom_url',meeting?.zoom_url ?? '')} hint="Вставьте ссылку для участника из приглашения." max={1000} issue={issue} />
