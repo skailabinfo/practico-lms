@@ -29,13 +29,13 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 400;
 }
 ---
-<AccessCard title="Вход в кабинет" description="Введите email и пароль.">
+<AccessCard title="Вход в кабинет">
   <form method="post" class="form access-form">
     <Notice message={issue?.message} error />
     <Notice message={!issue && Astro.url.searchParams.has('reset') ? 'Пароль обновлен. Войдите с новым паролем.' : undefined} />
     <input type="hidden" name="next" value={target} />
     <Field name="email" label="Email" type="email" value={email} placeholder="name@example.com" autocomplete="username" max={254} required issue={issue} />
-    <Field name="password" label="Пароль" type="password" placeholder="Введите пароль" autocomplete="current-password" max={128} required issue={issue} />
+    <Field name="password" label="Пароль" type="password" autocomplete="current-password" max={128} required issue={issue} />
     <div class="access-options">
       <label class="access-remember"><input type="checkbox" name="remember" checked={remember} /> Запомнить меня</label>
       <a href="/forgot-password">Забыли пароль?</a>
