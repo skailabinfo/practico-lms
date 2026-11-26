@@ -1,30 +1,54 @@
 ---
-import { ArrowRight, Users } from 'lucide-react';
-import Shell from '@/layouts/Shell.astro';
+import { ArrowRight, BookOpen, CalendarDays, Users } from 'lucide-react';
+import StudentLayout from '@/layouts/StudentLayout.astro';
 import Progress from '@/components/Progress.astro';
+import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import { supportEmail } from '@/server/config.ts';
-import { myCourses } from '@/server/student.ts';
+import { releaseLabel } from '@/server/display.ts';
+import { courseMeetings, myCourses, program } from '@/server/student.ts';
 
-const courses = await myCourses(Astro.locals.user!.id);
+const userId = Astro.locals.user!.id;
+const courses = await myCourses(userId);
+const singleCourse = courses.length === 1 ? courses[0] : undefined;
+const [overview, [meeting]] = singleCourse
+  ? await Promise.all([program(userId,singleCourse.id), courseMeetings(userId,singleCourse.id,{ upcoming:true })])
+  : [null, []];
+const nextLesson = overview?.next ?? overview?.upcoming;
 ---
-<Shell title="Мои курсы">
+<StudentLayout title="Мои курсы" section="Мои курсы" {courses}>
   <div class="container page">
     <header class="page-heading">
       <h1>Мои курсы</h1>
-      <p>Программа и прогресс по вашим группам.</p>
     </header>
-    {courses.length ? <div class="courses-grid">
+    {courses.length ? <div class:list={['courses-grid', { 'single-course': singleCourse }]}>
       {courses.map(course => <article class="panel course-card">
-        <div class="meta"><Users size={16} aria-hidden="true" />{course.group_name}</div>
-        <h2>{course.title}</h2>
-        {course.description && <p class="muted">{course.description}</p>}
-        <Progress completed={course.completed} total={course.total} />
-        <div class="actions"><a class="button" href={`/courses/${course.id}`}>Открыть программу <ArrowRight size={16} aria-hidden="true" /></a></div>
+        <div class="course-cover"><span class="course-cohort"><Users size={15} aria-hidden="true" />{course.group_name}</span></div>
+        <div class="course-card-content">
+          <h2>{course.title}</h2>
+          {course.description && <p class="muted">{course.description}</p>}
+          <Progress completed={course.completed} total={course.total} />
+          <div class="actions">
+            <a class="button" href={`/courses/${course.id}`}>Открыть программу <ArrowRight size={16} aria-hidden="true" /></a>
+            <a class="button quiet" href={`/courses/${course.id}/calendar`}><CalendarDays size={16} aria-hidden="true" /> Календарь</a>
+          </div>
+        </div>
       </article>)}
-    </div> : <section class="panel reading">
+    </div> : <section class="panel reading study-empty">
+      <BookOpen size={30} aria-hidden="true" />
       <h2>Курсов пока нет</h2>
       <p class="muted">Курс появится здесь, когда администратор откроет доступ для вашей группы.</p>
       {supportEmail && <a class="crumb" href={`mailto:${supportEmail}`}>Написать в поддержку</a>}
     </section>}
+    {singleCourse && (nextLesson || meeting) && <div class="library-next">
+      {nextLesson && <section class="panel next-lesson">
+        <p class="meta"><BookOpen size={17} aria-hidden="true" /> Следующий урок</p>
+        <h2>{nextLesson.title}</h2>
+        {overview?.next ? <form method="post" action={`/courses/${singleCourse.id}`}>
+          <input type="hidden" name="lesson_id" value={nextLesson.id} />
+          <button type="submit" class="button secondary">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
+        </form> : nextLesson.opens_at && <p class="muted">{releaseLabel(nextLesson.opens_at,singleCourse.timezone)}</p>}
+      </section>}
+      <UpcomingMeeting {meeting} timezone={singleCourse.timezone} />
+    </div>}
   </div>
-</Shell>
+</StudentLayout>

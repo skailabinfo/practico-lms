@@ -1,6 +1,6 @@
 ---
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Clock3, Video } from 'lucide-react';
-import Shell from '@/layouts/Shell.astro';
+import StudentLayout from '@/layouts/StudentLayout.astro';
 import { calendarDay, calendarMonth, calendarTime, dayKey, meetingTime } from '@/server/calendar.ts';
 import { inaccessible } from '@/server/http.ts';
 import { courseMeetings, program } from '@/server/student.ts';
@@ -32,8 +32,9 @@ const events = allEvents.filter(event => event.day.startsWith(month.month));
 const days = Map.groupBy(events,event => event.day);
 const nearest = allEvents.find(event => (event.end ?? event.start).getTime() >= Date.now());
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
 ---
-<Shell title={`Календарь · ${assignment.title}`}>
+<StudentLayout course={assignment} section="Календарь" title={`Календарь · ${assignment.title}`}>
   <div class="container page calendar-page">
     <a class="crumb" href={`/courses/${id}`}><ArrowLeft size={16} aria-hidden="true" /> {assignment.title}</a>
     <header class="page-heading">
@@ -59,9 +60,14 @@ const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
             return events ? <a class:list={['month-day',status]} href={`#day-${day}`}
               aria-current={day === today ? 'date' : undefined}
               aria-label={calendarDay(events[0].start,timezone)+', событий: '+events.length}>
-              {date}<span class="calendar-dot" aria-hidden="true"></span>
+              <span>{date}</span><span class="calendar-dot" aria-hidden="true"></span>
+              <span class="month-preview" aria-hidden="true">
+                <span class:list={['month-chip', { 'is-meeting':events[0].kind === 'meeting' }]}>{events[0].title}</span>
+                {events.length > 1 && <small>+{events.length-1}</small>}
+              </span>
             </a> : <span class:list={['month-day',status]} aria-current={day === today ? 'date' : undefined}>{date}</span>;
           })}
+          {Array.from({ length:trailingDays },() => <span aria-hidden="true"></span>)}
         </div>
         {month.month !== today.slice(0,7) && <a class="crumb" href={path}>Текущий месяц</a>}
       </section>
@@ -96,4 +102,4 @@ const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
       </section>
     </div>
   </div>
-</Shell>
+</StudentLayout>

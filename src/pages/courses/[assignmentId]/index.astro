@@ -1,6 +1,6 @@
 ---
-import { ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Users } from 'lucide-react';
-import Shell from '@/layouts/Shell.astro';
+import { ArrowRight, CalendarClock, CalendarDays, ChartNoAxesColumnIncreasing, Users } from 'lucide-react';
+import StudentLayout from '@/layouts/StudentLayout.astro';
 import Progress from '@/components/Progress.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import Timeline from '@/components/Timeline.astro';
@@ -22,17 +22,15 @@ if (!data) return inaccessible();
 const { assignment, lessons, next, upcoming, completed } = data;
 const calendarPath = `/courses/${id}/calendar`;
 ---
-<Shell title={assignment.title}>
+<StudentLayout course={assignment} section="Программа курса" title={assignment.title}>
   <div class="container page">
-    <a class="crumb" href="/courses"><ArrowLeft size={16} aria-hidden="true" /> Мои курсы</a>
     <div class="stack">
       <header class="panel course-overview">
-        <p class="meta"><Users size={17} aria-hidden="true" /> {assignment.group_name}</p>
+        <p class="course-cohort"><Users size={16} aria-hidden="true" /> {assignment.group_name}</p>
         <div class="stack-small">
           <h1>{assignment.title}</h1>
           {assignment.description && <p class="muted reading">{assignment.description}</p>}
         </div>
-        <Progress completed={completed} total={lessons.length} />
         <div class="actions">
           {next ? <form method="post" class="actions">
             <input type="hidden" name="lesson_id" value={next.id} />
@@ -42,7 +40,7 @@ const calendarPath = `/courses/${id}/calendar`;
           <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>
         </div>
       </header>
-      <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} />
+      <div class="program-columns">
       <section class="panel program-panel">
         <h2>Программа курса</h2>
         <p class="hint">Время открытия указано для {assignment.timezone}.</p>
@@ -50,6 +48,15 @@ const calendarPath = `/courses/${id}/calendar`;
           ? <Timeline lessons={lessons} assignmentId={id} timeZone={assignment.timezone} nextId={next?.id} />
           : <p class="empty">Опубликованных уроков пока нет.</p>}
       </section>
+      <aside class="program-side">
+        <section class="panel study-progress">
+          <h2><ChartNoAxesColumnIncreasing size={18} aria-hidden="true" /> Мой прогресс</h2>
+          <p class="completion-value">{lessons.length ? Math.round(100 * completed / lessons.length) : 0}<small>%</small></p>
+          <Progress completed={completed} total={lessons.length} />
+        </section>
+        <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} />
+      </aside>
+      </div>
     </div>
   </div>
-</Shell>
+</StudentLayout>

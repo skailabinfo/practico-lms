@@ -1,0 +1,26 @@
+---
+import { BookOpen, CalendarDays, Layers, ListTree } from 'lucide-react';
+import type { Assignment } from '@/server/student.ts';
+type Course = Pick<Assignment,'id'|'title'|'group_name'>;
+interface Props { course?: Course; courses?: Course[] }
+const { course, courses = [] } = Astro.props;
+const path = Astro.url.pathname;
+const base = course && `/courses/${course.id}`;
+---
+<nav class="study-nav" aria-label="Основная навигация">
+  <a class="study-link" href="/courses" aria-current={path === '/courses' ? 'page' : undefined}>
+    <Layers size={18} aria-hidden="true" /> Мои курсы
+  </a>
+  {course ? <div class="study-nav-section">
+    <p class="study-nav-label">Текущий курс</p>
+    <p class="study-context">{course.title}</p>
+    <p class="study-cohort">{course.group_name}</p>
+    <a class="study-link" href={base} aria-current={path === base ? 'page' : path.startsWith(base+'/lessons/') ? 'location' : undefined}><ListTree size={18} aria-hidden="true" /> Программа</a>
+    <a class="study-link" href={base+'/calendar'} aria-current={path === base+'/calendar' ? 'page' : undefined}><CalendarDays size={18} aria-hidden="true" /> Календарь</a>
+  </div> : courses.length > 0 && <div class="study-nav-section">
+    <p class="study-nav-label">Быстрый переход</p>
+    {courses.map(item => <a class="study-link" href={`/courses/${item.id}`}>
+      <BookOpen size={17} aria-hidden="true" /><span>{item.title}<small>{item.group_name}</small></span>
+    </a>)}
+  </div>}
+</nav>

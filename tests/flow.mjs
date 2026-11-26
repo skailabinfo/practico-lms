@@ -302,6 +302,21 @@ try {
   await shown(student,`Откроется 15 декабря ${year} в 10:00`,{ exact:true });
   assert.equal(await student.getByRole('link',{ name: new RegExp(locked) }).count(),0);
   await shot(student,'02-program');
+  await open(student,'/courses');
+  await student.getByRole('heading',{ name:'Мои курсы',exact:true }).waitFor();
+  await shot(student,'02-my-courses');
+  await student.getByRole('button',{ name:'Продолжить обучение' }).click();
+  await student.getByRole('heading',{ name:lesson,exact:true }).waitFor();
+  await open(student,'/courses');
+  await student.setViewportSize({ width:390,height:844 });
+  await student.getByRole('button',{ name:'Открыть навигацию' }).press('Enter');
+  const mobileMenu = student.locator('#study-menu');
+  await mobileMenu.getByRole('link',{ name:'Мои курсы',exact:true }).waitFor();
+  await student.keyboard.press('Escape');
+  assert.equal(await mobileMenu.isVisible(),false);
+  await student.getByRole('link',{ name:'Открыть программу' }).click();
+  await student.getByRole('heading',{ name:course,exact:true }).waitFor();
+  await student.setViewportSize({ width:1440,height:950 });
   const calendarPath = `${programA}/calendar`;
   await student.getByRole('link',{ name:'Календарь курса',exact:true }).click();
   await student.getByRole('heading',{ name:'Календарь курса',exact:true }).waitFor();
@@ -397,6 +412,7 @@ try {
   await shown(admin,'Аккаунт активирован',{ exact:true });
   await shot(admin,'05-admin-result');
 
+  await student.getByRole('button',{ name:'Меню профиля',exact:true }).click();
   await student.getByRole('button',{ name:'Выйти',exact:true }).click();
   await login(student,emailA,password);
   await student.getByRole('heading',{ name:'Мои курсы',exact:true }).waitFor();

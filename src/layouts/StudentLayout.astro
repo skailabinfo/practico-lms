@@ -1,0 +1,42 @@
+---
+import { ChevronDown, GraduationCap, LogOut, Menu, UserRound } from 'lucide-react';
+import Shell from './Shell.astro';
+import StudentNav from '@/components/StudentNav.astro';
+import type { Assignment } from '@/server/student.ts';
+import { supportEmail } from '@/server/config.ts';
+import '@/styles/student.css';
+type Course = Pick<Assignment,'id'|'title'|'group_name'>;
+interface Props { title:string; section:string; course?:Course; courses?:Course[] }
+const { title, section, course, courses } = Astro.props;
+const user = Astro.locals.user!;
+const name = user.name.trim() || user.email;
+const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('ru');
+---
+<Shell title={title}>
+  <div slot="workspace" class="study-shell">
+    <aside class="study-sidebar">
+      <a class="study-brand" href="/courses"><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
+      <StudentNav {course} {courses} />
+      {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
+    </aside>
+    <div class="study-body">
+      <header class="study-bar">
+        <button class="study-menu-button" type="button" popovertarget="study-menu" aria-label="Открыть навигацию"><Menu size={20} aria-hidden="true" /></button>
+        <div class="study-location"><GraduationCap size={19} aria-hidden="true" /><span>Обучение</span><span aria-hidden="true">/</span><strong>{section}</strong></div>
+        <button class="study-account" type="button" popovertarget="study-account" aria-label="Меню профиля">
+          <span class="study-avatar" aria-hidden="true">{initials}</span><span>{name}</span><ChevronDown size={15} aria-hidden="true" />
+        </button>
+        <div id="study-account" class="study-account-panel" popover="auto">
+          <div class="study-identity"><UserRound size={20} aria-hidden="true" /><div><strong>{name}</strong><p>{user.email}</p></div></div>
+          <form method="post" action="/logout"><button type="submit"><LogOut size={16} aria-hidden="true" /> Выйти</button></form>
+        </div>
+        <div id="study-menu" class="study-menu-panel" popover="auto">
+          <a class="study-brand" href="/courses"><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
+          <StudentNav {course} {courses} />
+          {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
+        </div>
+      </header>
+      <main id="main" tabindex="-1"><slot /></main>
+    </div>
+  </div>
+</Shell>

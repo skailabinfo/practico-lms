@@ -1,6 +1,6 @@
 ---
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight } from 'lucide-react';
-import Shell from '@/layouts/Shell.astro';
+import StudentLayout from '@/layouts/StudentLayout.astro';
 import Notice from '@/components/Notice.astro';
 import Progress from '@/components/Progress.astro';
 import Timeline from '@/components/Timeline.astro';
@@ -63,7 +63,7 @@ const { views, selected } = lessonViews({ videoId:content.video_id, notes:conten
 const following = selected ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
-<Shell title={content.title}>
+<StudentLayout course={assignment} section="Урок" title={content.title}>
   <div class="container page lesson-page">
     <nav class="lesson-crumbs" aria-label="Путь к уроку">
       <a href="/courses">Мои курсы</a>
@@ -160,4 +160,4 @@ const viewPath = (id: string) => `${path}?view=${id}`;
       </div>
     </div>
   </div>
-</Shell>
+</StudentLayout>
