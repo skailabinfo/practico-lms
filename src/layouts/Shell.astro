@@ -6,8 +6,8 @@ import '@/styles/learning.css';
 import { BookOpen, LogOut, Users } from 'lucide-react';
 import { supportEmail } from '@/server/config.ts';
 
-interface Props { title: string }
-const { title } = Astro.props;
+interface Props { title: string; access?: boolean }
+const { title, access = false } = Astro.props;
 const user = Astro.locals.user;
 const admin = user?.role === 'admin';
 const home = admin ? '/admin/groups' : user ? '/courses' : '/login';
@@ -23,7 +23,7 @@ const pathname = Astro.url.pathname;
   </head>
   <body>
     <a class="skip" href="#main">К содержимому</a>
-    <header class="header">
+    {!access && <header class="header">
       <div class="container header-inner">
         <a class="brand" href={home}>
           <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
@@ -49,13 +49,13 @@ const pathname = Astro.url.pathname;
           </div>
         )}
       </div>
-    </header>
+    </header>}
     <main id="main" tabindex="-1"><slot /></main>
-    <footer class="footer">
+    {!access && <footer class="footer">
       <div class="container">
         <span>Practico</span>
         {supportEmail && <a href={`mailto:${supportEmail}`}>Поддержка</a>}
       </div>
-    </footer>
+    </footer>}
   </body>
 </html>

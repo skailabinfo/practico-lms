@@ -1,0 +1,25 @@
+---
+import { Circle } from 'lucide-react';
+import Shell from './Shell.astro';
+import '@/styles/login.css';
+
+interface Props { title: string; description?: string }
+const { title, description } = Astro.props;
+---
+<Shell title={title} access>
+  <div class="access-page">
+    <div class="access-stack">
+      <a class="access-brand" href="/login">
+        <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
+      </a>
+      <section class="access-card" aria-labelledby="access-title">
+        <header class="access-intro">
+          <span class="access-mark" aria-hidden="true"><Circle size={19} strokeWidth={4} /></span>
+          <h1 id="access-title">{title}</h1>
+          {description && <p>{description}</p>}
+        </header>
+        <slot />
+      </section>
+    </div>
+  </div>
+</Shell>

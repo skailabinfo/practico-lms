@@ -97,20 +97,22 @@ async function activateAssignment(admin) {
   await shown(admin,'Доступ открыт',{ exact:true });
 }
 
-async function mailFor(email,count) {
+async function mailFor(email,count,subject) {
   let items = [];
   for (let attempt=0; attempt<35; attempt++) {
     const response = await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`);
     assert.ok(response.ok);
     items = (await response.json()).messages ?? [];
+    if (subject) items = items.filter(item => item.Subject === subject);
     if (items.length >= count) break;
     await delay(500);
   }
   assert.equal(items.length,count,`unexpected number of messages for ${email}`);
   const raw = await (await fetch(`${mailpit}/api/v1/message/${items[0].ID}`)).json();
-  const link = raw.Text.match(/https?:\/\/[^\s]+\/invite\?token=[A-Za-z0-9_-]+/)?.[0];
-  assert.ok(link,'activation URL is present in the test email');
-  assert.match(raw.HTML,/Активировать аккаунт/);
+  const path = subject ? 'reset-password' : 'invite';
+  const link = raw.Text.match(new RegExp(`https?://[^\\s]+/${path}\\?token=[A-Za-z0-9_-]+`))?.[0];
+  assert.ok(link,`URL for ${path} is present in the test email`);
+  assert.match(raw.HTML,subject ? /Установить новый пароль/ : /Активировать аккаунт/);
   return link;
 }
 
@@ -136,20 +138,19 @@ try {
   }
   await admin.setViewportSize({ width:390,height:850 });
   await shot(admin,'00-login-mobile');
-  const pass = admin.getByLabel('Пароль',{ exact:true });
-  await pass.fill('Sample-for-visibility');
-  await admin.getByRole('button',{ name:'Показать пароль',exact:true }).press('Enter');
-  assert.equal(await pass.getAttribute('type'),'text');
-  assert.equal(await pass.inputValue(),'Sample-for-visibility');
-  await admin.getByRole('button',{ name:'Скрыть пароль',exact:true }).click();
-  assert.equal(await pass.getAttribute('type'),'password');
+  const remember = admin.getByRole('checkbox',{ name:'Запомнить меня' });
+  await remember.press('Space');
+  assert.equal(await remember.isChecked(),true);
+  assert.equal(await admin.getByRole('link',{ name:'Забыли пароль?' }).getAttribute('href'),'/forgot-password');
 
   const unknownEmail = `absent+${unique}@practico.test`;
   await admin.getByLabel('Email',{ exact:true }).fill(unknownEmail);
+  await admin.getByLabel('Пароль',{ exact:true }).fill('An-incorrect-password');
   await admin.getByRole('button',{ name:'Войти',exact:true }).click();
   await admin.getByRole('alert').waitFor();
   assert.equal(await admin.getByLabel('Email',{ exact:true }).inputValue(),unknownEmail);
   assert.equal(await admin.getByLabel('Пароль',{ exact:true }).inputValue(),'');
+  assert.equal(await remember.isChecked(),true);
   await admin.setViewportSize({ width:1440,height:950 });
   await login(admin,adminEmail,adminPassword);
   await admin.getByRole('heading',{ name:'Группы',exact:true }).waitFor();
@@ -589,6 +590,39 @@ try {
   } finally {
     await rm(folder,{ recursive:true,force:true });
   }
+
+  const recovery = await page();
+  await open(recovery,'/login');
+  await recovery.getByRole('link',{ name:'Забыли пароль?' }).click();
+  await recovery.getByRole('heading',{ name:'Восстановление пароля' }).waitFor();
+  await shot(recovery,'00-password-recovery');
+  for (const email of [unknownEmail,emailA]) {
+    await open(recovery,'/forgot-password');
+    await recovery.getByLabel('Email',{ exact:true }).fill(email);
+    await recovery.getByRole('button',{ name:'Отправить ссылку' }).click();
+    await shown(recovery,'Если аккаунт с таким email есть, мы отправим ссылку для восстановления. Проверьте входящие и спам.',{ exact:true });
+  }
+  const resetLink = await mailFor(emailA,1,'Восстановление пароля Practico');
+  assert.equal((await open(recovery,resetLink)).status(),200);
+  const newPassword = 'New-local-participant-321';
+  await recovery.getByLabel('Новый пароль',{ exact:true }).fill(newPassword);
+  await recovery.getByLabel('Повторите пароль',{ exact:true }).fill(password);
+  await recovery.getByRole('button',{ name:'Сохранить пароль' }).click();
+  await shown(recovery,'Пароли должны совпадать.',{ exact:true });
+  await recovery.getByLabel('Новый пароль',{ exact:true }).fill(newPassword);
+  await recovery.getByLabel('Повторите пароль',{ exact:true }).fill(newPassword);
+  await recovery.getByRole('button',{ name:'Сохранить пароль' }).click();
+  await shown(recovery,'Пароль обновлен. Войдите с новым паролем.',{ exact:true });
+  assert.equal((await recovery.request.get(resetLink)).status(),404);
+  assert.equal((await student.request.get('/courses',{ maxRedirects:0 })).status(),302);
+  await login(recovery,emailA,password);
+  await recovery.getByRole('alert').waitFor();
+  await recovery.getByLabel('Пароль',{ exact:true }).fill(newPassword);
+  await recovery.getByRole('checkbox',{ name:'Запомнить меня' }).check();
+  await recovery.getByRole('button',{ name:'Войти',exact:true }).click();
+  await recovery.waitForURL('**/courses**');
+  assert.ok((await recovery.context().cookies()).some(cookie => cookie.name.endsWith('.session_token') && cookie.expires > 0));
+  console.log('PASS sign-in and recovery: responsive form, anonymous request feedback, Mailpit, one-use reset link, session revocation and remembered sign-in');
 } finally {
   await Promise.all(contexts.map(context => context.close()));
   await browser.close();

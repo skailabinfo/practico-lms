@@ -1,142 +1,133 @@
-.login-page {
+.access-page {
   display: grid;
-  align-items: center;
-  min-block-size: calc(100svh - 156px);
-  padding-block: clamp(24px, 5vw, 58px);
-}
-
-.login-frame {
-  display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
-  width: min(100%, 1056px);
-  margin-inline: auto;
-  padding: 8px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-panel);
-  background: var(--color-white);
-  box-shadow: 0 20px 64px color-mix(in srgb, var(--color-action) 6%, transparent);
-}
-
-.login-visual {
-  min-block-size: 550px;
-  border-radius: calc(var(--radius-panel) - 7px);
-  background: var(--color-blue-soft) url("/brand/login-study.webp") center 54% / cover no-repeat;
-}
-
-.login-main {
-  display: grid;
-  align-items: center;
-  min-width: 0;
-  padding: clamp(30px, 5vw, 62px) clamp(24px, 5vw, 52px);
-}
-
-.login-content {
-  width: min(100%, 365px);
-  margin-inline: auto;
-}
-
-.login-intro {
-  display: grid;
-  gap: 9px;
-  margin-bottom: 25px;
-}
-
-.login-icon {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 8px;
+  min-block-size: 100svh;
+  min-block-size: 100dvh;
   place-items: center;
-  border-radius: 14px;
-  background: var(--color-blue-soft);
-  color: var(--color-action);
+  padding: 24px 16px;
+  background: color-mix(in srgb, var(--color-canvas) 60%, var(--color-white));
 }
 
-.login-intro h1 {
-  font-size: clamp(1.875rem, 4vw, 2.25rem);
+.access-stack {
+  display: grid;
+  width: min(100%, 400px);
+  justify-items: center;
+  gap: 22px;
 }
 
-.login-intro p, .login-invite {
-  color: var(--color-muted);
-  font-size: .9375rem;
+.access-brand {
+  display: grid;
+  min-height: 44px;
+  align-items: center;
 }
 
-.login-form {
-  gap: 16px;
+.access-brand img {
+  width: 108px;
+  height: auto;
 }
 
-.login-form .field input {
-  min-height: 50px;
+.access-card {
+  display: grid;
+  width: 100%;
+  gap: 25px;
+  padding: clamp(20px, 5vw, 28px);
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  background: var(--color-white);
+  box-shadow: 0 10px 34px color-mix(in srgb, var(--color-ink) 5%, transparent);
 }
 
-.login-password {
-  position: relative;
+.access-intro {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
 }
 
-.login-form .login-password input {
-  padding-inline-end: 50px;
-}
-
-.password-toggle {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
+.access-mark {
   display: grid;
   width: 44px;
   height: 44px;
+  margin-bottom: 7px;
   place-items: center;
-  border-radius: calc(var(--radius-input) - 2px);
+  border: 1px solid var(--color-line);
+  border-radius: 50%;
+}
+
+.access-intro h1 {
+  font-size: clamp(1.375rem, 5vw, 1.625rem);
+  letter-spacing: -.025em;
+}
+
+.access-intro p {
+  max-width: 32ch;
   color: var(--color-muted);
-}
-
-.password-toggle:hover {
-  color: var(--color-action);
-}
-
-.password-toggle:focus-visible {
-  outline-offset: -2px;
-}
-
-.login-form .login-submit {
-  position: relative;
-  width: 100%;
-  min-height: 50px;
-  margin-top: 4px;
-  padding-inline: 44px;
-}
-
-.login-submit svg {
-  position: absolute;
-  right: 18px;
-}
-
-.login-invite {
-  display: grid;
-  gap: 3px;
-  margin-top: 26px;
-  padding-top: 19px;
-  border-top: 1px solid var(--color-line);
   font-size: .875rem;
+  line-height: 1.55;
 }
 
-.login-invite strong {
-  color: var(--color-ink);
-  font-weight: 640;
+.access-form {
+  gap: 14px;
 }
 
-@media (max-width: 760px) {
-  .login-frame {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: 450px;
-    padding: 0;
-  }
+.access-form .field {
+  gap: 5px;
+}
 
-  .login-visual {
-    display: none;
-    background-image: none;
-  }
+.access-form .field input {
+  min-height: 44px;
+  padding: 8px 11px;
+}
 
-  .login-main {
-    padding: clamp(22px, 6vw, 34px);
-  }
+.access-form .field input::placeholder {
+  color: var(--color-muted);
+  opacity: 1;
+}
+
+.access-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 10px;
+  font-size: .8125rem;
+}
+
+.access-remember,
+.access-options a,
+.access-back {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+.access-remember {
+  gap: 8px;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.access-remember input[type="checkbox"] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  flex: none;
+  padding: 0;
+  accent-color: var(--color-action);
+}
+
+.access-options a,
+.access-back {
+  font-weight: 600;
+}
+
+.access-card .access-submit {
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--radius-input);
+}
+
+.access-back {
+  justify-self: center;
+  font-size: .875rem;
 }

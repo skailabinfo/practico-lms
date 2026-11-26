@@ -4,6 +4,8 @@ import nodemailer from 'nodemailer';
 import { mailSecret, origin, supportEmail } from './config.ts';
 import { db } from './db.ts';
 
+export const passwordResetLifetime = 3600;
+
 const key = createHash('sha256').update(mailSecret).digest();
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -67,14 +69,65 @@ export async function enqueueAccess(
   return true;
 }
 
+export async function enqueuePasswordReset(userId: string, token: string) {
+  try {
+    await db.query(
+      `INSERT INTO email_outbox (key,kind,user_id,sealed_token)
+       SELECT $1,'reset',id,$3 FROM "user" WHERE id=$2 AND activated_at IS NOT NULL
+       ON CONFLICT (key) DO NOTHING`, [`reset:${hashToken(token)}`,userId,seal(token)],
+    );
+  } catch {
+    console.error('password_reset_enqueue_failed');
+  }
+}
+
 type MailJob = {
-  id: string; lease_id: string; kind: 'invite' | 'course'; sealed_token: string | null;
-  assignment_id: string; attempts: number;
+  id: string; lease_id: string; kind: 'invite' | 'course' | 'reset'; sealed_token: string | null;
+  assignment_id: string | null; attempts: number;
 };
 
 const html = (value: string) => value.replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char] ?? char);
+
+async function prepareMail(job: MailJob) {
+  if (job.kind === 'reset') {
+    const { rows:[recipient] } = await db.query<{ email:string }>(
+      `SELECT u.email FROM email_outbox o JOIN "user" u ON u.id=o.user_id
+       WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending' AND u.activated_at IS NOT NULL
+       AND o.created_at+make_interval(secs=>$3)>now() AND o.sealed_token IS NOT NULL`,
+      [job.id,job.lease_id,passwordResetLifetime],
+    );
+    if (!recipient) return null;
+    const url = new URL('/reset-password',origin);
+    url.searchParams.set('token',unseal(job.sealed_token ?? ''));
+    return {
+      email:recipient.email, subject:'Восстановление пароля Practico', url,
+      action:'Установить новый пароль', intro:'Получен запрос на восстановление пароля Practico.',
+      expiry:'Ссылка действует один час. Если вы не запрашивали восстановление, проигнорируйте письмо.',
+    };
+  }
+  const { rows: [data] } = await db.query<{ email: string; title: string; group_name: string }>(
+    `SELECT u.email,c.title,g.name AS group_name FROM email_outbox o
+     JOIN "user" u ON u.id=o.user_id JOIN course_assignments a ON a.id=o.assignment_id
+     JOIN courses c ON c.id=a.course_id JOIN groups g ON g.id=a.group_id
+     JOIN group_memberships m ON m.group_id=g.id AND m.user_id=u.id
+     LEFT JOIN invitations i ON i.id=o.invitation_id
+     WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending' AND m.revoked_at IS NULL
+       AND a.status='active' AND g.status='active' AND c.status='published'
+       AND (o.kind='course' OR (u.activated_at IS NULL AND i.used_at IS NULL
+            AND i.revoked_at IS NULL AND i.expires_at>now() AND o.sealed_token IS NOT NULL))`,
+    [job.id, job.lease_id],
+  );
+  if (!data) return null;
+  const invite = job.kind === 'invite';
+  const url = new URL(invite ? '/invite' : `/courses/${job.assignment_id}`, origin);
+  if (invite) url.searchParams.set('token',unseal(job.sealed_token ?? ''));
+  const action = invite ? 'Активировать аккаунт' : 'Открыть курс';
+  const intro = `Practico: курс «${data.title}», группа «${data.group_name}».`;
+  const expiry = invite ? 'Ссылка действует 72 часа с момента создания.' : '';
+  return { email:data.email,subject:invite ? 'Приглашение в Practico' : 'Вам открыт курс Practico',url,action,intro,expiry };
+}
 
 export function startMailWorker() {
   const host = process.env.SMTP_HOST;
@@ -98,6 +151,8 @@ export function startMailWorker() {
         status=CASE WHEN o.status='sent' THEN 'sent' ELSE 'cancelled' END
         FROM invitations i WHERE i.id=o.invitation_id AND o.sealed_token IS NOT NULL
           AND (i.used_at IS NOT NULL OR i.revoked_at IS NOT NULL OR i.expires_at<=now())`);
+      await db.query(`UPDATE email_outbox SET sealed_token=NULL,status='cancelled'
+        WHERE kind='reset' AND sealed_token IS NOT NULL AND created_at+make_interval(secs=>$1)<=now()`, [passwordResetLifetime]);
       const { rows: [job] } = await db.query<MailJob>(
         `WITH ready AS (
            SELECT id FROM email_outbox
@@ -118,32 +173,15 @@ export function startMailWorker() {
          WHERE id=$1 AND lease_id=$2 AND status='sending'`, [job.id,job.lease_id,status,error],
       );
       try {
-        const { rows: [data] } = await db.query<{ email: string; title: string; group_name: string }>(
-          `SELECT u.email,c.title,g.name AS group_name FROM email_outbox o
-           JOIN "user" u ON u.id=o.user_id JOIN course_assignments a ON a.id=o.assignment_id
-           JOIN courses c ON c.id=a.course_id JOIN groups g ON g.id=a.group_id
-           JOIN group_memberships m ON m.group_id=g.id AND m.user_id=u.id
-           LEFT JOIN invitations i ON i.id=o.invitation_id
-           WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending' AND m.revoked_at IS NULL
-             AND a.status='active' AND g.status='active' AND c.status='published'
-             AND (o.kind='course' OR (u.activated_at IS NULL AND i.used_at IS NULL
-                  AND i.revoked_at IS NULL AND i.expires_at>now() AND o.sealed_token IS NOT NULL))`,
-          [job.id, job.lease_id],
-        );
-        if (!data) {
+        const message = await prepareMail(job);
+        if (!message) {
           await finish('cancelled', null);
           return;
         }
-        const invite = job.kind === 'invite';
-        const url = new URL(invite ? '/invite' : `/courses/${job.assignment_id}`, origin);
-        if (invite) url.searchParams.set('token',unseal(job.sealed_token ?? ''));
-        const action = invite ? 'Активировать аккаунт' : 'Открыть курс';
-        const intro = `Practico: курс «${data.title}», группа «${data.group_name}».`;
-        const expiry = invite ? 'Ссылка действует 72 часа с момента создания.' : '';
+        const { email,subject,url,action,intro,expiry } = message;
         const contact = supportEmail ? `Поддержка: ${supportEmail}` : '';
         await transport.sendMail({
-          from, to: data.email, replyTo: supportEmail,
-          subject: invite ? 'Приглашение в Practico' : 'Вам открыт курс Practico',
+          from, to:email, replyTo:supportEmail, subject,
           messageId: `<${job.id}@${new URL(origin).hostname}>`,
           text: [intro, `${action}: ${url.href}`,expiry,contact].filter(Boolean).join('\n\n'),
           html: `<p>${html(intro)}</p><p><a href="${html(url.href)}">${action}</a></p><p>${html(expiry)}</p><p>${html(contact)}</p>`,
