@@ -132,14 +132,10 @@ try {
   await open(admin,'/login');
   await admin.getByRole('heading',{ name:'Вход в кабинет',exact:true }).waitFor();
   const art = admin.locator('.access-art');
-  const motion = admin.getByRole('checkbox',{ name:'Пауза анимации' });
   assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationName),'none');
-  assert.equal(await motion.count(),0);
   await admin.emulateMedia({ reducedMotion:'no-preference' });
   assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationName),'access-art-turn');
-  await motion.press('Space');
-  assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationPlayState),'paused');
-  await motion.press('Space');
+  assert.equal(await art.locator('button,input').count(),0);
   assert.equal(await art.evaluate(el => getComputedStyle(el,'::before').animationPlayState),'running');
   await admin.emulateMedia({ reducedMotion:'reduce' });
   await admin.evaluate(() => document.fonts.ready);
