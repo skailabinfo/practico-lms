@@ -106,6 +106,21 @@ export async function activateAssignment(groupId: string, assignmentId: string) 
   });
 }
 
+function consultationLimit(form: FormData) {
+  const value = field(form,'consultation_limit') || '0';
+  if (!/^\d{1,6}$/.test(value)) throw new FieldError('Введите целое количество консультаций от 0 до 999999.', 'consultation_limit');
+  return Number(value);
+}
+
+export async function changeConsultationLimit(groupId: string, userId: string, form: FormData) {
+  const result = await db.query(
+    `UPDATE group_memberships m SET consultation_limit=$3 FROM groups g
+     WHERE m.group_id=g.id AND g.id=$1 AND g.status='active' AND m.user_id=$2 AND m.revoked_at IS NULL`,
+    [groupId,userId,consultationLimit(form)],
+  );
+  if (!result.rowCount) throw new FieldError('Участник недоступен.');
+}
+
 export async function addMember(groupId: string, form: FormData) {
   const name = readText(form, 'name', 'Имя участника');
   const email = readEmail(field(form, 'email'));
@@ -119,9 +134,9 @@ export async function addMember(groupId: string, form: FormData) {
     );
     if (user.role !== 'student') throw new FieldError('Этот email используется администратором.', 'email');
     const { rows: [membership] } = await connection.query<{ grant_id: string }>(
-      `INSERT INTO group_memberships (group_id,user_id) VALUES ($1,$2)
-       ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now()
-       WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,user.id],
+      `INSERT INTO group_memberships (group_id,user_id,consultation_limit) VALUES ($1,$2,$3)
+       ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now(),consultation_limit=EXCLUDED.consultation_limit
+       WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,user.id,consultationLimit(form)],
     );
     if (!membership) return;
     const { rows: assignments } = await connection.query<{ id: string }>(
@@ -137,6 +152,11 @@ export async function revokeMember(groupId: string, userId: string) {
     await lockGroup(connection, groupId);
     await connection.query(
       'UPDATE group_memberships SET revoked_at=now() WHERE group_id=$1 AND user_id=$2 AND revoked_at IS NULL', [groupId,userId],
+    );
+    await connection.query(
+      `UPDATE consultation_bookings b SET cancelled_at=now() FROM consultation_slots s
+       WHERE b.slot_id=s.id AND b.group_id=$1 AND b.user_id=$2 AND b.cancelled_at IS NULL AND s.starts_at>now()`,
+      [groupId,userId],
     );
   });
 }
@@ -188,8 +208,8 @@ export async function getGroup(id: string) {
       `SELECT a.id,a.course_id,c.title,a.status FROM course_assignments a JOIN courses c ON c.id=a.course_id
        WHERE a.group_id=$1 ORDER BY a.created_at,a.id`, [id],
     ),
-    db.query<{ id: string; name: string; email: string; activated_at: Date | null; revoked_at: Date | null; mail_status: string | null; retry_at: Date | null }>(
-      `SELECT u.id,u.name,u.email,u.activated_at,m.revoked_at,o.status AS mail_status,
+    db.query<{ id: string; name: string; email: string; activated_at: Date | null; revoked_at: Date | null; consultation_limit:number; mail_status: string | null; retry_at: Date | null }>(
+      `SELECT u.id,u.name,u.email,u.activated_at,m.revoked_at,m.consultation_limit,o.status AS mail_status,
               CASE WHEN o.status='failed' AND o.attempts<5 THEN o.due_at END AS retry_at
        FROM group_memberships m JOIN "user" u ON u.id=m.user_id
        LEFT JOIN LATERAL (

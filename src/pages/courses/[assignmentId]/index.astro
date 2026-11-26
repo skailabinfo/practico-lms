@@ -1,32 +1,49 @@
 ---
-import { ArrowRight, CalendarClock, CalendarDays, ChartNoAxesColumnIncreasing, Users } from 'lucide-react';
+import { ArrowRight, CalendarClock, CalendarDays, ChartNoAxesColumnIncreasing } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import Progress from '@/components/Progress.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import Timeline from '@/components/Timeline.astro';
+import Notice from '@/components/Notice.astro';
 import { releaseLabel } from '@/server/display.ts';
 import { inaccessible, seeOther } from '@/server/http.ts';
-import { courseMeetings, program, visitLesson } from '@/server/student.ts';
+import { courseMeetings, program, setMaterialDone, visitLesson } from '@/server/student.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.assignmentId;
 if (!isUuid(id)) return inaccessible();
 const userId = Astro.locals.user!.id;
+let notice: string | undefined;
 if (Astro.request.method === 'POST') {
-  const lessonId = field(await Astro.request.formData(),'lesson_id');
-  if (!isUuid(lessonId) || !await visitLesson(userId,id,lessonId,false)) return inaccessible();
-  return seeOther(`/courses/${id}/lessons/${lessonId}`);
+  const form = await Astro.request.formData();
+  const lessonId = field(form,'lesson_id');
+  if (!isUuid(lessonId)) return inaccessible();
+  const path = `/courses/${id}/lessons/${lessonId}`;
+  if (field(form,'action') === 'material') {
+    const material = field(form,'material');
+    const done = field(form,'done');
+    const revision = field(form,'revision_id');
+    if ((material !== 'video' && material !== 'notes') || !['0','1'].includes(done) || !isUuid(revision)) return inaccessible();
+    const result = await setMaterialDone(userId,id,lessonId,revision,material,done === '1');
+    if (result === 'unavailable') return inaccessible();
+    if (result === 'saved') return seeOther(field(form,'source') === 'lesson'
+      ? `${path}?view=${material}#materials` : `/courses/${id}#outline-${lessonId}`);
+    Astro.response.status = 409;
+    notice = 'Урок обновился. Проверьте материалы и поставьте отметку еще раз.';
+  } else {
+    if (!await visitLesson(userId,id,lessonId,false)) return inaccessible();
+    return seeOther(path);
+  }
 }
 const [data,[meeting]] = await Promise.all([program(userId,id),courseMeetings(userId,id,{ upcoming:true })]);
 if (!data) return inaccessible();
 const { assignment, lessons, next, upcoming, completed } = data;
 const calendarPath = `/courses/${id}/calendar`;
 ---
-<StudentLayout course={assignment} section="Программа курса" title={assignment.title}>
+<StudentLayout course={assignment} {lessons} section="Программа курса" title={assignment.title}>
   <div class="container page">
     <div class="stack">
       <header class="panel course-overview">
-        <p class="course-cohort"><Users size={16} aria-hidden="true" /> {assignment.group_name}</p>
         <div class="stack-small">
           <h1>{assignment.title}</h1>
           {assignment.description && <p class="muted reading">{assignment.description}</p>}
@@ -43,7 +60,7 @@ const calendarPath = `/courses/${id}/calendar`;
       <div class="program-columns">
       <section class="panel program-panel">
         <h2>Программа курса</h2>
-        <p class="hint">Время открытия указано для {assignment.timezone}.</p>
+        <Notice message={notice} error />
         {lessons.length
           ? <Timeline lessons={lessons} assignmentId={id} timeZone={assignment.timezone} nextId={next?.id} />
           : <p class="empty">Опубликованных уроков пока нет.</p>}

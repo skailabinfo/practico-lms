@@ -3,7 +3,7 @@ import { BookOpenText, CirclePlay, ListChecks } from 'lucide-react';
 import LessonVideo from './LessonVideo.astro';
 import HtmlNotes from './HtmlNotes.astro';
 import { renderNotes, type NotesFormat } from '@/server/notes.ts';
-import type { LessonView } from '@/server/lesson-views.ts';
+import { materialLabels, type LessonView } from '@/server/lesson-views.ts';
 
 interface Props {
   title: string; path: string; videoId: string | null; notes: string; format: NotesFormat;
@@ -11,19 +11,15 @@ interface Props {
 }
 
 const { title, path, videoId, notes, format, views, selected } = Astro.props;
-const tabs = {
-  video: { label:'Видео', Icon:CirclePlay },
-  notes: { label:'Конспект', Icon:BookOpenText },
-  quiz: { label:'Квиз', Icon:ListChecks },
-};
+const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
 const rendered = selected === 'notes' ? renderNotes(notes,format) : '';
 ---
 <section class="panel lesson-materials" id="materials" tabindex="-1" aria-label="Материалы урока">
   <nav class="lesson-views" aria-label="Разделы урока">
     {views.map(id => {
-      const { label, Icon } = tabs[id];
+      const Icon = icons[id];
       return <a href={`${path}?view=${id}`} aria-current={selected === id ? 'page' : undefined}>
-        <Icon size={19} aria-hidden="true" /> {label}
+        <Icon size={19} aria-hidden="true" /> {materialLabels[id]}
       </a>;
     })}
   </nav>

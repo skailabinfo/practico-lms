@@ -1,0 +1,57 @@
+---
+import { randomUUID } from 'node:crypto';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import Notice from '@/components/Notice.astro';
+import { calendarDay, meetingTime } from '@/server/calendar.ts';
+import { timezoneLabel } from '@/server/display.ts';
+import { bookingStatus, changeBooking, consultationCalendar } from '@/server/consultations.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { program } from '@/server/student.ts';
+import { isUuid } from '@/server/validation.ts';
+const id = Astro.params.assignmentId;
+if (!isUuid(id)) return inaccessible();
+const userId = Astro.locals.user!.id;
+const path = `/courses/${id}/consultations`;
+let issue:FormIssue|undefined;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const response = await runForm(async () => await changeBooking(userId,id,form)
+    ? seeOther(path) : inaccessible(), error => { issue=error; });
+  if (response) return response;
+  Astro.response.status=400;
+}
+const data = await program(userId,id);
+if (!data || (!data.assignment.consultation_limit && !data.assignment.has_bookings)) return inaccessible();
+const {assignment,lessons} = data;
+const {available,history,remaining} = await consultationCalendar(userId,assignment);
+const now = Date.now();
+const date = (start:Date,end:Date) => calendarDay(start,assignment.timezone)+' · '+meetingTime(start,end,assignment.timezone);
+---
+<StudentLayout course={assignment} {lessons} section="Консультации" title="Консультации">
+  <div class="container page">
+    <header class="page-heading"><h1>Консультации</h1><p>{timezoneLabel(assignment.timezone)}</p></header>
+    <div class="stack">
+      <Notice message={issue?.message} error />
+      <section class="panel stack-small">
+        <div class="toolbar"><h2>Запись на консультацию</h2><span class="status pending">Доступно {remaining} из {assignment.consultation_limit}</span></div>
+        {remaining && available.length ? <ul class="list">
+          {available.map(slot => <li class="toolbar"><span>{date(slot.starts_at,slot.ends_at)}</span><form method="post" action={path}>
+            <input type="hidden" name="action" value="book" /><input type="hidden" name="slot_id" value={slot.id} />
+            <input type="hidden" name="request_id" value={randomUUID()} /><button type="submit" class="button secondary">Записаться</button>
+          </form></li>)}
+        </ul> : <p class="muted">{remaining ? 'Свободного времени для записи пока нет.' : 'Доступных консультаций для новой записи нет.'}</p>}
+      </section>
+      <section class="panel stack-small"><h2>Мои записи</h2>
+        {history.length ? <ul class="list">{history.map(item => <li class="stack-small">
+          <div class="toolbar"><strong>{date(item.starts_at,item.ends_at)}</strong>
+            <span class="status">{bookingStatus(item,now)}</span></div>
+          {!item.cancelled_at && item.ends_at.getTime()>now && <div class="actions">
+            {item.zoom_url && <a class="button secondary" href={item.zoom_url} target="_blank" rel="noopener noreferrer">Открыть Zoom</a>}
+            {item.starts_at.getTime()>now && <form method="post"><input type="hidden" name="action" value="cancel" />
+              <input type="hidden" name="booking_id" value={item.booking_id} /><button type="submit" class="button quiet">Отменить запись</button></form>}
+          </div>}
+        </li>)}</ul> : <p class="muted">Вы еще не записывались на консультации.</p>}
+      </section>
+    </div>
+  </div>
+</StudentLayout>

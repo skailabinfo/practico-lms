@@ -1,10 +1,13 @@
 ---
-import { ArrowRight, Check, LockKeyhole } from 'lucide-react';
+import { ArrowRight, Check, LockKeyhole, BookOpenText, CirclePlay, ListChecks } from 'lucide-react';
+import MaterialMark from './MaterialMark.astro';
+import { materialLabels } from '@/server/lesson-views.ts';
 import type { LessonRow } from '@/server/student.ts';
 import { releaseLabel } from '@/server/display.ts';
 
 interface Props { lessons: LessonRow[]; assignmentId: string; timeZone: string; currentId?: string; nextId?: string; compact?: boolean }
 const { lessons, assignmentId, timeZone, currentId, nextId, compact } = Astro.props;
+const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
 ---
 <ol class="list timeline" aria-label="Уроки курса">
   {lessons.map(lesson => {
@@ -15,7 +18,7 @@ const { lessons, assignmentId, timeZone, currentId, nextId, compact } = Astro.pr
     const status = !enabled && lesson.opens_at ? releaseLabel(lesson.opens_at, timeZone)
       : lesson.completed_at ? 'Пройден' : lesson.visited_at ? 'В процессе' : 'Доступен';
     return (
-      <li>
+      <li id={compact ? undefined : `outline-${lesson.id}`}>
         <Tag class:list={['timeline-row', { current:highlighted, completed:enabled && lesson.completed_at }]}
           href={enabled ? `/courses/${assignmentId}/lessons/${lesson.id}` : undefined}
           aria-current={isCurrent ? 'page' : undefined}>
@@ -28,6 +31,19 @@ const { lessons, assignmentId, timeZone, currentId, nextId, compact } = Astro.pr
           </span>
           <span class:list={['status row-state', { good:enabled && lesson.completed_at, pending:highlighted }]}>{status}</span>
         </Tag>
+        {!compact && lesson.materials.length > 0 && <ul class="program-materials" aria-label={`Разделы урока ${lesson.position}`}>
+          {lesson.materials.map(material => {
+            const Icon = icons[material];
+            return <li>
+              <Icon size={16} aria-hidden="true" />
+              {enabled ? <a href={`/courses/${assignmentId}/lessons/${lesson.id}?view=${material}`}>{materialLabels[material]}</a>
+                : <span class="muted">{materialLabels[material]}</span>}
+              {enabled && (material === 'quiz'
+                ? <span class="material-status">{lesson.done_materials.includes('quiz') ? 'Сдан' : 'К сдаче'}</span>
+                : <MaterialMark {assignmentId} {lesson} {material} />)}
+            </li>;
+          })}
+        </ul>}
       </li>
     );
   })}

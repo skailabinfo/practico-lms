@@ -16,3 +16,8 @@ export function dateInput(date: Date | null, timezone: string) {
     timeZone:timezone, dateStyle:'short', timeStyle:'short', hourCycle:'h23',
   }).format(date).replace(' ','T') : '';
 }
+
+export function timezoneLabel(timeZone: string) {
+  return new Intl.DateTimeFormat('ru', { timeZone, timeZoneName:'longGeneric' })
+    .formatToParts().find(part => part.type === 'timeZoneName')?.value ?? timeZone;
+}

@@ -4,7 +4,8 @@ import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Progress from '@/components/Progress.astro';
 import Notice from '@/components/Notice.astro';
-import { activateAssignment, addMember, assignCourse, getGroup, listCourses, resendInvite, revokeMember, scheduleLesson } from '@/server/admin.ts';
+import { activateAssignment, addMember, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember, scheduleLesson } from '@/server/admin.ts';
+import { bookingStatus, groupBookingHistory } from '@/server/consultations.ts';
 import { dateInput, displayDate } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { field, isUuid } from '@/server/validation.ts';
@@ -18,6 +19,7 @@ const messages: Record<string,string> = {
   assign:'Курс назначен группе. Активируйте доступ, когда группа будет готова.',
   activate:'Доступ к курсу открыт.',
   add:'Участник сохранен.',
+  allowance:'Количество консультаций сохранено.',
   resend:'Новое приглашение поставлено в очередь.',
   revoke:'Доступ участника отозван.',
   schedule:'Расписание сохранено.',
@@ -31,6 +33,7 @@ if (Astro.request.method === 'POST') {
       case 'assign': await assignCourse(id,field(form,'course_id')); break;
       case 'activate': await activateAssignment(id,field(form,'assignment_id')); break;
       case 'add': await addMember(id,form); break;
+      case 'allowance': await changeConsultationLimit(id,userId,form); break;
       case 'resend': await resendInvite(id,userId); break;
       case 'revoke': await revokeMember(id,userId); break;
       case 'schedule': await scheduleLesson(id,form); break;
@@ -41,7 +44,7 @@ if (Astro.request.method === 'POST') {
   if (result) return result;
   Astro.response.status = 400;
 }
-const [data,courses] = await Promise.all([getGroup(id),listCourses(true)]);
+const [data,courses,bookings] = await Promise.all([getGroup(id),listCourses(true),groupBookingHistory(id)]);
 if (!data) return inaccessible();
 const { group, assignments, members, lessons, attempts, progress } = data;
 const readyCourses = courses.filter(course => !assignments.some(assignment => assignment.course_id === course.id));
@@ -109,6 +112,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
             {members.length ? <ul class="list">
               {members.map(member => {
                 const history = attempts.filter(attempt => attempt.user_id === member.id);
+                const visits = bookings.filter(item => item.user_id === member.id);
                 const latest = history[0];
                 const courses = progress.filter(item => item.user_id === member.id);
                 return <li class="stack-small">
@@ -129,6 +133,17 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                       {item.last_activity && <p class="hint">Последняя активность: {displayDate(item.last_activity,group.timezone)}</p>}
                     </div>)}
                   </div>}
+                  {!member.revoked_at && group.status === 'active' && <details>
+                    <summary class="crumb">Консультации · {member.consultation_limit}</summary>
+                    <form method="post" class="form">
+                      <input type="hidden" name="action" value="allowance" /><input type="hidden" name="user_id" value={member.id} />
+                      <label class="field">Лимит консультаций <input name="consultation_limit" type="number" min="0" max="999999" value={member.consultation_limit} required /></label>
+                      <button class="button quiet" type="submit">Сохранить лимит</button>
+                    </form>
+                  </details>}
+                  {visits.length > 0 && <details><summary class="crumb">История консультаций</summary>
+                    <ul class="list">{visits.map(visit => <li>{displayDate(visit.starts_at,group.timezone)} · {bookingStatus(visit)}</li>)}</ul>
+                  </details>}
                   {latest && <p><strong>Последний результат: {latest.score} из {latest.maximum}</strong> · {latest.title} · редакция {latest.version}</p>}
                   {history.length > 1 && <details>
                     <summary class="crumb">История попыток</summary>
@@ -173,6 +188,8 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                 <input type="hidden" name="action" value="add" />
                 <Field name="name" label="Имя участника" value={field(form,'name')} max={160} required issue={issue} />
                 <Field name="email" label="Email участника" type="email" value={field(form,'email')} max={254} required issue={issue} />
+                <label class="field">Доступно консультаций <input type="number" name="consultation_limit" min="0" max="999999" value={field(form,'consultation_limit') || '0'} /></label>
+                <p class="hint">При нуле запись на консультации выключена.</p>
                 <p class="hint">{hasActive ? 'Приглашение будет отправлено после добавления.' : 'Приглашение отправится после активации назначения.'}</p>
                 <button class="button" type="submit"><UserPlus size={17} aria-hidden="true" /> Добавить участника</button>
               </form>

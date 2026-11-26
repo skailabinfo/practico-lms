@@ -8,3 +8,4 @@ export function lessonViews(materials: { videoId: string | null; notes: string; 
 }
 
 export type LessonView = 'video' | 'notes' | 'quiz';
+export const materialLabels: Record<LessonView,string> = { video:'Видео', notes:'Конспект', quiz:'Квиз' };

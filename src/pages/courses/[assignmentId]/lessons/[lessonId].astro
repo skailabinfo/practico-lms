@@ -5,6 +5,7 @@ import Notice from '@/components/Notice.astro';
 import Progress from '@/components/Progress.astro';
 import Timeline from '@/components/Timeline.astro';
 import LessonMaterials from '@/components/LessonMaterials.astro';
+import MaterialMark from '@/components/MaterialMark.astro';
 import QuizQuestions from '@/components/QuizQuestions.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
@@ -63,7 +64,7 @@ const { views, selected } = lessonViews({ videoId:content.video_id, notes:conten
 const following = selected ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
-<StudentLayout course={assignment} section="Урок" title={content.title}>
+<StudentLayout course={assignment} {lessons} {selected} section="Урок" title={content.title}>
   <div class="container page lesson-page">
     <nav class="lesson-crumbs" aria-label="Путь к уроку">
       <a href="/courses">Мои курсы</a>
@@ -135,6 +136,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
             </section>}
           </Fragment>
           <Fragment slot="actions">
+            {(selected === 'video' || selected === 'notes') && <MaterialMark {assignmentId} lesson={current} material={selected} inLesson />}
             <Notice message={Astro.url.searchParams.has('complete') && current.completed_at ? 'Урок отмечен пройденным.' : undefined} />
             {((!current.visited_at && content.quiz.length > 0) || following || (!content.quiz.length && !current.completed_at)) && <div class="lesson-view-actions actions">
               {!current.visited_at && content.quiz.length > 0 && <form method="post" action={path}>

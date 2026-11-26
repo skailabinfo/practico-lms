@@ -2,6 +2,7 @@
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Clock3, Video } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import { calendarDay, calendarMonth, calendarTime, dayKey, meetingTime } from '@/server/calendar.ts';
+import { timezoneLabel } from '@/server/display.ts';
 import { inaccessible } from '@/server/http.ts';
 import { courseMeetings, program } from '@/server/student.ts';
 import { isUuid } from '@/server/validation.ts';
@@ -34,12 +35,15 @@ const nearest = allEvents.find(event => (event.end ?? event.start).getTime() >= 
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
 ---
-<StudentLayout course={assignment} section="Календарь" title={`Календарь · ${assignment.title}`}>
+<StudentLayout course={assignment} {lessons} section="Календарь" title={`Календарь · ${assignment.title}`}>
   <div class="container page calendar-page">
     <a class="crumb" href={`/courses/${id}`}><ArrowLeft size={16} aria-hidden="true" /> {assignment.title}</a>
     <header class="page-heading">
       <h1>Календарь курса</h1>
-      <p>{assignment.group_name} · {timezone}</p>
+      <p>{timezoneLabel(timezone)}</p>
+      {(assignment.consultation_limit > 0 || assignment.has_bookings) && <div class="actions"><a class="button secondary" href={`/courses/${id}/consultations`}>
+        {assignment.consultation_limit > 0 ? 'Запись на консультацию' : 'Мои консультации'}
+      </a></div>}
     </header>
     <div class="calendar-layout">
       <section class="panel month-panel stack-small" aria-labelledby="month-title">
@@ -59,7 +63,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
             const date = Number(day.slice(-2));
             return events ? <a class:list={['month-day',status]} href={`#day-${day}`}
               aria-current={day === today ? 'date' : undefined}
-              aria-label={calendarDay(events[0].start,timezone)+', событий: '+events.length}>
+              aria-label={calendarDay(events[0].start,timezone)+' · '+events.map(event => event.title).join(', ')}>
               <span>{date}</span><span class="calendar-dot" aria-hidden="true"></span>
               <span class="month-preview" aria-hidden="true">
                 <span class:list={['month-chip', { 'is-meeting':events[0].kind === 'meeting' }]}>{events[0].title}</span>
@@ -73,8 +77,8 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
       </section>
       <section class="panel agenda-panel stack" aria-labelledby="agenda-title">
         <div class="toolbar">
-          <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2 id="agenda-title">События месяца</h2></div>
-          {nearest && !nearest.day.startsWith(month.month) && <a class="button secondary" href={`${path}?month=${nearest.day.slice(0,7)}#day-${nearest.day}`}>К ближайшему событию</a>}
+          <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2 id="agenda-title">Программа</h2></div>
+          {nearest && !nearest.day.startsWith(month.month) && <a class="button secondary" href={`${path}?month=${nearest.day.slice(0,7)}#day-${nearest.day}`}>К ближайшему занятию</a>}
         </div>
         {days.size ? <div class="stack agenda-days">
           {[...days].map(([day,entries]) => <section class="agenda-day stack-small" id={`day-${day}`} tabindex="-1">

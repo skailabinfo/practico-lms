@@ -1,5 +1,6 @@
 ---
 import { CalendarDays, Video } from 'lucide-react';
+import { timezoneLabel } from '@/server/display.ts';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
 import type { Meeting } from '@/server/meetings.ts';
 
@@ -7,16 +8,19 @@ interface Props {
   meeting: (Meeting & { in_progress: boolean }) | undefined;
   timezone: string;
   lessonId?: string;
+  courseTitle?: string;
+  onHome?: boolean;
 }
-const { meeting, timezone, lessonId } = Astro.props;
+const { meeting, timezone, lessonId, courseTitle, onHome } = Astro.props;
 const label = meeting?.in_progress ? 'Встреча идет' : lessonId && meeting?.lesson_id === lessonId ? 'Встреча по уроку' : 'Ближайшая встреча';
 ---
-{meeting && <section class="upcoming-meeting" aria-label={label}>
-  <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /> {label}</div>
+{meeting && <section class="upcoming-meeting" aria-label={onHome ? meeting.title : label}>
+  {(!onHome || meeting.in_progress) && <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /> {label}</div>}
   <div class="stack-small meeting-detail">
-    <h2>{meeting.title}</h2>
+    {courseTitle && <p class="hint">{courseTitle}</p>}
+    {onHome ? <h3>{meeting.title}</h3> : <h2>{meeting.title}</h2>}
     <p>{calendarDay(meeting.starts_at,timezone)} · {meetingTime(meeting.starts_at,meeting.ends_at,timezone)}</p>
-    <p>{timezone}</p>
+    <p>{timezoneLabel(timezone)}</p>
   </div>
   {meeting.zoom_url && <div class="actions"><a class="button quiet" href={meeting.zoom_url} target="_blank" rel="noopener noreferrer">
     <Video size={16} aria-hidden="true" /> Открыть Zoom

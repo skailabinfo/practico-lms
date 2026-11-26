@@ -3,6 +3,7 @@ import { ArrowLeft, CalendarDays, Clock3, Plus, Video } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
+import { adminSlots, writeSlot } from '@/server/consultations.ts';
 import { getCourse, scheduleLesson } from '@/server/admin.ts';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
 import { dateInput } from '@/server/display.ts';
@@ -24,6 +25,12 @@ if (Astro.request.method === 'POST') {
   form = input;
   const result = await runForm(async () => {
     const action = field(input,'action');
+    if (action === 'add-slot' || action === 'close-slot') {
+      const target = schedules.find(item => item.id === field(input,'assignment_id'));
+      if (!target) return inaccessible();
+      await writeSlot(Astro.locals.user!.id,target.group_id,target.timezone,input);
+      return seeOther(`${path}?assignment=${target.id}&saved=${action}#consultations`);
+    }
     if (action === 'release') {
       const target = schedules.find(item => item.id === field(input,'assignment_id'));
       if (!target) return inaccessible();
@@ -38,9 +45,9 @@ if (Astro.request.method === 'POST') {
 }
 const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get('assignment');
 const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
-const [meetings, releases] = schedule
-  ? await Promise.all([scheduledMeetings(schedule.id),scheduledLessonDates(schedule.id)])
-  : [[],new Map<string,Date>()] as const;
+const [meetings, releases, slots] = schedule
+  ? await Promise.all([scheduledMeetings(schedule.id),scheduledLessonDates(schedule.id),adminSlots(schedule.group_id)])
+  : [[],new Map<string,Date>(),[]] as const;
 const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
 const action = form ? field(form,'action') : '';
 const edit = form ? field(form,'meeting_id') : Astro.url.searchParams.get('edit');
@@ -147,6 +154,27 @@ const values = (name: string, fallback: string) => form && action === 'save' ? f
             </button>
             {meeting && <a class="crumb" href={`${path}?assignment=${schedule.id}`}>Перейти к новой встрече</a>}
           </form>
+        </section>
+        <section class="panel stack" id="consultations">
+          <h2>Индивидуальные консультации</h2>
+          <p class="hint">Участники с доступом к консультациям могут занять свободное время. Часовой пояс {schedule.timezone}.</p>
+          <Notice message={action.endsWith('-slot') ? issue?.message : undefined} error />
+          <Notice message={saved === 'add-slot' ? 'Время открыто для записи.' : saved === 'close-slot' ? 'Время закрыто.' : undefined} />
+          <form method="post" class="form" action={path}>
+            <input type="hidden" name="assignment_id" value={schedule.id} />
+            <Field name="slot_start" type="datetime-local" label="Начало консультации" required value={form && action === 'add-slot' ? field(form,'slot_start') : ''} />
+            <Field name="slot_end" type="datetime-local" label="Конец консультации" required value={form && action === 'add-slot' ? field(form,'slot_end') : ''} />
+            <Field name="slot_zoom" type="url" label="Zoom консультации" value={form && action === 'add-slot' ? field(form,'slot_zoom') : ''} />
+            <button class="button secondary" type="submit" name="action" value="add-slot">Открыть время для записи</button>
+          </form>
+          {slots.length > 0 && <ul class="list">{slots.map(slot => <li class="stack-small">
+            <strong>{calendarDay(slot.starts_at,schedule.timezone)} · {meetingTime(slot.starts_at,slot.ends_at,schedule.timezone)}</strong>
+            <p>{slot.closed_at ? 'Закрыто' : slot.participant ?? (slot.starts_at.getTime() > Date.now() ? 'Свободно' : 'Записей нет')}</p>
+            {!slot.closed_at && slot.starts_at.getTime()>Date.now() && <form method="post" action={path}>
+              <input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="slot_id" value={slot.id} />
+              <button class="button quiet" type="submit" name="action" value="close-slot">{slot.participant ? 'Отменить консультацию' : 'Закрыть время'}</button>
+            </form>}
+          </li>)}</ul>}
         </section>
       </div>
     </> : <section class="panel reading stack-small">

@@ -1,9 +1,10 @@
 ---
-import { BookOpen, CalendarDays, Layers, ListTree } from 'lucide-react';
-import type { Assignment } from '@/server/student.ts';
-type Course = Pick<Assignment,'id'|'title'|'group_name'>;
-interface Props { course?: Course; courses?: Course[] }
-const { course, courses = [] } = Astro.props;
+import { CalendarDays, Check, CalendarClock, ChevronDown, Layers, ListTree, LockKeyhole } from 'lucide-react';
+import type { Assignment, LessonRow } from '@/server/student.ts';
+import { materialLabels, type LessonView } from '@/server/lesson-views.ts';
+type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
+interface Props { course?: Course; lessons?: LessonRow[]; selected?: LessonView }
+const { course, lessons = [], selected } = Astro.props;
 const path = Astro.url.pathname;
 const base = course && `/courses/${course.id}`;
 ---
@@ -14,13 +15,31 @@ const base = course && `/courses/${course.id}`;
   {course ? <div class="study-nav-section">
     <p class="study-nav-label">Текущий курс</p>
     <p class="study-context">{course.title}</p>
-    <p class="study-cohort">{course.group_name}</p>
     <a class="study-link" href={base} aria-current={path === base ? 'page' : path.startsWith(base+'/lessons/') ? 'location' : undefined}><ListTree size={18} aria-hidden="true" /> Программа</a>
     <a class="study-link" href={base+'/calendar'} aria-current={path === base+'/calendar' ? 'page' : undefined}><CalendarDays size={18} aria-hidden="true" /> Календарь</a>
-  </div> : courses.length > 0 && <div class="study-nav-section">
-    <p class="study-nav-label">Быстрый переход</p>
-    {courses.map(item => <a class="study-link" href={`/courses/${item.id}`}>
-      <BookOpen size={17} aria-hidden="true" /><span>{item.title}<small>{item.group_name}</small></span>
-    </a>)}
-  </div>}
+    {(course.consultation_limit > 0 || course.has_bookings) && <a class="study-link" href={base+'/consultations'} aria-current={path === base+'/consultations' ? 'page' : undefined}>
+      <CalendarClock size={18} aria-hidden="true" /> Консультации
+    </a>}
+    {lessons.length > 0 && <ol class="nav-outline" aria-label="Содержание курса">
+      {lessons.map(lesson => {
+        const href = `${base}/lessons/${lesson.id}`;
+        const current = path === href;
+        return <li><details open={current || path === base || path === '/courses' || (path === base+'/calendar' && lessons.length <= 4)}>
+          <summary class:list={{ 'current-lesson':current }}>
+            <span><small>Урок {lesson.position}</small>{lesson.title}</span>
+            {lesson.is_open ? <ChevronDown className="outline-chevron" size={14} aria-hidden="true" /> : <LockKeyhole size={14} aria-label="Урок пока закрыт" />}
+          </summary>
+          <ul class="nav-materials">
+            {lesson.materials.map(material => <li>
+              {lesson.is_open ? <a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
+                <span>{materialLabels[material]}</span>
+                {lesson.done_materials.includes(material) && <Check size={14} aria-label="Пройдено" />}
+              </a> : <span class="locked-material">{materialLabels[material]}</span>}
+            </li>)}
+            {lesson.materials.length === 0 && lesson.is_open && <li><a href={href}>Открыть урок</a></li>}
+          </ul>
+        </details></li>;
+      })}
+    </ol>}
+  </div> : null}
 </nav>

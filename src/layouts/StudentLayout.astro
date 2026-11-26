@@ -2,12 +2,13 @@
 import { ChevronDown, GraduationCap, LogOut, Menu, UserRound } from 'lucide-react';
 import Shell from './Shell.astro';
 import StudentNav from '@/components/StudentNav.astro';
-import type { Assignment } from '@/server/student.ts';
+import type { Assignment, LessonRow } from '@/server/student.ts';
+import type { LessonView } from '@/server/lesson-views.ts';
 import { supportEmail } from '@/server/config.ts';
 import '@/styles/student.css';
-type Course = Pick<Assignment,'id'|'title'|'group_name'>;
-interface Props { title:string; section:string; course?:Course; courses?:Course[] }
-const { title, section, course, courses } = Astro.props;
+type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
+interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[]; selected?:LessonView }
+const { title, section, course, lessons, selected } = Astro.props;
 const user = Astro.locals.user!;
 const name = user.name.trim() || user.email;
 const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('ru');
@@ -16,7 +17,7 @@ const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).
   <div slot="workspace" class="study-shell">
     <aside class="study-sidebar">
       <a class="study-brand" href="/courses"><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
-      <StudentNav {course} {courses} />
+      <StudentNav {course} {lessons} {selected} />
       {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
     </aside>
     <div class="study-body">
@@ -32,7 +33,7 @@ const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).
         </div>
         <div id="study-menu" class="study-menu-panel" popover="auto">
           <a class="study-brand" href="/courses"><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
-          <StudentNav {course} {courses} />
+          <StudentNav {course} {lessons} {selected} />
           {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
         </div>
       </header>

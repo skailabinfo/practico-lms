@@ -1,0 +1,119 @@
+import { db, transaction } from './db.ts';
+import { zoomJoinLink } from './meetings.ts';
+import { studentAssignment, type Assignment } from './student.ts';
+import { FieldError, field, isUuid, localDate } from './validation.ts';
+
+type Slot = { id:string; starts_at:Date; ends_at:Date };
+type History = Slot & { booking_id:string; booked_at:Date; cancelled_at:Date|null; zoom_url:string|null };
+type AdminSlot = Slot & { closed_at:Date|null; participant:string|null };
+
+export function bookingStatus(booking: Pick<History,'cancelled_at'|'starts_at'|'ends_at'>, now=Date.now()) {
+  if (booking.cancelled_at) return 'Отменена';
+  if (booking.ends_at.getTime() <= now) return 'Завершена';
+  return booking.starts_at.getTime() <= now ? 'Идет' : 'Запланирована';
+}
+
+export async function consultationCalendar(userId:string, assignment:Assignment) {
+  const [available, history] = await Promise.all([
+    db.query<Slot>(
+      `SELECT s.id,s.starts_at,s.ends_at FROM consultation_slots s
+       WHERE s.group_id=$1 AND s.closed_at IS NULL AND s.starts_at>now()
+       AND NOT EXISTS (SELECT 1 FROM consultation_bookings b WHERE b.slot_id=s.id AND b.cancelled_at IS NULL)
+       ORDER BY s.starts_at,s.id`, [assignment.group_id],
+    ),
+    db.query<History>(
+      `SELECT s.id,s.starts_at,s.ends_at,s.zoom_url,b.id AS booking_id,b.cancelled_at,b.booked_at
+       FROM consultation_bookings b JOIN consultation_slots s ON s.id=b.slot_id
+       WHERE b.user_id=$1 AND b.group_id=$2 ORDER BY s.starts_at DESC,b.booked_at DESC`, [userId,assignment.group_id],
+    ),
+  ]);
+  const used = history.rows.filter(item => !item.cancelled_at).length;
+  return { available:available.rows, history:history.rows, remaining:Math.max(0,assignment.consultation_limit-used) };
+}
+
+export async function changeBooking(userId:string, assignmentId:string, form:FormData) {
+  return transaction(async connection => {
+    const assignment = await studentAssignment(userId,assignmentId,connection);
+    if (!assignment || (!assignment.consultation_limit && !assignment.has_bookings)) return false;
+    const action = field(form,'action');
+    if (action === 'cancel') {
+      const id = field(form,'booking_id');
+      if (!isUuid(id)) return false;
+      const result = await connection.query(
+        `UPDATE consultation_bookings b SET cancelled_at=COALESCE(b.cancelled_at,now()) FROM consultation_slots s
+         WHERE b.id=$1 AND b.user_id=$2 AND b.group_id=$3 AND b.slot_id=s.id AND s.starts_at>now()`, [id,userId,assignment.group_id],
+      );
+      if (!result.rowCount) throw new FieldError('Эту запись уже нельзя отменить.');
+      return true;
+    }
+    const slotId = field(form,'slot_id');
+    const requestId = field(form,'request_id');
+    if (action !== 'book' || !isUuid(slotId) || !isUuid(requestId) || !assignment.consultation_limit) return false;
+    // Serialize bookings for the same person, including across their different groups.
+    await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,1))',[userId]);
+    const prior = await connection.query('SELECT slot_id FROM consultation_bookings WHERE request_id=$1 AND user_id=$2',[requestId,userId]);
+    if (prior.rowCount) return prior.rows[0].slot_id === slotId;
+    const slot = (await connection.query<Slot>(
+      'SELECT id,starts_at,ends_at FROM consultation_slots WHERE id=$1 AND group_id=$2 AND closed_at IS NULL AND starts_at>now() FOR UPDATE',
+      [slotId,assignment.group_id],
+    )).rows[0];
+    if (!slot) throw new FieldError('Это время уже недоступно.');
+    const used = await connection.query<{ count:number }>(
+      'SELECT count(*)::int FROM consultation_bookings WHERE user_id=$1 AND group_id=$2 AND cancelled_at IS NULL',[userId,assignment.group_id],
+    );
+    if (used.rows[0].count >= assignment.consultation_limit) throw new FieldError('Все доступные консультации уже использованы.');
+    const conflict = await connection.query(
+      `SELECT 1 FROM consultation_bookings b JOIN consultation_slots s ON s.id=b.slot_id
+       WHERE b.cancelled_at IS NULL AND (s.id=$1 OR (b.user_id=$2 AND s.starts_at<$4 AND s.ends_at>$3)) LIMIT 1`,
+      [slotId,userId,slot.starts_at,slot.ends_at],
+    );
+    if (conflict.rowCount) throw new FieldError('Это время уже занято. Выберите другое.');
+    await connection.query('INSERT INTO consultation_bookings (slot_id,group_id,user_id,request_id) VALUES ($1,$2,$3,$4)',
+      [slotId,assignment.group_id,userId,requestId]);
+    return true;
+  });
+}
+
+export async function groupBookingHistory(groupId:string) {
+  return (await db.query<History & { user_id:string }>(
+    `SELECT b.user_id,b.id AS booking_id,b.booked_at,b.cancelled_at,s.id,s.starts_at,s.ends_at
+     FROM consultation_bookings b JOIN consultation_slots s ON s.id=b.slot_id
+     WHERE b.group_id=$1 ORDER BY s.starts_at DESC,b.booked_at DESC`, [groupId],
+  )).rows;
+}
+
+export async function adminSlots(groupId:string) {
+  return (await db.query<AdminSlot>(
+    `SELECT s.id,s.starts_at,s.ends_at,s.closed_at,u.name AS participant FROM consultation_slots s
+     LEFT JOIN consultation_bookings b ON b.slot_id=s.id AND b.cancelled_at IS NULL
+     LEFT JOIN "user" u ON u.id=b.user_id WHERE s.group_id=$1 ORDER BY s.starts_at DESC,s.id`, [groupId],
+  )).rows;
+}
+
+export async function writeSlot(hostId:string, groupId:string, timezone:string, form:FormData) {
+  await transaction(async connection => {
+    if (field(form,'action') === 'close-slot') {
+      const slotId = field(form,'slot_id');
+      if (!isUuid(slotId)) throw new FieldError('Выберите время консультации.');
+      const closed = await connection.query(
+        'UPDATE consultation_slots SET closed_at=COALESCE(closed_at,now()) WHERE id=$1 AND group_id=$2 AND starts_at>now()',
+        [slotId,groupId],
+      );
+      if (!closed.rowCount) throw new FieldError('Это время уже нельзя закрыть.');
+      await connection.query('UPDATE consultation_bookings SET cancelled_at=now() WHERE slot_id=$1 AND cancelled_at IS NULL',[slotId]);
+      return;
+    }
+    const start = localDate(field(form,'slot_start'),timezone,'slot_start');
+    const end = localDate(field(form,'slot_end'),timezone,'slot_end');
+    if (!start || start <= new Date()) throw new FieldError('Укажите будущее время начала.', 'slot_start');
+    if (!end || end <= start) throw new FieldError('Окончание должно быть позже начала.', 'slot_end');
+    const zoom = zoomJoinLink(field(form,'slot_zoom'));
+    await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,2))',[hostId]);
+    const overlaps = await connection.query(
+      'SELECT 1 FROM consultation_slots WHERE host_id=$1 AND closed_at IS NULL AND starts_at<$3 AND ends_at>$2',[hostId,start,end],
+    );
+    if (overlaps.rowCount) throw new FieldError('На это время у вас уже открыта консультация.');
+    await connection.query('INSERT INTO consultation_slots (host_id,group_id,starts_at,ends_at,zoom_url) VALUES ($1,$2,$3,$4,$5)',
+      [hostId,groupId,start,end,zoom]);
+  });
+}
