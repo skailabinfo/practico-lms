@@ -14,3 +14,11 @@ HTML-конспект со своим CSS отображается в отдел
 Календарь курса объединяет даты открытия уроков и встречи выбранной группы. Месячная сетка отмечает дни с событиями; точное время и Zoom-ссылка находятся в повестке. Ближайшая встреча видна из урока и программы.
 В админке даты открытия уроков и встречи редактируются рядом в календаре выбранной группы. Из строки урока можно начать создание Zoom-встречи с уже выбранным уроком.
 Предпросмотр полного черновика использует вкладки и материалы экрана участника. Редактор открывается отдельной ссылкой, а одобрение публикует именно просмотренную версию.
+
+Экран входа использует компактную форму с постоянными подписями и одной основной кнопкой. На широком экране рядом находится декоративная студийная композиция из синего оптического стекла и светлой бумаги в стиле изображений Practico. На телефоне форма занимает весь экран входа.
+
+### Иллюстрация входа
+
+Встроенный ImageGen. Оптимизированный файл `public/brand/login-study.webp`.
+
+> Use case: product-mockup. Create ONE original, photorealistic vertical 4:5 studio still-life artwork for the desktop sign-in panel of Practico, a Russian practical AI education brand. No text, logos, lettering, symbols, people, typography, UI, or watermark. A physical sculptural open notebook, simplified to two to four gently curved full-width sheets made of thick optically clear blue glass and white vellum, floating just a little above a pale cool-gray studio surface. One cobalt-blue glass sheet with precise bevels and glossy thin highlight lines (#0080FF family), remaining translucent ice blue and white. Elegant geometry, clear readable silhouette, rich blue refracted caustics falling below and to the right. Soft daylight from upper left, refined editorial product photography, authentic material imperfections and quiet composition. Background seamless ice-blue-gray to near white, light overall with the saturated object as the single accent. Set the artwork slightly below vertical midpoint, framing the whole sculpture with generous space around, designed to crop a little on the sides and still keep the full subject. No designs that imitate any existing brand artifact. A subtle learning metaphor through the open pages. High-end, coordinated with white surfaces, Manrope typography and a concise blue login form outside the image.

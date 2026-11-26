@@ -127,6 +127,30 @@ async function replay(target,path,form) {
 
 try {
   const admin = await page();
+  await open(admin,'/login');
+  await admin.getByRole('heading',{ name:'Вход в кабинет',exact:true }).waitFor();
+  await shot(admin,'00-login');
+  for (const width of [1024,760,390,320]) {
+    await admin.setViewportSize({ width,height:850 });
+    assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,`login overflow at ${width}px`);
+  }
+  await admin.setViewportSize({ width:390,height:850 });
+  await shot(admin,'00-login-mobile');
+  const pass = admin.getByLabel('Пароль',{ exact:true });
+  await pass.fill('Sample-for-visibility');
+  await admin.getByRole('button',{ name:'Показать пароль',exact:true }).press('Enter');
+  assert.equal(await pass.getAttribute('type'),'text');
+  assert.equal(await pass.inputValue(),'Sample-for-visibility');
+  await admin.getByRole('button',{ name:'Скрыть пароль',exact:true }).click();
+  assert.equal(await pass.getAttribute('type'),'password');
+
+  const unknownEmail = `absent+${unique}@practico.test`;
+  await admin.getByLabel('Email',{ exact:true }).fill(unknownEmail);
+  await admin.getByRole('button',{ name:'Войти',exact:true }).click();
+  await admin.getByRole('alert').waitFor();
+  assert.equal(await admin.getByLabel('Email',{ exact:true }).inputValue(),unknownEmail);
+  assert.equal(await admin.getByLabel('Пароль',{ exact:true }).inputValue(),'');
+  await admin.setViewportSize({ width:1440,height:950 });
   await login(admin,adminEmail,adminPassword);
   await admin.getByRole('heading',{ name:'Группы',exact:true }).waitFor();
   const groupA = await group(admin,`Поток А · ${unique}`,'Asia/Jerusalem');

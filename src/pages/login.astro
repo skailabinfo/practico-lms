@@ -1,5 +1,6 @@
 ---
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react';
+import '@/styles/login.css';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
@@ -29,19 +30,53 @@ if (Astro.request.method === 'POST') {
 }
 ---
 <Shell title="Вход">
-  <div class="container auth-wrap">
-    <section class="panel auth-panel stack" aria-labelledby="login-title">
-      <div class="stack-small">
-        <h1 id="login-title">Вход в кабинет</h1>
-        <p class="muted">Войдите с email и паролем. При первом входе установите пароль по ссылке из приглашения.</p>
-      </div>
-      <form method="post" class="form">
-        <Notice message={issue?.message} error />
-        <input type="hidden" name="next" value={target} />
-        <Field name="email" label="Email" type="email" value={email} autocomplete="username" max={254} required issue={issue} />
-        <Field name="password" label="Пароль" type="password" autocomplete="current-password" max={128} required issue={issue} />
-        <button class="button" type="submit">Войти <ArrowRight size={16} aria-hidden="true" /></button>
-      </form>
-    </section>
+  <div class="container login-page">
+    <div class="login-frame">
+      <div class="login-visual" aria-hidden="true"></div>
+      <section class="login-main" aria-labelledby="login-title">
+        <div class="login-content">
+          <header class="login-intro">
+            <span class="login-icon" aria-hidden="true"><KeyRound size={23} /></span>
+            <h1 id="login-title">Вход в кабинет</h1>
+            <p>Введите email и пароль.</p>
+          </header>
+          <form method="post" class="form login-form">
+            <Notice message={issue?.message} error />
+            <input type="hidden" name="next" value={target} />
+            <Field name="email" label="Email" type="email" value={email} autocomplete="username" max={254} required issue={issue} />
+            <div class="login-password">
+              <Field name="password" label="Пароль" type="password" autocomplete="current-password" max={128} required issue={issue} />
+              <button class="password-toggle" type="button" aria-label="Показать пароль" aria-controls="password" data-password-toggle hidden>
+                <span aria-hidden="true" data-show-password><Eye size={19} /></span>
+                <span aria-hidden="true" data-hide-password hidden><EyeOff size={19} /></span>
+              </button>
+            </div>
+            <button class="button login-submit" type="submit">Войти <ArrowRight size={17} aria-hidden="true" /></button>
+          </form>
+          <div class="login-invite">
+            <p><strong>Впервые в Practico?</strong></p>
+            <p>Откройте ссылку из письма с приглашением, чтобы установить пароль.</p>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 </Shell>
+
+<script>
+  const toggle = document.querySelector<HTMLButtonElement>('[data-password-toggle]');
+  const password = document.querySelector<HTMLInputElement>('#password');
+  const show = toggle?.querySelector('[data-show-password]');
+  const hide = toggle?.querySelector('[data-hide-password]');
+
+  if (toggle && password && show && hide) {
+    toggle.hidden = false;
+    toggle.addEventListener('click', () => {
+      const visible = password.type === 'password';
+      password.type = visible ? 'text' : 'password';
+      toggle.setAttribute('aria-label',visible ? 'Скрыть пароль' : 'Показать пароль');
+      show.toggleAttribute('hidden',visible);
+      hide.toggleAttribute('hidden',!visible);
+    });
+  }
+</script>
