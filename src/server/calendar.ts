@@ -17,12 +17,19 @@ export function calendarMonth(value: string | null, today: string) {
   };
 }
 
-export const calendarDay = (date: Date, timezone: string) =>
-  new Intl.DateTimeFormat('ru',{ timeZone:timezone,weekday:'long',day:'numeric',month:'long' }).format(date);
+export const calendarDay = (date: Date, timezone: string) => {
+  const sameYear = dayKey(date,timezone).slice(0,4) === dayKey(new Date(),timezone).slice(0,4);
+  return new Intl.DateTimeFormat('ru',{ timeZone:timezone,weekday:'long',day:'numeric',month:'long',year:sameYear ? undefined : 'numeric' }).format(date);
+};
 export const calendarTime = (date: Date, timezone: string) =>
   new Intl.DateTimeFormat('ru',{ timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23' }).format(date);
 export function meetingTime(start: Date, end: Date, timezone: string) {
   const finish = dayKey(start,timezone) === dayKey(end,timezone)
     ? calendarTime(end,timezone) : `${calendarDay(end,timezone)}, ${calendarTime(end,timezone)}`;
   return `${calendarTime(start,timezone)} – ${finish}`;
+}
+
+export function eventDetailsPath(assignmentId: string, month: string, key: string) {
+  const query = new URLSearchParams({month,event:key});
+  return `/courses/${assignmentId}/calendar?${query}#event-details`;
 }

@@ -4,9 +4,9 @@ import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Progress from '@/components/Progress.astro';
 import Notice from '@/components/Notice.astro';
-import { activateAssignment, addMember, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember, scheduleLesson } from '@/server/admin.ts';
+import { activateAssignment, addMember, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember } from '@/server/admin.ts';
 import { bookingStatus, groupBookingHistory } from '@/server/consultations.ts';
-import { dateInput, displayDate } from '@/server/display.ts';
+import { displayDate } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
@@ -22,7 +22,6 @@ const messages: Record<string,string> = {
   allowance:'Количество консультаций сохранено.',
   resend:'Новое приглашение поставлено в очередь.',
   revoke:'Доступ участника отозван.',
-  schedule:'Расписание сохранено.',
 };
 if (Astro.request.method === 'POST') {
   form = await Astro.request.formData();
@@ -36,7 +35,6 @@ if (Astro.request.method === 'POST') {
       case 'allowance': await changeConsultationLimit(id,userId,form); break;
       case 'resend': await resendInvite(id,userId); break;
       case 'revoke': await revokeMember(id,userId); break;
-      case 'schedule': await scheduleLesson(id,form); break;
       default: return inaccessible();
     }
     return seeOther(`${path}?saved=${action}`);
@@ -46,7 +44,7 @@ if (Astro.request.method === 'POST') {
 }
 const [data,courses,bookings] = await Promise.all([getGroup(id),listCourses(true),groupBookingHistory(id)]);
 if (!data) return inaccessible();
-const { group, assignments, members, lessons, attempts, progress } = data;
+const { group, assignments, members, attempts, progress } = data;
 const readyCourses = courses.filter(course => !assignments.some(assignment => assignment.course_id === course.id));
 const hasActive = assignments.some(assignment => assignment.status === 'active');
 const statusLabel: Record<string,string> = {
@@ -86,24 +84,6 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                   href={`/admin/courses/${assignment.course_id}/calendar?assignment=${assignment.id}`}>
                   <CalendarDays size={16} aria-hidden="true" /> Календарь встреч
                 </a>}
-                {group.status === 'active' && <details open={issue?.field === 'opens_at' && field(form,'assignment_id') === assignment.id}>
-                  <summary class="crumb">Расписание уроков</summary>
-                  <div class="stack-small">
-                    {lessons.filter(lesson => lesson.assignment_id === assignment.id).map(lesson => {
-                      const fieldId = `release-${assignment.id}-${lesson.id}`;
-                      const ownError = issue?.field === 'opens_at' && field(form,'lesson_id') === lesson.id && field(form,'assignment_id') === assignment.id;
-                      return <form method="post" action={path} class="schedule actions">
-                        <input type="hidden" name="action" value="schedule" />
-                        <input type="hidden" name="assignment_id" value={assignment.id} />
-                        <input type="hidden" name="lesson_id" value={lesson.id} />
-                        <Field id={fieldId} name="opens_at" label={`Открытие: ${lesson.title}`} type="datetime-local"
-                          value={ownError ? field(form,'opens_at') : dateInput(lesson.opens_at,group.timezone)} issue={ownError ? issue : undefined} />
-                        <button class="button quiet" type="submit">Сохранить дату</button>
-                      </form>;
-                    })}
-                    <p class="hint">Время указано для {group.timezone}. Пустая дата открывает урок сразу.</p>
-                  </div>
-                </details>}
               </li>)}
             </ul> : <p class="empty">Назначений пока нет.</p>}
           </section>

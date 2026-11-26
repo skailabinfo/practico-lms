@@ -1,28 +1,54 @@
 ---
 import { CalendarDays, Video } from 'lucide-react';
-import { timezoneLabel } from '@/server/display.ts';
-import { calendarDay, meetingTime } from '@/server/calendar.ts';
-import type { Meeting } from '@/server/meetings.ts';
+import { utcOffset } from '@/server/display.ts';
+import { calendarDay, dayKey, eventDetailsPath, meetingTime } from '@/server/calendar.ts';
+import type { StudentMeeting } from '@/server/student.ts';
 
 interface Props {
-  meeting: (Meeting & { in_progress: boolean }) | undefined;
+  meeting: StudentMeeting | undefined;
   timezone: string;
-  lessonId?: string;
+  inLesson?: boolean;
   courseTitle?: string;
   onHome?: boolean;
 }
-const { meeting, timezone, lessonId, courseTitle, onHome } = Astro.props;
-const label = meeting?.in_progress ? 'Встреча идет' : lessonId && meeting?.lesson_id === lessonId ? 'Встреча по уроку' : 'Ближайшая встреча';
+const { meeting, timezone, inLesson, courseTitle, onHome } = Astro.props;
+const Heading = onHome ? 'h3' : 'h2';
+const label = meeting?.has_ended ? 'Занятие прошло' : meeting?.in_progress ? 'Встреча идет' : inLesson ? 'Встреча по уроку' : 'Ближайшая встреча';
 ---
-{meeting && <section class="upcoming-meeting" aria-label={onHome ? meeting.title : label}>
-  {(!onHome || meeting.in_progress) && <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /> {label}</div>}
+{meeting && <section class:list={['upcoming-meeting',{'lesson-meeting':inLesson}]} aria-label={onHome ? meeting.title : label}
+  data-class-start={inLesson && !meeting.has_ended ? meeting.starts_at.getTime() : undefined}
+  data-class-end={inLesson && !meeting.has_ended ? meeting.ends_at.getTime() : undefined}>
+  {(!onHome || meeting.in_progress) && <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /><span data-class-label>{label}</span></div>}
   <div class="stack-small meeting-detail">
     {courseTitle && <p class="hint">{courseTitle}</p>}
-    {onHome ? <h3>{meeting.title}</h3> : <h2>{meeting.title}</h2>}
-    <p>{calendarDay(meeting.starts_at,timezone)} · {meetingTime(meeting.starts_at,meeting.ends_at,timezone)}</p>
-    <p>{timezoneLabel(timezone)}</p>
+    <Heading><a href={eventDetailsPath(meeting.assignment_id,dayKey(meeting.starts_at,timezone).slice(0,7),'meeting-'+meeting.id)}>{meeting.title}</a></Heading>
+    <p><time datetime={meeting.starts_at.toISOString()}>{calendarDay(meeting.starts_at,timezone)} · {meetingTime(meeting.starts_at,meeting.ends_at,timezone)}</time> <small>{utcOffset(meeting.starts_at,timezone)}</small></p>
   </div>
-  {meeting.zoom_url && <div class="actions"><a class="button quiet" href={meeting.zoom_url} target="_blank" rel="noopener noreferrer">
-    <Video size={16} aria-hidden="true" /> Открыть Zoom
+  {!meeting.has_ended && meeting.zoom_url && <div class="actions" data-join><a class:list={['button',{quiet:!inLesson}]} href={meeting.zoom_url} target="_blank" rel="noopener noreferrer">
+    <Video size={16} aria-hidden="true" /> {inLesson ? 'Подключиться в Zoom' : 'Открыть Zoom'}
   </a></div>}
+  {inLesson && !meeting.has_ended && !meeting.zoom_url && <p class="hint" data-join>Ссылка на занятие появится здесь.</p>}
 </section>}
+
+<script>
+  const card = document.querySelector<HTMLElement>('[data-class-start]');
+  if (card) {
+    const start = Number(card.dataset.classStart);
+    const end = Number(card.dataset.classEnd);
+    const label = card.querySelector<HTMLElement>('[data-class-label]');
+    const join = card.querySelector<HTMLElement>('[data-join]');
+    let timer: number;
+    function updateClass() {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      const status = now >= end ? 'Занятие прошло' : now >= start ? 'Встреча идет' : 'Встреча по уроку';
+      if (label) label.textContent = status;
+      card?.setAttribute('aria-label',status);
+      if (join) join.hidden = now >= end;
+      if (now < end) timer = window.setTimeout(updateClass,Math.min((now < start ? start : end) - now,2147483647));
+    }
+    updateClass();
+    document.addEventListener('visibilitychange',updateClass);
+    window.addEventListener('pageshow',updateClass);
+  }
+</script>

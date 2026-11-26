@@ -65,14 +65,7 @@
 .study-shell .courses-grid { grid-template-columns: repeat(auto-fill, minmax(min(350px,100%),1fr)); gap: var(--study-gap); }
 .study-shell .course-card { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
 .course-card-content { display: grid; align-content: start; gap: 16px; flex: 1; padding: clamp(20px,2vw,30px); }
-.study-shell .single-course { grid-template-columns: minmax(0,1fr); }
 .library-next { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(290px,100%),1fr)); gap: var(--study-gap); margin-top: var(--study-gap); }
-@media (min-width: 701px) {
-  .study-shell .single-course .course-card { display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); }
-  .single-course .course-card-content { min-width: 0; align-content: center; padding: clamp(25px,3vw,46px); }
-  .single-course .course-cover { min-height: 235px; padding: clamp(20px,2.5vw,36px); }
-  .study-shell .single-course h2 { font-size: clamp(1.5rem,2.4vw,2rem); }
-}
 .course-cover, .study-shell .course-overview {
   color: var(--color-white); background-color: var(--color-action);
   background-image: linear-gradient(95deg, var(--study-navy), color-mix(in srgb,var(--study-navy) 92%,transparent) 38%, transparent 89%), url('/brand/access-folds.webp');
@@ -215,7 +208,7 @@
 .nav-outline summary:hover, .nav-outline summary.current-lesson { background: var(--color-canvas); }
 .nav-outline details[open] .outline-chevron { transform: rotate(180deg); }
 .nav-materials { margin: 0 6px 8px 15px; padding-left: 8px; border-left: 1px solid var(--color-line); }
-.nav-materials a, .locked-material { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; min-height: 36px; border-radius: 6px; color: var(--color-muted); font-size: .8125rem; }
+.nav-materials a, .pending-material { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; min-height: 36px; border-radius: 6px; color: var(--color-muted); font-size: .8125rem; }
 .nav-materials a[aria-current], .nav-materials a:hover { background: var(--color-blue-soft); color: var(--color-action); }
 .nav-materials svg { color: var(--color-green); }
 .program-materials { margin: 0 8px 12px 26px; border-left: 1px solid var(--color-line); padding: 3px 0 3px 16px; }
@@ -228,6 +221,49 @@
 .material-box { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--color-muted); border-radius: 5px; }
 .material-mark button[aria-pressed=true] .material-box { color: var(--color-white); background: var(--color-action); border-color: var(--color-action); }
 .program-panel .timeline > li { scroll-margin-top: 90px; }
-.library-meetings { margin-top: clamp(24px,3vw,42px); }
+.dashboard-page > section + section, .dashboard-page > section + .courses-grid { margin-top: clamp(20px,3vw,36px); }
 .library-meetings .library-next { margin-top: 14px; }
 @media (pointer:coarse) { .nav-materials a { min-height: 44px; } }
+
+.nav-outline { margin-top: 2px; border-top: 0; }
+.study-nav-section > .study-link:has(+ .nav-outline) { margin-top: 12px; border-top: 1px solid var(--color-line); border-radius: 0; }
+.home-program-entry { margin-block-start: 24px; }
+.material-name { flex: 1; }
+.material-placeholder { display: grid; gap: 8px; padding: 16px 4px 24px; }
+.material-placeholder p, .pending-material small { color: var(--color-muted); }
+.lesson-meeting .meeting-detail h2 { font-size: 1.15rem; }
+@media (min-width: 760px) {
+  .study-shell .lesson-meeting { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+  .lesson-meeting .meeting-label, .lesson-meeting .meeting-detail { grid-column: 1; }
+  .lesson-meeting .actions { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (min-width: 701px) {
+  .study-shell .program-panel .timeline-row { grid-template-columns: 34px minmax(0,1fr) minmax(82px,32%); gap: 12px; }
+  .study-shell .program-panel .marker { grid-row: auto; }
+  .study-shell .program-panel .row-state { grid-column: 3; justify-self: end; text-align: end; }
+}
+.calendar-agenda, .slot-picker fieldset { min-width: 0; }
+.event-details, #choose-time, #my-bookings { scroll-margin-top: 86px; }
+.event-details { border-top: 3px solid var(--color-action); }
+.event-details h2 { overflow-wrap: anywhere; }
+.event-when::first-letter, .slot-day h3::first-letter { text-transform: uppercase; }
+.event-when small, .slot-option small, .meeting-detail small, #my-bookings small { font-size: .78em; font-weight: 500; color: var(--color-muted); white-space: nowrap; }
+.month-date-link { color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; }
+.month-date-link::after { content: ''; position: absolute; inset: 0; }
+.study-shell .month-day { isolation: isolate; }
+.study-shell .month-day.selected-day { box-shadow: inset 0 0 0 2px var(--color-action); }
+.month-preview a { position: relative; z-index: 1; }
+.month-date-link:focus-visible::after { outline: 2px solid var(--color-violet); outline-offset: -3px; }
+.agenda-item { position: relative; }
+.agenda-event-link { color: var(--color-action); }
+.agenda-event-link::after { content: ''; position: absolute; inset: 0; }
+.slot-picker { display: grid; grid-template-columns: minmax(0,1fr); justify-items: start; gap: 20px; width: 100%; min-width: 0; }
+.slot-picker fieldset { width: 100%; margin: 0; padding: 0; border: 0; }
+.slot-picker legend { margin-bottom: 14px; font-weight: 650; }
+.slot-day { padding-block: 14px; border-top: 1px solid var(--color-line); }
+.slot-day h3 { margin-bottom: 8px; font-size: .9rem; }
+.slot-options { display: flex; gap: 8px; flex-wrap: wrap; }
+.slot-option { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-input); cursor: pointer; font-size: .875rem; }
+.slot-option input { flex: none; width: 16px; height: 16px; accent-color: var(--color-action); }
+.slot-option:has(:checked) { border-color: var(--color-action); background: var(--color-blue-soft); }
+.slot-option:focus-within { outline: 2px solid var(--color-violet); outline-offset: 2px; }

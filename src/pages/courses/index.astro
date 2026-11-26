@@ -3,16 +3,26 @@ import { ArrowRight, BookOpen } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import { supportEmail } from '@/server/config.ts';
-import { myCourses, program, upcomingStudentMeetings } from '@/server/student.ts';
+import { myCourses, upcomingStudentMeetings } from '@/server/student.ts';
 
 const userId = Astro.locals.user!.id;
 const [courses, meetings] = await Promise.all([myCourses(userId), upcomingStudentMeetings(userId)]);
-const overview = courses[0] ? await program(userId,courses[0].id) : null;
+const homeCourse = courses.length === 1 ? courses[0] : undefined;
+const title = homeCourse?.title ?? 'Мои курсы';
 ---
-<StudentLayout title="Мои курсы" section="Мои курсы" course={overview?.assignment} lessons={overview?.lessons}>
-  <div class="container page">
-    <header class="page-heading"><h1>Мои курсы</h1></header>
-    {courses.length ? <div class:list={['courses-grid', { 'single-course':courses.length === 1 }]}>
+<StudentLayout {title} section="Мои курсы" course={courses[0]}>
+  <div class="container page dashboard-page">
+    <header class="page-heading"><h1>{title}</h1></header>
+    {meetings.length > 0 && <section class="library-meetings" aria-labelledby="meetings-title">
+      <h2 id="meetings-title">Ближайшие встречи</h2>
+      <div class="library-next">
+        {meetings.map(meeting => <UpcomingMeeting {meeting} timezone={meeting.timezone}
+          courseTitle={courses.length > 1 ? meeting.course_title : undefined} onHome />)}
+      </div>
+    </section>}
+    {homeCourse ? <div class="actions home-program-entry">
+      <a class="button" href={`/courses/${homeCourse.id}`}>Открыть программу <ArrowRight size={16} aria-hidden="true" /></a>
+    </div> : courses.length ? <div class="courses-grid">
       {courses.map(course => <article class="panel course-card">
         <div class="course-cover" aria-hidden="true"></div>
         <div class="course-card-content">
@@ -21,17 +31,9 @@ const overview = courses[0] ? await program(userId,courses[0].id) : null;
         </div>
       </article>)}
     </div> : <section class="panel reading study-empty">
-      <BookOpen size={30} aria-hidden="true" />
-      <h2>Курсов пока нет</h2>
+      <BookOpen size={30} aria-hidden="true" /><h2>Курсов пока нет</h2>
       <p class="muted">Курс появится здесь, когда администратор откроет доступ для вашей группы.</p>
       {supportEmail && <a class="crumb" href={`mailto:${supportEmail}`}>Написать в поддержку</a>}
-    </section>}
-    {meetings.length > 0 && <section class="library-meetings" aria-labelledby="meetings-title">
-      <h2 id="meetings-title">Ближайшие встречи</h2>
-      <div class="library-next">
-        {meetings.map(meeting => <UpcomingMeeting {meeting} timezone={meeting.timezone}
-          courseTitle={courses.length > 1 ? meeting.course_title : undefined} onHome />)}
-      </div>
     </section>}
   </div>
 </StudentLayout>

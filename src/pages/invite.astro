@@ -6,7 +6,6 @@ import Notice from '@/components/Notice.astro';
 import { activate, getInvitation } from '@/server/invitations.ts';
 import { limitAction, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { signIn } from '@/server/auth.ts';
-import { program } from '@/server/student.ts';
 import { field } from '@/server/validation.ts';
 
 let issue: FormIssue | undefined;
@@ -18,9 +17,8 @@ if (Astro.request.method === 'POST') {
     await limitAction('activate', Astro.clientAddress);
     const password = field(form,'password');
     const activated = await activate(token,password);
-    const available = await program(activated.user_id, activated.assignment_id);
     const cookies = await signIn(activated.email,password,Astro.request.headers);
-    return seeOther(available ? `/courses/${activated.assignment_id}` : '/courses', cookies);
+    return seeOther('/courses', cookies);
   }, error => { issue = error; });
   if (result) return result;
   Astro.response.status = 400;

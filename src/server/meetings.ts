@@ -20,13 +20,6 @@ export async function scheduledMeetings(assignmentId: string) {
   )).rows;
 }
 
-export async function scheduledLessonDates(assignmentId: string) {
-  const { rows } = await db.query<{ lesson_id: string; opens_at: Date }>(
-    'SELECT lesson_id,opens_at FROM lesson_releases WHERE assignment_id=$1', [assignmentId],
-  );
-  return new Map(rows.map(row => [row.lesson_id,row.opens_at]));
-}
-
 export function zoomJoinLink(value: string) {
   if (!value) return null;
   try {

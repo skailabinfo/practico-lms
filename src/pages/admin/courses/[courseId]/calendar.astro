@@ -1,14 +1,14 @@
 ---
-import { ArrowLeft, CalendarDays, Clock3, Plus, Video } from 'lucide-react';
+import { ArrowLeft, CalendarDays, BookOpen, Plus, Video } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import { adminSlots, writeSlot } from '@/server/consultations.ts';
-import { getCourse, scheduleLesson } from '@/server/admin.ts';
+import { getCourse } from '@/server/admin.ts';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
 import { dateInput } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { courseSchedules, scheduledLessonDates, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
+import { courseSchedules, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.courseId;
@@ -31,12 +31,6 @@ if (Astro.request.method === 'POST') {
       await writeSlot(Astro.locals.user!.id,target.group_id,target.timezone,input);
       return seeOther(`${path}?assignment=${target.id}&saved=${action}#consultations`);
     }
-    if (action === 'release') {
-      const target = schedules.find(item => item.id === field(input,'assignment_id'));
-      if (!target) return inaccessible();
-      await scheduleLesson(target.group_id,input);
-      return seeOther(`${path}?assignment=${target.id}&saved=release#lesson-releases`);
-    }
     const assignmentId = await writeMeeting(id,input);
     return seeOther(`${path}?assignment=${assignmentId}&saved=${action}`);
   }, error => { issue = error; });
@@ -45,9 +39,9 @@ if (Astro.request.method === 'POST') {
 }
 const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get('assignment');
 const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
-const [meetings, releases, slots] = schedule
-  ? await Promise.all([scheduledMeetings(schedule.id),scheduledLessonDates(schedule.id),adminSlots(schedule.group_id)])
-  : [[],new Map<string,Date>(),[]] as const;
+const [meetings, slots] = schedule
+  ? await Promise.all([scheduledMeetings(schedule.id),adminSlots(schedule.group_id)])
+  : [[],[]] as const;
 const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
 const action = form ? field(form,'action') : '';
 const edit = form ? field(form,'meeting_id') : Astro.url.searchParams.get('edit');
@@ -62,7 +56,8 @@ const values = (name: string, fallback: string) => form && action === 'save' ? f
     <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> {data.course.title}</a>
     <header class="page-heading">
       <h1>Календарь курса</h1>
-      <p>Даты открытия уроков и онлайн-встречи выбранной группы.</p>
+      <p>Занятия и консультации выбранной группы.</p>
+      {schedule && <div class="actions"><a class="button secondary" href="#consultations"><CalendarDays size={16} aria-hidden="true" /> Время для консультаций</a></div>}
     </header>
     {schedule ? <>
       <div class="panel schedule-group">
@@ -79,28 +74,16 @@ const values = (name: string, fallback: string) => form && action === 'save' ? f
       </div>
       <div class="grid-main">
         <div class="stack">
-          <section class="panel stack" id="lesson-releases">
-            <div class="panel-header"><Clock3 size={21} aria-hidden="true" /><h2>Открытие уроков</h2></div>
-            <p class="hint">Пустая дата открывает опубликованный урок сразу. Часовой пояс {schedule.timezone}.</p>
-            <Notice message={saved === 'release' ? 'Дата открытия сохранена.' : undefined} />
-            <Notice message={action === 'release' ? issue?.message : undefined} error />
+          <section class="panel stack" id="lesson-meetings">
+            <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Занятия по урокам</h2></div>
             {data.lessons.length ? <ul class="list">
               {data.lessons.map(lesson => {
-                const submitted = form && action === 'release' && field(form,'lesson_id') === lesson.id ? form : undefined;
-                const release = releases.get(lesson.id);
                 const appointment = `${path}?assignment=${schedule.id}&lesson=${lesson.id}#meeting-form`;
                 return <li class="stack-small">
                   <div class="toolbar">
                     <h3>{lesson.title}</h3>
                     {lesson.version === null && <span class="status">Черновик</span>}
                   </div>
-                  <form method="post" action={path} class="release-editor">
-                    <input type="hidden" name="assignment_id" value={schedule.id} />
-                    <input type="hidden" name="lesson_id" value={lesson.id} />
-                    <Field id={`release-${lesson.id}`} name="opens_at" type="datetime-local" label={`Открытие: ${lesson.title}`}
-                      value={submitted ? field(submitted,'opens_at') : dateInput(release ?? null,schedule.timezone)} issue={submitted ? issue : undefined} />
-                    <button class="button quiet" type="submit" name="action" value="release">Сохранить дату</button>
-                  </form>
                   <a class="meeting-shortcut" href={appointment}><Video size={16} aria-hidden="true" /> Добавить Zoom-встречу<span class="sr-only"> к уроку {lesson.title}</span></a>
                 </li>;
               })}
@@ -133,7 +116,7 @@ const values = (name: string, fallback: string) => form && action === 'save' ? f
         <section class="panel stack" id="meeting-form">
           <h2>{meeting ? 'Изменить встречу' : 'Новая встреча'}</h2>
           <form method="post" action={path} class="form">
-            <Notice message={action !== 'release' ? issue?.message : undefined} error />
+            <Notice message={['save','cancel'].includes(action) ? issue?.message : undefined} error />
             <input type="hidden" name="assignment_id" value={schedule.id} />
             {meeting && <input type="hidden" name="meeting_id" value={meeting.id} />}
             <div class="field">

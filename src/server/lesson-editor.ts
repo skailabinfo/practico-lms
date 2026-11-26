@@ -73,10 +73,6 @@ function validateLesson(form: FormData, publish: boolean) {
   if (draft.quiz.length > 20) throw new FieldError('Добавьте до 20 вопросов.', 'quiz');
   const quiz = publish ? buildQuiz(draft.quiz) : [];
   const videoId = publish ? youtubeId(video) : null;
-  if (publish && !videoId && !notes.trim() && !quiz.length) {
-    throw new FieldError('Добавьте видео, конспект или квиз.', 'notes');
-  }
-
   return { title, video, notes, format, quiz, videoId, draft };
 }
 

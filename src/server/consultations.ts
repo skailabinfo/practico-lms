@@ -19,7 +19,9 @@ export async function consultationCalendar(userId:string, assignment:Assignment)
       `SELECT s.id,s.starts_at,s.ends_at FROM consultation_slots s
        WHERE s.group_id=$1 AND s.closed_at IS NULL AND s.starts_at>now()
        AND NOT EXISTS (SELECT 1 FROM consultation_bookings b WHERE b.slot_id=s.id AND b.cancelled_at IS NULL)
-       ORDER BY s.starts_at,s.id`, [assignment.group_id],
+       AND NOT EXISTS (SELECT 1 FROM consultation_bookings b JOIN consultation_slots booked ON booked.id=b.slot_id
+         WHERE b.user_id=$2 AND b.cancelled_at IS NULL AND booked.starts_at<s.ends_at AND booked.ends_at>s.starts_at)
+       ORDER BY s.starts_at,s.id`, [assignment.group_id,userId],
     ),
     db.query<History>(
       `SELECT s.id,s.starts_at,s.ends_at,s.zoom_url,b.id AS booking_id,b.cancelled_at,b.booked_at

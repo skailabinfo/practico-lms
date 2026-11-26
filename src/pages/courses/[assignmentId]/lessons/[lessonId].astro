@@ -44,16 +44,17 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 400;
   if (!isUuid(submissionId)) submissionId = randomUUID();
 }
-const [content,data,[meeting]] = await Promise.all([
-  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId,{ upcoming:true,lessonId }),
+const [content,data,meetings] = await Promise.all([
+  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId,{ lessonId }),
 ]);
 if (!data || !content) return inaccessible();
 const { assignment, lessons, completed } = data;
-const index = lessons.findIndex(lesson => lesson.id === lessonId && lesson.is_open);
+const index = lessons.findIndex(lesson => lesson.id === lessonId);
 if (index < 0) return inaccessible();
 const current = lessons[index];
-const previous = lessons.slice(0,index).findLast(lesson => lesson.is_open);
-const next = lessons.slice(index+1).find(lesson => lesson.is_open);
+const previous = lessons[index-1];
+const next = lessons[index+1];
+const meeting = meetings.find(item => !item.has_ended) ?? meetings.at(-1);
 const attemptId = Astro.url.searchParams.get('result');
 const result = attemptId ? await getResult(userId,assignmentId,lessonId,attemptId) : null;
 if (attemptId && !result) return inaccessible();
@@ -61,10 +62,10 @@ const lessonLink = (id: string) => `${base}/lessons/${id}`;
 const calendarPath = `${base}/calendar`;
 const requested = result || issue ? 'quiz' : Astro.url.searchParams.get('view');
 const { views, selected } = lessonViews({ videoId:content.video_id, notes:content.notes, hasQuiz:Boolean(content.quiz.length || result) },requested);
-const following = selected ? views[views.indexOf(selected)+1] : undefined;
+const following = views.includes(selected) ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
-<StudentLayout course={assignment} {lessons} {selected} section="Урок" title={content.title}>
+<StudentLayout course={assignment} section="Урок" title={content.title}>
   <div class="container page lesson-page">
     <nav class="lesson-crumbs" aria-label="Путь к уроку">
       <a href="/courses">Мои курсы</a>
@@ -76,10 +77,11 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         <aside class="panel lesson-program desktop-program" aria-label="Программа курса">
           <h2>Программа</h2>
           <Progress completed={completed} total={lessons.length} />
-          <Timeline lessons={lessons} assignmentId={assignmentId} timeZone={assignment.timezone} currentId={lessonId} compact />
+          <details><summary class="crumb">Уроки курса</summary>
+            <Timeline lessons={lessons} assignmentId={assignmentId} currentId={lessonId} compact />
+          </details>
           <a class="lesson-calendar-link" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса <ChevronRight size={16} aria-hidden="true" /></a>
         </aside>
-        <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} lessonId={lessonId} />
       </div>
       <div class="lesson-main stack">
         <header class="lesson-heading">
@@ -93,10 +95,11 @@ const viewPath = (id: string) => `${path}?view=${id}`;
           <h1>{content.title}</h1>
           <a class="crumb mobile-calendar-link" href={calendarPath}><CalendarDays size={16} aria-hidden="true" /> Календарь курса</a>
         </header>
+        <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} inLesson />
         <details class="panel mobile-program">
           <summary>Показать программу</summary>
           <Progress completed={completed} total={lessons.length} />
-          <Timeline lessons={lessons} assignmentId={assignmentId} timeZone={assignment.timezone} currentId={lessonId} compact />
+          <Timeline lessons={lessons} assignmentId={assignmentId} currentId={lessonId} compact />
         </details>
         <LessonMaterials title={content.title} path={path} videoId={content.video_id} notes={content.notes}
           format={content.notes_format} views={views} selected={selected}>

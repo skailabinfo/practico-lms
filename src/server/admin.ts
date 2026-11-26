@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { enqueueAccess } from './mail.ts';
-import { FieldError, field, isUuid, localDate, readEmail, readText, readTimezone } from './validation.ts';
+import { FieldError, field, isUuid, readEmail, readText, readTimezone } from './validation.ts';
 
 export type Group = { id: string; name: string; timezone: string; status: 'active' | 'archived' };
 export type Course = { id: string; title: string; description: string; status: 'draft' | 'published' | 'archived' };
@@ -176,34 +176,10 @@ export async function resendInvite(groupId: string, userId: string) {
   });
 }
 
-export async function scheduleLesson(groupId: string, form: FormData) {
-  const assignmentId = field(form,'assignment_id');
-  const lessonId = field(form,'lesson_id');
-  if (!isUuid(assignmentId) || !isUuid(lessonId)) throw new FieldError('Урок недоступен.');
-  await transaction(async connection => {
-    const group = await lockGroup(connection, groupId);
-    const date = localDate(field(form,'opens_at'), group.timezone);
-    const { rows: [pair] } = await connection.query<{ course_id: string }>(
-      `SELECT a.course_id FROM course_assignments a JOIN lessons l ON l.course_id=a.course_id
-       WHERE a.id=$1 AND a.group_id=$2 AND l.id=$3`, [assignmentId,groupId,lessonId],
-    );
-    if (!pair) throw new FieldError('Урок недоступен.');
-    if (!date) {
-      await connection.query('DELETE FROM lesson_releases WHERE assignment_id=$1 AND lesson_id=$2', [assignmentId,lessonId]);
-      return;
-    }
-    await connection.query(
-      `INSERT INTO lesson_releases (assignment_id,lesson_id,course_id,opens_at) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (assignment_id,lesson_id) DO UPDATE SET opens_at=EXCLUDED.opens_at`,
-      [assignmentId,lessonId,pair.course_id,date],
-    );
-  });
-}
-
 export async function getGroup(id: string) {
   const { rows: [group] } = await db.query<Group>('SELECT * FROM groups WHERE id=$1', [id]);
   if (!group) return null;
-  const [assignments, members, lessons, attempts, progress] = await Promise.all([
+  const [assignments, members, attempts, progress] = await Promise.all([
     db.query<{ id: string; course_id: string; title: string; status: 'draft' | 'active' | 'archived' }>(
       `SELECT a.id,a.course_id,c.title,a.status FROM course_assignments a JOIN courses c ON c.id=a.course_id
        WHERE a.group_id=$1 ORDER BY a.created_at,a.id`, [id],
@@ -216,12 +192,6 @@ export async function getGroup(id: string) {
          SELECT o.status,o.attempts,o.due_at FROM email_outbox o JOIN course_assignments a ON a.id=o.assignment_id
          WHERE o.user_id=u.id AND a.group_id=m.group_id ORDER BY o.created_at DESC,o.id LIMIT 1
        ) o ON true WHERE m.group_id=$1 ORDER BY m.added_at,u.id`, [id],
-    ),
-    db.query<{ assignment_id: string; id: string; title: string; opens_at: Date | null }>(
-      `SELECT a.id AS assignment_id,l.id,r.title,s.opens_at FROM course_assignments a
-        JOIN lessons l ON l.course_id=a.course_id JOIN lesson_revisions r ON r.id=l.published_revision_id
-        LEFT JOIN lesson_releases s ON s.assignment_id=a.id AND s.lesson_id=l.id
-        WHERE a.group_id=$1 ORDER BY l.position`, [id],
     ),
     db.query<{ user_id: string; title: string; course_title: string; version: number; score: number; maximum: number; submitted_at: Date }>(
       `SELECT q.user_id,r.title,c.title AS course_title,r.version,q.score,q.maximum,q.submitted_at FROM quiz_attempts q
@@ -241,5 +211,5 @@ export async function getGroup(id: string) {
        WHERE m.group_id=$1 GROUP BY m.user_id,a.id,c.title ORDER BY a.created_at,a.id`, [id],
     ),
   ]);
-  return { group, assignments: assignments.rows, members: members.rows, lessons: lessons.rows, attempts: attempts.rows, progress: progress.rows };
+  return { group, assignments: assignments.rows, members: members.rows, attempts: attempts.rows, progress: progress.rows };
 }

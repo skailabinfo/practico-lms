@@ -37,7 +37,7 @@ catch (error) {
   if (!(error instanceof FieldError)) throw error;
   issue ??= { message:error.message,field:error.field };
 }
-const requested = Astro.url.searchParams.get('view') ?? 'notes';
+const requested = Astro.url.searchParams.get('view') ?? (material?.notes.trim() ? 'notes' : null);
 const display = material ? lessonViews({ videoId:material.videoId, notes:material.notes, hasQuiz:Boolean(material.quiz.length) },requested) : null;
 const title = data.content.title.trim() || 'Урок без названия';
 ---
@@ -52,7 +52,7 @@ const title = data.content.title.trim() || 'Урок без названия';
         <h1>{title}</h1>
       </header>
       <div class="panel review-actions toolbar">
-        <p class="muted">После одобрения {data.course.status === 'published' ? 'урок станет доступен по расписанию курса.' : 'урок будет опубликован в черновике курса.'}</p>
+        <p class="muted">После одобрения {data.course.status === 'published' ? 'участники курса сразу увидят урок.' : 'урок будет опубликован в черновике курса.'}</p>
         <div class="actions">
           <a class="button quiet" href={editorPath}><Pencil size={16} aria-hidden="true" /> Редактор</a>
           {material && !issue && <form method="post" action={path}>

@@ -20,7 +20,7 @@ const emailA = `anna+${unique}@practico.test`;
 const emailB = `oleg+${unique}@practico.test`;
 const course = 'ИИ в рабочих процессах';
 const lesson = 'Первый рабочий сценарий для команды';
-const locked = 'Как проверить результат и подготовить следующий рабочий сценарий для команды';
+const secondLesson = 'Как проверить результат и подготовить следующий рабочий сценарий для команды';
 const explanation = 'Начинайте с повторяющейся задачи, для которой можно проверить результат.';
 const db = new pg.Pool({ connectionString:process.env.DATABASE_URL });
 const browser = await chromium.launch({ executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
@@ -45,7 +45,7 @@ async function open(target, path) {
 }
 
 async function shown(target, text, options = {}) {
-  await target.getByText(text,options).first().waitFor({ state:'visible' });
+  await target.getByText(text,options).filter({visible:true}).first().waitFor();
 }
 
 async function login(target,email,secret) {
@@ -122,6 +122,9 @@ async function activateStudent(student,url) {
   await student.getByLabel('Новый пароль').fill(password);
   await student.getByRole('button',{ name:'Активировать аккаунт' }).click();
   await student.getByRole('heading',{ name:course,exact:true }).waitFor();
+  assert.equal(new URL(student.url()).pathname,'/courses');
+  assert.equal(await student.locator('.nav-outline').count(),0);
+  await student.getByRole('link',{name:'Открыть программу'}).click();
 }
 
 async function replay(target,path,form) {
@@ -212,21 +215,18 @@ try {
   await shown(admin,lesson,{ exact:true });
 
   await admin.getByRole('link',{ name:'Добавить урок',exact:true }).click();
-  await admin.getByLabel('Название урока').fill(locked);
+  await admin.getByLabel('Название урока').fill(secondLesson);
   await admin.getByRole('button',{ name:'Сохранить черновик',exact:true }).click();
   await shown(admin,'Черновик сохранен.',{ exact:true });
   const draftPath = new URL(admin.url()).pathname;
   assert.match(draftPath,/\/lessons\/[a-f0-9-]{36}$/);
   await open(admin,coursePath);
-  const draftRow = admin.getByRole('listitem').filter({ hasText:locked });
+  const draftRow = admin.getByRole('listitem').filter({ hasText:secondLesson });
   await draftRow.getByText('Черновик',{ exact:true }).waitFor();
-  await draftRow.getByRole('link',{ name:locked,exact:true }).click();
-  assert.equal(await admin.getByLabel('Название урока').inputValue(),locked);
+  await draftRow.getByRole('link',{ name:secondLesson,exact:true }).click();
+  assert.equal(await admin.getByLabel('Название урока').inputValue(),secondLesson);
   await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
-  await shown(admin,'Добавьте видео, конспект или квиз.',{ exact:true });
-  await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill('## Скрытый до открытия\n\nМатериалы второго урока.');
-  await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
-  await shown(admin,locked,{ exact:true });
+  await shown(admin,secondLesson,{ exact:true });
   await admin.getByRole('button',{ name:'Опубликовать курс',exact:true }).click();
   await shown(admin,'Курс опубликован.',{ exact:true });
 
@@ -234,20 +234,24 @@ try {
   const assignmentA = await assign(admin,courseId);
   await addMember(admin,'Анна Соколова',emailA,1);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM email_outbox WHERE assignment_id=$1',[assignmentA])).rows[0].n,0);
-  const year = new Date().getUTCFullYear()+1;
+  const secondId = draftPath.split('/').at(-1);
   await open(admin,coursePath);
   await admin.getByRole('link',{ name:'Календарь',exact:true }).click();
-  const release = admin.getByLabel(`Открытие: ${locked}`,{ exact:true });
-  await release.fill(`${year}-12-15T10:00`);
-  await release.locator('xpath=ancestor::form').getByRole('button',{ name:'Сохранить дату' }).click();
-  await shown(admin,'Дата открытия сохранена.',{ exact:true });
-  assert.equal(await release.inputValue(),`${year}-12-15T10:00`);
-
+  // Existing installations can contain future releases. They carry no access or meeting semantics.
+  const oldRelease = "INSERT INTO lesson_releases(assignment_id,lesson_id,course_id,opens_at) VALUES ($1,$2,$3,now()+interval '1 year')";
+  await db.query(oldRelease,[assignmentA,secondId,courseId]);
   const calendarAdminPath = new URL(admin.url()).pathname;
-  const meetingDay = new Date(Date.now()+3*86400000).toLocaleDateString('sv-SE',{ timeZone:'Asia/Jerusalem' });
+  const {rows:[freeDay]} = await db.query(
+    `SELECT to_char(day,'YYYY-MM-DD') AS day FROM generate_series(current_date+3,current_date+368,interval '1 day') day
+     WHERE NOT EXISTS (SELECT 1 FROM consultation_slots WHERE closed_at IS NULL
+       AND starts_at < ((day::date+1)::timestamp AT TIME ZONE 'Asia/Jerusalem')
+       AND ends_at > (day::date::timestamp AT TIME ZONE 'Asia/Jerusalem')) ORDER BY day LIMIT 1`,
+  );
+  const meetingDay = freeDay.day;
   const slotStart = meetingDay+'T14:15';
   const slotEnd = meetingDay+'T14:45';
   const slotZoom = 'https://zoom.us/j/99999999999';
+  await admin.getByRole('link',{name:'Время для консультаций'}).click();
   await admin.getByLabel('Начало консультации').fill(slotStart);
   await admin.getByLabel('Конец консультации').fill(slotEnd);
   await admin.getByLabel('Zoom консультации').fill(slotZoom);
@@ -308,8 +312,27 @@ try {
   assert.match(student.url(),new RegExp(`/courses/${assignmentA}$`));
   const programA = `/courses/${assignmentA}`;
   await shown(student,'0 из 2 уроков пройдено',{ exact:true });
-  await shown(student,`Откроется 15 декабря ${year} в 10:00`,{ exact:true });
-  assert.equal(await student.getByRole('link',{ name: new RegExp(locked) }).count(),0);
+  const secondPath = programA+'/lessons/'+secondId;
+  const emptyRow = student.locator('#outline-'+secondId);
+  assert.equal(await emptyRow.getByText('Будет позже',{exact:true}).count(),3);
+  await emptyRow.getByRole('link',{name:new RegExp(secondLesson)}).click();
+  assert.equal(new URL(student.url()).pathname,secondPath);
+  for (const section of ['Видео','Конспект','Квиз']) {
+    await student.getByRole('navigation',{name:'Разделы урока'}).getByRole('link',{name:new RegExp(section)}).click();
+    await student.locator('.material-placeholder').getByRole('heading',{name:section}).waitFor();
+    await student.locator('.material-placeholder').getByText('Будет позже',{exact:true}).waitFor();
+    assert.equal(await student.getByRole('button',{name:/Отметить|Сдать квиз/}).count(),0);
+  }
+  assert.equal((await replay(student,secondPath,{action:'complete'})).status(),404);
+  assert.equal(await student.locator('.lesson-meeting').count(),0);
+  await open(admin,draftPath);
+  await admin.getByLabel('Конспект (Markdown)',{exact:true}).fill('## Подготовка к занятию\n\nМатериалы второго урока.');
+  await admin.getByRole('button',{name:'Опубликовать редакцию',exact:true}).click();
+  await shown(admin,secondLesson,{exact:true});
+  await open(student,secondPath);
+  await student.getByRole('heading',{name:'Подготовка к занятию'}).waitFor();
+  assert.equal(await student.getByRole('navigation',{name:'Разделы урока'}).getByText('Будет позже',{exact:true}).count(),2);
+  await open(student,programA);
   const noteMark = student.getByRole('button',{ name:'Конспект пройден · урок 1',exact:true });
   await noteMark.click();
   assert.equal(await noteMark.getAttribute('aria-pressed'),'true');
@@ -321,42 +344,69 @@ try {
   await shown(student,'0 из 2 уроков пройдено',{exact:true});
   await shot(student,'02-program');
   await open(student,'/courses');
-  await student.getByRole('heading',{ name:'Мои курсы',exact:true }).waitFor();
+  await student.getByRole('heading',{ name:course,level:1,exact:true }).waitFor();
+  assert.equal(await student.getByRole('list',{name:'Уроки курса'}).count(),0);
+  assert.equal(await student.locator('.nav-outline').count(),0);
+  assert.equal(await student.locator('.course-card').count(),0);
   await shot(student,'02-my-courses');
   assert.equal(await student.getByRole('main').getByText('Следующий урок').count(),0);
   assert.equal(await student.getByText(`Поток А · ${unique}`).count(),0);
-  await student.locator('.study-sidebar .nav-materials').getByRole('link',{ name:'Конспект',exact:true }).click();
+  await student.locator('.study-sidebar').getByRole('link',{name:'Программа',exact:true}).click();
+  assert.equal(await student.getByRole('main').getByRole('list',{name:'Уроки курса'}).locator(':scope > li').count(),2);
+  await student.locator('.study-sidebar .nav-materials').first().getByRole('link',{ name:'Конспект',exact:true }).click();
   await student.getByRole('heading',{ name:'Конспект',exact:true }).waitFor();
   await open(student,'/courses');
   await student.setViewportSize({ width:390,height:844 });
   await student.getByRole('button',{ name:'Открыть навигацию' }).press('Enter');
   const mobileMenu = student.locator('#study-menu');
   await mobileMenu.getByRole('link',{ name:'Мои курсы',exact:true }).waitFor();
-  await mobileMenu.getByRole('list',{name:'Содержание курса'}).waitFor();
+  assert.equal(await mobileMenu.getByRole('list',{name:'Содержание курса'}).count(),0);
   await mobileMenu.getByRole('link',{name:'Календарь',exact:true}).waitFor();
   await mobileMenu.getByRole('link',{name:'Консультации',exact:true}).waitFor();
   await student.keyboard.press('Escape');
   assert.equal(await mobileMenu.isVisible(),false);
-  await student.getByRole('link',{ name:'Открыть курс' }).click();
+  await student.getByRole('link',{ name:'Открыть программу' }).click();
   await student.getByRole('heading',{ name:course,exact:true }).waitFor();
+  await student.getByRole('button',{name:'Открыть навигацию'}).click();
+  await mobileMenu.getByRole('list',{name:'Содержание курса'}).waitFor();
+  await student.keyboard.press('Escape');
   await student.setViewportSize({ width:1440,height:950 });
   const consultationPath = `${programA}/consultations`;
   await student.locator('.study-sidebar').getByRole('link',{name:'Консультации',exact:true}).click();
   await shown(student,'Доступно 1 из 1',{exact:true});
-  const book = student.getByRole('button',{name:'Записаться',exact:true});
-  const bookForm = await book.locator('xpath=ancestor::form').evaluate(el => Object.fromEntries(new FormData(el)));
+  const book = student.getByRole('link',{name:'Записаться',exact:true});
+  const confirmBooking = student.getByRole('button',{name:'Подтвердить запись',exact:true});
+  const afternoon = student.getByRole('radio',{name:/14:15.*14:45/});
   await book.click();
+  assert.equal(await afternoon.isChecked(),false);
+  await confirmBooking.click();
+  assert.equal(await afternoon.evaluate(el => el.validity.valueMissing),true);
+  await afternoon.check();
+  await student.getByRole('link',{name:'Отмена',exact:true}).click();
+  await shown(student,'Доступно 1 из 1',{exact:true});
+  await book.click();
+  await afternoon.check();
+  const bookForm = await confirmBooking.locator('xpath=ancestor::form').evaluate(el => Object.fromEntries(new FormData(el)));
+  await confirmBooking.click();
   await shown(student,'Доступно 0 из 1',{exact:true});
   assert.equal(await student.getByRole('link',{name:'Открыть Zoom'}).getAttribute('href'),slotZoom);
   assert.equal((await replay(student,consultationPath,bookForm)).status(),303);
   assert.equal(await student.getByRole('button',{name:'Отменить запись'}).count(),1);
   await open(student,`${programA}/calendar?month=${meetingDay.slice(0,7)}`);
-  await student.getByRole('heading',{name:'Индивидуальная консультация'}).waitFor();
+  await student.setViewportSize({ width:390,height:844 });
+  await student.getByRole('link',{name:/Занятий: 2/}).click();
+  assert.match(student.url(),new RegExp('#day-'+meetingDay+'$'));
+  await student.locator('.agenda-panel').getByRole('link',{name:'Индивидуальная консультация',exact:true}).click();
+  await student.locator('#event-details').getByRole('heading',{name:'Индивидуальная консультация'}).waitFor();
+  assert.equal(await student.locator('#event-details').getByRole('link',{name:'Открыть Zoom'}).getAttribute('href'),slotZoom);
+  await student.setViewportSize({ width:1440,height:950 });
   await open(student,consultationPath);
   await student.getByRole('button',{name:'Отменить запись'}).click();
   await shown(student,'Доступно 1 из 1',{exact:true});
   await shown(student,'Отменена',{exact:true});
   await book.click();
+  await afternoon.check();
+  await confirmBooking.click();
   await shown(student,'Запланирована',{exact:true});
   await shot(student,'12-consultations');
   await open(admin,calendarAdminPath+'?assignment='+assignmentA);
@@ -375,22 +425,28 @@ try {
     await student.getByRole('link',{ name:'К ближайшему занятию' }).click();
   }
   await student.getByRole('heading',{name:'Программа',exact:true}).waitFor();
-  await student.getByRole('heading',{name:roundtable,exact:true}).waitFor();
-  await shown(student,'18:00 – 19:30',{ exact:true });
-  assert.equal(await student.getByRole('link',{ name:'Открыть Zoom' }).getAttribute('href'),zoom);
-  assert.equal(await student.getByRole('link',{ name:lesson,exact:true }).getAttribute('href'),`${programA}/lessons/${firstLessonId}`);
+  await student.locator('.agenda-panel').getByRole('heading',{name:roundtable,exact:true}).waitFor();
+  assert.equal(await student.getByText('Израиль',{exact:true}).count(),0);
   assert.equal(await student.getByText('Отмененная встреча',{ exact:true }).count(),0);
   assert.equal((await student.request.get(calendarAdminPath)).status(),404);
-  await student.getByRole('link',{ name:new RegExp(roundtable) }).click();
-  assert.match(student.url(),new RegExp(`#day-${meetingDay}$`));
+  await student.locator('.month-preview').getByRole('link',{name:roundtable,exact:true}).click();
+  assert.match(student.url(),/event=meeting-[a-f0-9-]+#event-details$/);
+  const details = student.locator('#event-details');
+  await details.getByRole('heading',{name:roundtable,exact:true}).waitFor();
+  await details.getByText(/18:00 – 19:30/).waitFor();
+  const joinZoom = details.getByRole('link',{name:'Открыть Zoom'});
+  assert.equal(await joinZoom.getAttribute('href'),zoom);
+  assert.equal(await details.getByRole('link',{name:lesson,exact:true}).getAttribute('href'),`${programA}/lessons/${firstLessonId}`);
+  await student.context().route(zoom, route => route.fulfill({body:'Local Zoom navigation check'}));
+  const [zoomTab] = await Promise.all([student.waitForEvent('popup'),joinZoom.click()]);
+  await zoomTab.waitForLoadState();
+  assert.equal(zoomTab.url(),zoom);
+  await zoomTab.close();
   await shot(student,'10-calendar');
   await student.setViewportSize({ width:320,height:800 });
   assert.equal(await student.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true);
   await student.setViewportSize({ width:1440,height:950 });
-  await open(student,`${calendarPath}?month=${year}-12`);
-  await shown(student,'Открытие урока',{ exact:true });
-  await shown(student,locked,{ exact:true });
-  assert.equal(await student.getByRole('link',{ name:'Открыть урок',exact:true }).count(),0);
+  assert.equal(await student.getByText('Открытие урока',{exact:true}).count(),0);
   await open(student,programA);
   assert.equal((await student.request.get(linkA)).status(),404);
   assert.equal((await replay(student,'/invite',{ token:new URL(linkA).searchParams.get('token'),password })).status(),400);
@@ -410,8 +466,29 @@ try {
   assert.equal(await student.getByRole('heading',{ name:'Квиз урока',exact:true }).count(),0);
   const linkedMeeting = student.getByRole('region',{ name:'Встреча по уроку',exact:true });
   await linkedMeeting.getByRole('heading',{ name:roundtable,exact:true }).waitFor();
-  assert.equal(await linkedMeeting.getByRole('link',{ name:'Открыть Zoom' }).getAttribute('href'),zoom);
+  assert.equal(await linkedMeeting.getByRole('link',{ name:'Подключиться в Zoom' }).getAttribute('href'),zoom);
   await shot(student,'09-lesson');
+  const session = (await db.query('SELECT id,starts_at,ends_at FROM course_meetings WHERE assignment_id=$1 AND lesson_id=$2',[assignmentA,lessonId])).rows[0];
+  try {
+    await student.clock.install();
+    await db.query("UPDATE course_meetings SET starts_at=now()-interval '15 minutes',ends_at=now()+interval '15 minutes' WHERE id=$1",[session.id]);
+    await student.reload();
+    const liveClass = student.getByRole('region',{name:'Встреча идет',exact:true});
+    assert.equal(await liveClass.getByRole('link',{name:'Подключиться в Zoom'}).getAttribute('href'),zoom);
+    await student.clock.fastForward(16*60*1000);
+    await student.getByRole('region',{name:'Занятие прошло'}).waitFor();
+    assert.equal(await student.getByRole('region',{name:'Занятие прошло'}).getByRole('link',{name:'Подключиться в Zoom'}).count(),0);
+    await student.clock.setSystemTime(new Date());
+    await db.query("UPDATE course_meetings SET ends_at=now()-interval '1 minute' WHERE id=$1",[session.id]);
+    await student.reload();
+    const ended = student.getByRole('region',{name:'Занятие прошло',exact:true});
+    await ended.locator('time').waitFor();
+    assert.equal(await ended.getByRole('link',{name:'Подключиться в Zoom'}).count(),0);
+    await student.getByRole('link',{name:'Смотреть видео'}).waitFor();
+  } finally {
+    await db.query('UPDATE course_meetings SET starts_at=$2,ends_at=$3 WHERE id=$1',[session.id,session.starts_at,session.ends_at]);
+  }
+  console.log('PASS lessons: title-only publication, three pending tabs, notes added later, legacy release ignored, live class join until its end and recording after it');
   await student.getByRole('link',{ name:'Смотреть видео',exact:true }).click();
   const player = student.locator('iframe[title^="Видео урока"]');
   await player.waitFor({ state:'visible' });
@@ -467,8 +544,8 @@ try {
   await student.getByRole('button',{ name:'Меню профиля',exact:true }).click();
   await student.getByRole('button',{ name:'Выйти',exact:true }).click();
   await login(student,emailA,password);
-  await student.getByRole('heading',{ name:'Мои курсы',exact:true }).waitFor();
-  await student.getByRole('link',{name:'Открыть курс'}).click();
+  await student.getByRole('heading',{ name:course,level:1,exact:true }).waitFor();
+  await student.getByRole('link',{name:'Открыть программу'}).click();
   await shown(student,'1 из 2 уроков пройдено',{ exact:true });
   assert.equal((await student.request.get(resultPath)).status(),200);
   console.log('PASS participant: single-use activation, mobile and keyboard quiz 2/2, idempotent submission, administrator result and progress after login');
@@ -590,9 +667,7 @@ try {
 
   await open(admin,groupB);
   const assignmentB = await assign(admin,courseId);
-  await admin.getByText('Расписание уроков',{ exact:true }).click();
-  await admin.getByLabel(`Открытие: ${lesson}`,{ exact:true }).fill(`${year}-12-16T11:00`);
-  await admin.getByLabel(`Открытие: ${lesson}`,{ exact:true }).locator('xpath=ancestor::form').getByRole('button').click();
+  await db.query(oldRelease,[assignmentB,firstLessonId,courseId]);
   await activateAssignment(admin);
   await addMember(admin,'Олег Миронов',emailB);
   assert.equal((await replay(admin,groupB,{ action:'add',name:'Олег Миронов',email:emailB.toUpperCase() })).status(),303);
@@ -608,7 +683,6 @@ try {
   await admin.getByRole('button',{ name:'Отправить приглашение еще раз' }).click();
   await activateStudent(other,await mailFor(emailB,3));
   assert.equal(new URL(other.url()).pathname,`/courses/${assignmentB}`);
-  await shown(other,`Откроется 16 декабря ${year} в 11:00`,{ exact:true });
   assert.equal(await other.getByRole('link',{name:'Консультации',exact:true}).count(),0);
   assert.equal((await other.request.get('/courses/'+assignmentB+'/consultations')).status(),404);
   assert.equal((await replay(other,'/courses/'+assignmentB+'/consultations',bookForm)).status(),404);
@@ -620,15 +694,15 @@ try {
   await shown(other,'0 из 2 уроков пройдено',{exact:true});
   console.log('PASS outline: deep links, drawer, reversible material marks, quiz grading and completion of a lesson without a quiz');
   const scheduledPath = `/courses/${assignmentB}/lessons/${lessonId}`;
-  assert.equal((await other.request.get(scheduledPath)).status(),404);
-  assert.equal((await replay(other,scheduledPath,form)).status(),404);
+  assert.equal((await other.request.get(scheduledPath)).status(),200);
+  assert.equal((await replay(other,scheduledPath,{action:'start'})).status(),303);
   assert.equal((await other.request.get(lessonPath)).status(),404);
   assert.equal((await other.request.get(resultPath)).status(),404);
   assert.equal((await other.request.get(calendarPath)).status(),404);
   const otherCalendar = await other.request.get(`/courses/${assignmentB}/calendar?month=${meetingDay.slice(0,7)}`);
   assert.equal(otherCalendar.status(),200);
   assert.doesNotMatch(await otherCalendar.text(), /Практический разбор в Zoom|12345678901/);
-  console.log('PASS calendar: release dates saved in course admin, Zoom linked to a lesson, reschedule and cancel, participant views and group access');
+  console.log('PASS calendar: all published lessons open despite legacy release dates, Zoom linked to a lesson, reschedule and cancel, participant views and group access');
   assert.equal((await student.request.get(`/courses/${assignmentB}`)).status(),404);
   assert.equal((await replay(other,lessonPath,form)).status(),404);
   const crossOrigin = await student.request.post(lessonPath,{ form,headers:{ origin:'https://example.test' },maxRedirects:0 });
@@ -642,7 +716,7 @@ try {
   await addMember(admin,'Анна Соколова',emailA,1);
   await open(student,programA);
   await shown(student,'1 из 2 уроков пройдено',{ exact:true });
-  console.log('PASS access: independent dates and groups, direct URL and POST denied, revoked/expired links, resend and progress restored on rejoin');
+  console.log('PASS access: independent groups, direct URL and POST denied, revoked/expired links, resend and progress restored on rejoin');
 
   const folder = await mkdtemp(join(tmpdir(),'practico-author-'));
   try {
@@ -727,9 +801,26 @@ try {
     assert.equal(response.status(),303);
   }
   await open(recovery,consultationPath);
-  for (const button of await recovery.getByRole('button',{name:'Записаться',exact:true}).all()) {
-    availableSlots.push(await button.locator('xpath=ancestor::form').evaluate(el => Object.fromEntries(new FormData(el))));
+  await recovery.getByRole('link',{name:'Записаться',exact:true}).click();
+  await recovery.setViewportSize({width:320,height:800});
+  const picker = recovery.locator('#choose-time');
+  await picker.waitFor();
+  await recovery.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+  });
+  const pickerWidth = await recovery.evaluate(() => document.documentElement.scrollWidth);
+  assert.equal(pickerWidth,320,'Consultation picker must fit the mobile viewport');
+  for (const radio of await picker.getByRole('radio').all()) {
+    await radio.check();
+    const form = await picker.evaluate(el => Object.fromEntries(new FormData(el)));
+    availableSlots.push({...form,request_id:randomUUID()});
   }
+  await shot(recovery,'13-slot-picker');
+  await picker.getByRole('button',{name:'Подтвердить запись'}).click();
+  await recovery.locator('#my-bookings .toolbar').filter({hasText:'Запланирована'}).getByText(/10:00 – 10:30/).waitFor();
+  await recovery.getByRole('button',{name:'Отменить запись'}).click();
+  await recovery.setViewportSize({width:1440,height:950});
   assert.equal(availableSlots.length,2);
   const oneCredit = await Promise.all(availableSlots.map(slot => replay(recovery,consultationPath,slot)));
   assert.deepEqual(oneCredit.map(r=>r.status()).sort(),[303,400]);

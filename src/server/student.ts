@@ -10,7 +10,7 @@ export type Assignment = {
   id: string; course_id: string; title: string; description: string; group_id: string; timezone: string; consultation_limit: number; has_bookings: boolean;
 };
 export type LessonRow = {
-  id: string; position: number; title: string; opens_at: Date | null; is_open: boolean;
+  id: string; position: number; title: string;
   completed_at: Date | null; visited_at: Date | null;
   revision_id: string; materials: LessonView[]; done_materials: LessonView[];
 };
@@ -39,12 +39,14 @@ const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.le
     ${authorized} JOIN consultation_bookings b ON b.group_id=g.id AND b.user_id=m.user_id
     JOIN consultation_slots s ON s.id=b.slot_id WHERE ${active} AND b.cancelled_at IS NULL AND s.closed_at IS NULL`;
 
+export type StudentMeeting = Meeting & { in_progress:boolean; has_ended:boolean; assignment_id:string };
+
 export async function courseMeetings(userId: string, assignmentId: string, options: { upcoming?: boolean; lessonId?: string } = {}) {
-  return (await db.query<Meeting & { in_progress:boolean }>(
-    `SELECT e.*, (e.starts_at<=now() AND e.ends_at>now()) AS in_progress FROM (${meetingSource}) e
-     WHERE e.assignment_id=$2 AND ($3::uuid IS NULL OR (NOT e.personal AND (e.lesson_id IS NULL OR e.lesson_id=$3)))
+  return (await db.query<StudentMeeting>(
+    `SELECT e.*, (e.starts_at<=now() AND e.ends_at>now()) AS in_progress, e.ends_at<=now() AS has_ended FROM (${meetingSource}) e
+     WHERE e.assignment_id=$2 AND ($3::uuid IS NULL OR e.lesson_id=$3)
        ${options.upcoming ? 'AND e.ends_at>now()' : ''}
-     ORDER BY CASE WHEN e.lesson_id=$3 THEN 0 ELSE 1 END,e.starts_at,e.id ${options.upcoming ? 'LIMIT 1' : ''}`,
+     ORDER BY e.starts_at,e.id ${options.upcoming ? 'LIMIT 1' : ''}`,
     [userId,assignmentId,options.lessonId ?? null],
   )).rows;
 }
@@ -56,8 +58,8 @@ export async function myCourses(userId: string) {
 }
 
 export async function upcomingStudentMeetings(userId: string) {
-  return (await db.query<Meeting & { in_progress:boolean; timezone:string; course_title:string }>(
-    `SELECT * FROM (SELECT DISTINCT ON (id) e.*,starts_at<=now() AS in_progress FROM (${meetingSource}) e
+  return (await db.query<StudentMeeting & { timezone:string; course_title:string }>(
+    `SELECT * FROM (SELECT DISTINCT ON (id) e.*,starts_at<=now() AS in_progress, e.ends_at<=now() AS has_ended FROM (${meetingSource}) e
        WHERE ends_at>now() ORDER BY id,assignment_id) upcoming ORDER BY starts_at,id LIMIT 3`, [userId],
   )).rows;
 }
@@ -74,7 +76,7 @@ export async function program(userId: string, assignmentId: string) {
   const assignment = await studentAssignment(userId,assignmentId);
   if (!assignment) return null;
   const lessons = (await db.query<LessonRow>(
-    `SELECT l.id,l.position,r.title,s.opens_at,(s.opens_at IS NULL OR s.opens_at<=now()) AS is_open,
+    `SELECT l.id,l.position,r.title,
         r.id AS revision_id, p.completed_at,p.visited_at,
         array_remove(ARRAY[CASE WHEN r.video_id IS NOT NULL THEN 'video' END,
           CASE WHEN btrim(r.notes)<>'' THEN 'notes' END, CASE WHEN jsonb_array_length(r.quiz)>0 THEN 'quiz' END], NULL) AS materials,
@@ -82,24 +84,20 @@ export async function program(userId: string, assignmentId: string) {
           CASE WHEN EXISTS (SELECT 1 FROM quiz_attempts q WHERE q.user_id=$1 AND q.assignment_id=a.id AND q.lesson_id=l.id)
             THEN 'quiz' END], NULL) AS done_materials ${authorized}
      JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id
-     LEFT JOIN lesson_releases s ON s.assignment_id=a.id AND s.lesson_id=l.id
      LEFT JOIN lesson_progress p ON p.assignment_id=a.id AND p.lesson_id=l.id AND p.user_id=$1
      WHERE ${active} AND a.id=$2 ORDER BY l.position`, [userId,assignmentId],
   )).rows;
-  const available = lessons.filter(lesson => lesson.is_open && !lesson.completed_at);
+  const available = lessons.filter(lesson => !lesson.completed_at && lesson.materials.length > 0);
   const next = available.filter(lesson => lesson.visited_at)
     .sort((a,b) => b.visited_at!.getTime() - a.visited_at!.getTime())[0] ?? available[0];
-  const upcoming = lessons.filter(lesson => !lesson.is_open && lesson.opens_at)
-    .sort((a,b) => a.opens_at!.getTime() - b.opens_at!.getTime())[0];
-  return { assignment, lessons, next, upcoming, completed: lessons.filter(lesson => lesson.completed_at).length };
+  return { assignment, lessons, next, completed: lessons.filter(lesson => lesson.completed_at).length };
 }
 
 async function readLesson(userId: string, assignmentId: string, lessonId: string, connection?: PoolClient) {
   const { rows: [lesson] } = await (connection ?? db).query<Lesson>(
     `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,r.notes,r.notes_format,r.quiz ${authorized}
      JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id
-     LEFT JOIN lesson_releases s ON s.assignment_id=a.id AND s.lesson_id=l.id
-     WHERE ${active} AND a.id=$2 AND l.id=$3 AND (s.opens_at IS NULL OR s.opens_at<=now())
+     WHERE ${active} AND a.id=$2 AND l.id=$3
      ${connection ? 'FOR SHARE OF a,c,g,m,l' : ''}`, [userId,assignmentId,lessonId],
   );
   return lesson ?? null;
@@ -115,7 +113,7 @@ export async function getLesson(userId: string, assignmentId: string, lessonId: 
 export async function visitLesson(userId: string, assignmentId: string, lessonId: string, complete: boolean) {
   return transaction(async connection => {
     const lesson = await readLesson(userId,assignmentId,lessonId,connection);
-    if (!lesson || (complete && lesson.quiz.length)) return false;
+    if (!lesson || (complete && (lesson.quiz.length || (!lesson.video_id && !lesson.notes.trim())))) return false;
     if (complete) {
       await connection.query(
         `INSERT INTO lesson_progress (user_id,assignment_id,lesson_id,course_id,completed_at,video_done,notes_done)
@@ -197,10 +195,9 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
   const { rows: [attempt] } = await db.query<Attempt>(
     `SELECT q.id,q.score,q.maximum,q.answers,q.revision_id,r.version,r.quiz ${authorized}
      JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL
-     LEFT JOIN lesson_releases s ON s.assignment_id=a.id AND s.lesson_id=l.id
      JOIN quiz_attempts q ON q.assignment_id=a.id AND q.user_id=m.user_id AND q.lesson_id=l.id
      JOIN lesson_revisions r ON r.id=q.revision_id
-     WHERE ${active} AND a.id=$2 AND l.id=$3 AND q.id=$4 AND (s.opens_at IS NULL OR s.opens_at<=now())`,
+     WHERE ${active} AND a.id=$2 AND l.id=$3 AND q.id=$4`,
     [userId,assignmentId,lessonId,attemptId],
   );
   if (!attempt) return null;

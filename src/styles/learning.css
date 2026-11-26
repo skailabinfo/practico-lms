@@ -1,6 +1,6 @@
 .lesson-page {
-  --color-player: #142645;
-  --color-player-deep: #0e192d;
+  --color-player: color-mix(in srgb, var(--color-action) 25%, var(--color-ink));
+  --color-player-deep: color-mix(in srgb, var(--color-action) 10%, var(--color-ink));
   padding-top: 19px;
 }
 .lesson-crumbs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:16px; color:var(--color-muted); font-size:.875rem; }
@@ -24,6 +24,8 @@
 .lesson-materials { padding:0; }
 .lesson-views { display:flex; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--color-line); padding:0 22px; }
 .lesson-views a { display:flex; align-items:center; justify-content:center; gap:8px; min-height:56px; padding:5px 12px 2px; border-bottom:3px solid transparent; color:var(--color-muted); font-size:.9375rem; font-weight:640; }
+.lesson-views a span { display: grid; gap: 1px; text-align: start; }
+.lesson-views small { color: var(--color-muted); font-size: .65rem; font-weight: 500; }
 .lesson-views a:hover { color:var(--color-action); text-decoration:none; }
 .lesson-views a[aria-current] { color:var(--color-action); border-bottom-color:var(--color-action); }
 .lesson-views :focus-visible { border-radius:var(--radius-input); outline-offset:-4px; }
@@ -75,9 +77,8 @@
 .event-icon { width:40px; height:40px; background:var(--color-canvas); color:var(--color-muted); border-radius:12px; display:grid; place-items:center; }
 .event-icon.is-meeting { background:var(--color-blue-soft); color:var(--color-action); }
 .schedule-group { margin-bottom:20px; }
-.release-editor { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
 .meeting-shortcut { width:fit-content; min-height:44px; display:inline-flex; align-items:center; gap:7px; font-size:.875rem; font-weight:630; }
-#lesson-releases, #meeting-form { scroll-margin-block-start:16px; }
+#lesson-meetings, #meeting-form { scroll-margin-block-start:16px; }
 .schedule-group .actions { align-items:end; }
 .schedule-group .field { flex:1 1 220px; }
 .schedule-group p { align-self:center; }
@@ -103,8 +104,6 @@
   .lesson-views a { font-size:.875rem; gap:5px; min-height:50px; padding-inline:8px; }
   .lesson-views a svg { width:16px; }
   .video-play svg { padding:12px; width:23px; height:23px; }
-  .release-editor { grid-template-columns:minmax(0,1fr); }
-  .release-editor .button { justify-self:start; }
   .agenda-item { grid-template-columns:36px minmax(0,1fr); }
   .agenda-item .button { grid-column:2; justify-self:start; }
 }
