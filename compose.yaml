@@ -32,6 +32,7 @@ services:
         condition: service_started
     environment:
       APP_ORIGIN: http://localhost:${APP_HOST_PORT:-4328}
+      PORT: "${APP_HOST_PORT:-4328}"
       DATABASE_URL: postgresql://practico:practico@postgres:5432/practico
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-only-practico-auth-secret-20c000a9}
       MAIL_PAYLOAD_SECRET: ${MAIL_PAYLOAD_SECRET:-local-only-practico-mail-secret-d390005a}
@@ -39,6 +40,6 @@ services:
       SMTP_PORT: "1025"
       MAIL_FROM: Practico <noreply@practico.test>
     ports:
-      - "127.0.0.1:${APP_HOST_PORT:-4328}:4328"
+      - "127.0.0.1:${APP_HOST_PORT:-4328}:${APP_HOST_PORT:-4328}"
 volumes:
   postgres-data:
