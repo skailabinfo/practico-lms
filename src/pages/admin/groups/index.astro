@@ -29,6 +29,7 @@ const groups = await listGroups(search);
       <p>Участники, назначенные курсы и расписание занятий.</p>
       <a class="button quiet directory-create" href="#create-group"><Plus size={16} aria-hidden="true" /> Новая группа</a>
     </header>
+    <Notice message={Astro.url.searchParams.get('deleted') === 'group' ? 'Группа удалена.' : undefined} />
     <div class="grid-main">
       <section class="panel stack">
         <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Список групп</h2></div>

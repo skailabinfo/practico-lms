@@ -4,7 +4,7 @@ import '@/styles/global.css';
 import '@/styles/learning.css';
 import '@/styles/interactions.css';
 import '@/styles/admin.css';
-import { BookOpen, LogOut, Users } from 'lucide-react';
+import { BookOpen, ContactRound, LogOut, Users } from 'lucide-react';
 import { supportEmail } from '@/server/config.ts';
 
 interface Props { title: string; access?: boolean }
@@ -40,6 +40,9 @@ const workspace = Astro.slots.has('workspace');
                 </a>
                 <a class="nav-link" href="/admin/courses" aria-current={pathname.startsWith('/admin/courses') ? 'page' : undefined}>
                   <BookOpen size={16} aria-hidden="true" /> Курсы
+                </a>
+                <a class="nav-link" href="/admin/participants" aria-current={pathname === '/admin/participants' ? 'page' : undefined}>
+                  <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>
               </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
                 <BookOpen size={16} aria-hidden="true" /> Программа

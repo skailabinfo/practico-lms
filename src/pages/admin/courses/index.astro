@@ -29,6 +29,7 @@ const status = { draft:'Черновик', published:'Опубликован', a
       <p>Создавайте программы и публикуйте уроки для групп.</p>
       <a class="button quiet directory-create" href="#create-course"><Plus size={16} aria-hidden="true" /> Новый курс</a>
     </header>
+    <Notice message={Astro.url.searchParams.get('deleted') === 'course' ? 'Курс удален.' : undefined} />
     <div class="grid-main">
       <section class="panel stack">
         <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Список курсов</h2></div>

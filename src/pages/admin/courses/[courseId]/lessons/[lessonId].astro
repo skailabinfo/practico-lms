@@ -3,6 +3,7 @@ import { ArrowLeft, Eye } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
+import DeleteLink from '@/components/DeleteLink.astro';
 import NotesEditor from '@/components/NotesEditor.astro';
 import QuizEditor from '@/components/QuizEditor.tsx';
 import { getLessonEditor, readEditorForm, writeLesson } from '@/server/lesson-editor.ts';
@@ -50,7 +51,7 @@ const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchPara
   <div class="container page">
     <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
     <header class="page-heading">
-      <h1>{heading}</h1>
+      <div class="toolbar"><h1>{heading}</h1>{lessonId && <DeleteLink kind="lesson" id={lessonId} />}</div>
       <p>{course.title}</p>
       <div class="actions">
         {version && <span class="status good">Опубликована редакция {version}</span>}

@@ -4,6 +4,7 @@ import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Progress from '@/components/Progress.astro';
 import Notice from '@/components/Notice.astro';
+import DeleteLink from '@/components/DeleteLink.astro';
 import { activateAssignment, addMember, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember } from '@/server/admin.ts';
 import { bookingStatus, groupBookingHistory } from '@/server/consultations.ts';
 import { displayDate } from '@/server/display.ts';
@@ -57,7 +58,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
   <div class="container page">
     <a class="crumb" href="/admin/groups"><ArrowLeft size={16} aria-hidden="true" /> Группы</a>
     <header class="page-heading">
-      <h1>{group.name}</h1>
+      <div class="toolbar"><h1>{group.name}</h1><DeleteLink kind="group" id={id} /></div>
       <p>Расписание по московскому времени</p>
     </header>
     <div class="stack">

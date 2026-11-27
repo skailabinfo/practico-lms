@@ -1,0 +1,107 @@
+import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { db, transaction } from './db.ts';
+import { enqueueAccess } from './mail.ts';
+import { isUuid } from './validation.ts';
+
+const targets = {
+  course: {
+    label: 'Удалить курс', table: 'courses',
+    query: `SELECT c.title AS name, (SELECT count(*) FROM lessons WHERE course_id=c.id) AS lessons,
+      (SELECT count(*) FROM course_assignments WHERE course_id=c.id) AS groups,
+      (SELECT count(*) FROM quiz_attempts WHERE course_id=c.id) AS attempts FROM courses c WHERE c.id=$1`,
+    consequence: 'Будут удалены все уроки курса, его назначения группам, встречи, прогресс и результаты квизов. Группы и аккаунты участников сохранятся.',
+    list: '/admin/courses',
+  },
+  group: {
+    label: 'Удалить группу', table: 'groups',
+    query: `SELECT g.name, (SELECT count(*) FROM group_memberships WHERE group_id=g.id) AS members,
+      (SELECT count(*) FROM course_assignments WHERE group_id=g.id) AS courses,
+      (SELECT count(*) FROM quiz_attempts q JOIN course_assignments a ON a.id=q.assignment_id WHERE a.group_id=g.id) AS attempts
+      FROM groups g WHERE g.id=$1`,
+    consequence: 'Участники потеряют доступ через эту группу. Расписание, записи на консультации, прогресс и результаты в группе будут удалены. Сами курсы и аккаунты сохранятся.',
+    list: '/admin/groups',
+  },
+  lesson: {
+    label: 'Удалить урок', table: 'lessons',
+    query: `SELECT COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS name, l.course_id,
+      (SELECT count(*) FROM lesson_revisions WHERE lesson_id=l.id) AS revisions,
+      (SELECT count(*) FROM quiz_attempts WHERE lesson_id=l.id) AS attempts
+      FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
+      LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1`,
+    consequence: 'Черновик, опубликованные редакции, отметки прохождения и результаты квиза этого урока будут удалены во всех группах. Связанные встречи останутся в календаре курса.',
+    list: '/admin/courses',
+  },
+  participant: {
+    label: 'Удалить аккаунт участника', table: '"user"',
+    query: `SELECT u.name,u.email, (SELECT count(*) FROM group_memberships WHERE user_id=u.id) AS groups,
+      (SELECT count(*) FROM quiz_attempts WHERE user_id=u.id) AS attempts FROM "user" u WHERE u.id=$1 AND u.role='student'`,
+    consequence: 'Участник потеряет вход в кабинет и доступ во всех группах. Его прогресс, результаты, приглашения и записи на консультации будут удалены.',
+    list: '/admin/participants',
+  },
+} as const;
+
+export type DeletionKind = keyof typeof targets;
+export function validTarget(kind: string | undefined, id: string | undefined): kind is DeletionKind {
+  if (!kind || !Object.hasOwn(targets, kind) || !id) return false;
+  return kind === 'participant' ? id.length <= 255 : isUuid(id);
+}
+
+const countLabels = {
+  lessons: 'Уроков', groups: 'Групп', attempts: 'Попыток квиза',
+  courses: 'Назначений курсов', members: 'Участников', revisions: 'Редакций',
+};
+
+export async function deletionPreview(kind: DeletionKind, id: string, client: Pick<PoolClient, 'query'> = db) {
+  const target = targets[kind];
+  const { rows: [row] } = await client.query<Record<string, string>>(target.query, [id]);
+  if (!row) return null;
+  const counts = Object.entries(countLabels)
+    .filter(([key]) => key in row)
+    .map(([key, label]) => ({ label, value: Number(row[key]) }));
+  const stamp = createHash('sha256').update(JSON.stringify([kind, id, row])).digest('hex');
+  const back = kind === 'lesson' ? `/admin/courses/${row.course_id}` : target.list;
+  const cancel = kind === 'course' || kind === 'group' ? `${back}/${id}` : back;
+  return { name: row.name, email: row.email, label: target.label, consequence: target.consequence, back, cancel, counts, stamp };
+}
+
+export async function deleteConfirmed(kind: DeletionKind, id: string, expected: string) {
+  return transaction(async client => {
+    if (kind === 'lesson') {
+      // Serialize removal and renumbering with lesson creation in this course.
+      await client.query('SELECT id FROM courses WHERE id=(SELECT course_id FROM lessons WHERE id=$1) FOR UPDATE', [id]);
+    }
+    const table = targets[kind].table;
+    const predicate = kind === 'participant' ? "id=$1 AND role='student'" : 'id=$1';
+    const lock = await client.query(`SELECT id FROM ${table} WHERE ${predicate} FOR UPDATE`, [id]);
+    if (!lock.rowCount) return { state: 'missing' } as const;
+    const preview = await deletionPreview(kind, id, client);
+    if (!preview || preview.stamp !== expected) return { state: 'changed' } as const;
+
+    // Reissue pending invitations if their owners can still join through another assignment.
+    let invited: string[] = [];
+    if (kind === 'course' || kind === 'group') {
+      const scope = kind === 'course' ? 'a.course_id' : 'a.group_id';
+      const result = await client.query<{ user_id: string }>(`SELECT i.user_id FROM invitations i
+        JOIN course_assignments a ON a.id=i.assignment_id JOIN "user" u ON u.id=i.user_id
+        WHERE ${scope}=$1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND u.activated_at IS NULL
+        ORDER BY u.id FOR UPDATE OF u`, [id]);
+      invited = result.rows.map(row => row.user_id);
+    }
+    if (kind === 'participant') await client.query('DELETE FROM verification WHERE value=$1', [id]);
+    if (kind === 'lesson') {
+      const { rows: [removed] } = await client.query('DELETE FROM lessons WHERE id=$1 RETURNING course_id,position', [id]);
+      await client.query('UPDATE lessons SET position=position-1 WHERE course_id=$1 AND position>$2', [removed.course_id, removed.position]);
+    } else {
+      await client.query(`DELETE FROM ${table} WHERE ${predicate}`, [id]);
+    }
+    for (const userId of invited) {
+      const { rows: [next] } = await client.query(`SELECT a.id,m.grant_id FROM group_memberships m
+        JOIN groups g ON g.id=m.group_id JOIN course_assignments a ON a.group_id=g.id
+        JOIN courses c ON c.id=a.course_id WHERE m.user_id=$1 AND m.revoked_at IS NULL
+        AND g.status='active' AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id LIMIT 1`, [userId]);
+      if (next) await enqueueAccess(client, userId, next.id, next.grant_id);
+    }
+    return { state: 'deleted', back: preview.back } as const;
+  });
+}

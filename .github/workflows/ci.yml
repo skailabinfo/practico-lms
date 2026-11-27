@@ -58,6 +58,7 @@ jobs:
           curl --retry 35 --retry-all-errors --retry-delay 1 --fail --silent http://localhost:4328/api/health
           docker exec -e ADMIN_EMAIL -e ADMIN_PASSWORD practico-ci node scripts/create-admin.ts
           npm run test:e2e
+          npm run test:deletion
           docker stop practico-ci
           trap - EXIT
           npm run test:mail-retry

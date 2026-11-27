@@ -1,0 +1,24 @@
+---
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import DeleteLink from '@/components/DeleteLink.astro';
+import { db } from '@/server/db.ts';
+
+const { rows } = await db.query<{id:string; name:string; email:string}>(
+  `SELECT id,name,email FROM "user" WHERE role='student' ORDER BY lower(name),email`
+);
+---
+<Shell title="Участники">
+  <div class="container page">
+    <header class="page-heading"><h1>Участники</h1></header>
+    <Notice message={Astro.url.searchParams.get('deleted') === 'participant' ? 'Аккаунт участника удален.' : undefined} />
+    <section class="panel" aria-label="Аккаунты участников">
+      {rows.length ? <ul class="list">
+        {rows.map(person => <li class="toolbar">
+          <div class="delete-subject"><strong>{person.name}</strong><p class="meta">{person.email}</p></div>
+          <DeleteLink kind="participant" id={person.id} />
+        </li>)}
+      </ul> : <p class="empty">Участников пока нет. Добавить участника можно в <a href="/admin/groups">группе</a>.</p>}
+    </section>
+  </div>
+</Shell>
