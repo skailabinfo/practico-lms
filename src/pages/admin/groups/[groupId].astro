@@ -58,7 +58,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
     <a class="crumb" href="/admin/groups"><ArrowLeft size={16} aria-hidden="true" /> Группы</a>
     <header class="page-heading">
       <h1>{group.name}</h1>
-      <p>Часовой пояс группы: {group.timezone}</p>
+      <p>Расписание по московскому времени</p>
     </header>
     <div class="stack">
       <Notice message={issue?.message} error />
@@ -105,12 +105,12 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                       {member.mail_status && <span class:list={['status',{ good:member.mail_status === 'sent',problem:member.mail_status === 'failed' }]}>{statusLabel[member.mail_status]}</span>}
                     </div>
                   </div>
-                  {member.retry_at && <p class="hint">Следующая попытка отправки: {displayDate(member.retry_at,group.timezone)}.</p>}
+                  {member.retry_at && <p class="hint">Следующая попытка отправки: {displayDate(member.retry_at)}.</p>}
                   {courses.length > 0 && <div class="stack-small member-progress">
                     {courses.map(item => <div class="stack-small">
                       <strong>{item.course_title}</strong>
                       <Progress completed={item.completed} total={item.total} />
-                      {item.last_activity && <p class="hint">Последняя активность: {displayDate(item.last_activity,group.timezone)}</p>}
+                      {item.last_activity && <p class="hint">Последняя активность: {displayDate(item.last_activity)}</p>}
                     </div>)}
                   </div>}
                   {!member.revoked_at && group.status === 'active' && <details>
@@ -122,13 +122,13 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                     </form>
                   </details>}
                   {visits.length > 0 && <details><summary class="crumb">История консультаций</summary>
-                    <ul class="list">{visits.map(visit => <li>{displayDate(visit.starts_at,group.timezone)} · {bookingStatus(visit)}</li>)}</ul>
+                    <ul class="list">{visits.map(visit => <li>{displayDate(visit.starts_at)} · {bookingStatus(visit)}</li>)}</ul>
                   </details>}
                   {latest && <p><strong>Последний результат: {latest.score} из {latest.maximum}</strong> · {latest.title} · редакция {latest.version}</p>}
                   {history.length > 1 && <details>
                     <summary class="crumb">История попыток</summary>
                     <ul class="list">
-                      {history.map(item => <li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · редакция {item.version} · {displayDate(item.submitted_at,group.timezone)}</li>)}
+                      {history.map(item => <li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · редакция {item.version} · {displayDate(item.submitted_at)}</li>)}
                     </ul>
                   </details>}
                   {!member.revoked_at && group.status === 'active' && <div class="actions">

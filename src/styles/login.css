@@ -56,14 +56,6 @@
   content: "";
   position: absolute;
   inset: 0;
-  background-color: var(--color-action);
-  background-image: linear-gradient(135deg,
-    color-mix(in srgb, var(--color-brand) 84%, transparent),
-    color-mix(in srgb, var(--color-action-hover) 76%, transparent)),
-    url('/brand/access-folds.webp');
-  background-blend-mode: color, normal;
-  background-position: 54% center;
-  background-size: cover;
 }
 
 @keyframes access-art-turn {

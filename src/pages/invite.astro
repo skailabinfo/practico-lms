@@ -1,6 +1,6 @@
 ---
 import { ArrowRight } from 'lucide-react';
-import Shell from '@/layouts/Shell.astro';
+import AccessCard from '@/layouts/AccessCard.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import { activate, getInvitation } from '@/server/invitations.ts';
@@ -26,23 +26,16 @@ if (Astro.request.method === 'POST') {
 const invite = await getInvitation(token);
 if (!invite && !issue) Astro.response.status = 404;
 ---
-<Shell title="Активация аккаунта">
-  <div class="container auth-wrap">
-    <section class="panel auth-panel stack" aria-labelledby="invite-title">
-      <div class="stack-small">
-        <h1 id="invite-title">Активация аккаунта</h1>
-        {invite && <p class="muted">Установите пароль для аккаунта <strong>{invite.email}</strong>.</p>}
-      </div>
-      {invite ? <form method="post" action="/invite" class="form">
-        <Notice message={issue?.message} error />
-        <input type="hidden" name="token" value={token} />
-        <Field name="password" label="Новый пароль" type="password" autocomplete="new-password" min={10} max={128}
-          hint="От 10 до 128 символов." required issue={issue} />
-        <button class="button" type="submit">Активировать аккаунт <ArrowRight size={16} aria-hidden="true" /></button>
-      </form> : <>
-        <Notice message={issue?.message ?? 'Ссылка недействительна. Попросите администратора отправить новое приглашение.'} error />
-        <a class="button secondary" href="/login">Перейти ко входу</a>
-      </>}
-    </section>
-  </div>
-</Shell>
+<AccessCard title="Активация аккаунта">
+  {invite ? <form method="post" action="/invite" class="form access-form">
+    <p class="muted">Установите пароль для аккаунта <strong>{invite.email}</strong>.</p>
+    <Notice message={issue?.message} error />
+    <input type="hidden" name="token" value={token} />
+    <Field name="password" label="Новый пароль" type="password" autocomplete="new-password" min={10} max={128}
+      hint="От 10 до 128 символов." required issue={issue} />
+    <button class="button access-submit" type="submit">Активировать аккаунт <ArrowRight size={16} aria-hidden="true" /></button>
+  </form> : <>
+    <Notice message={issue?.message ?? 'Ссылка недействительна. Попросите администратора отправить новое приглашение.'} error />
+    <a class="access-back" href="/login">Перейти ко входу</a>
+  </>}
+</AccessCard>

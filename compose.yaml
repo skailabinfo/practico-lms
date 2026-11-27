@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: practico
       POSTGRES_PASSWORD: practico
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:${PG_HOST_PORT:-55432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -19,7 +19,26 @@ services:
     environment:
       MP_ENABLE_CHAOS: "true"
     ports:
-      - "127.0.0.1:11025:1025"
-      - "127.0.0.1:18025:8025"
+      - "127.0.0.1:${MAIL_SMTP_PORT:-11025}:1025"
+      - "127.0.0.1:${MAIL_UI_PORT:-18025}:8025"
+  app:
+    profiles: ["container"]
+    build: .
+    image: ${LMS_IMAGE:-practico-lms:local}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      APP_ORIGIN: http://localhost:${APP_HOST_PORT:-4328}
+      DATABASE_URL: postgresql://practico:practico@postgres:5432/practico
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-only-practico-auth-secret-20c000a9}
+      MAIL_PAYLOAD_SECRET: ${MAIL_PAYLOAD_SECRET:-local-only-practico-mail-secret-d390005a}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM: Practico <noreply@practico.test>
+    ports:
+      - "127.0.0.1:${APP_HOST_PORT:-4328}:4328"
 volumes:
   postgres-data:

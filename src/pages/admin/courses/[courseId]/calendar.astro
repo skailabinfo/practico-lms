@@ -1,6 +1,8 @@
 ---
-import { ArrowLeft, CalendarDays, BookOpen, Plus, Video } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CalendarClock, ChevronDown, Clock3, Plus, Video } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
+import AvailabilityForm from '@/components/AvailabilityForm.astro';
+import DateTile from '@/components/DateTile.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import { adminSlots, setConsultationRoom, writeSlot } from '@/server/consultations.ts';
@@ -18,6 +20,7 @@ const path = `${coursePath}/calendar`;
 const [data,schedules] = await Promise.all([getCourse(id),courseSchedules(id)]);
 if (!data || data.course.status === 'archived') return inaccessible();
 
+const consultationActions = ['add-availability','add-slot','close-slot','cancel-slot-booking','save-room'];
 let issue: FormIssue | undefined;
 let form: FormData | undefined;
 if (Astro.request.method === 'POST') {
@@ -25,12 +28,13 @@ if (Astro.request.method === 'POST') {
   form = input;
   const result = await runForm(async () => {
     const action = field(input,'action');
-    if (['add-slot','close-slot','cancel-slot-booking','save-room'].includes(action)) {
+    if (consultationActions.includes(action)) {
       const target = schedules.find(item => item.id === field(input,'assignment_id'));
       if (!target) return inaccessible();
-      if (action === 'save-room') await setConsultationRoom(target.group_id,input);
-      else await writeSlot(Astro.locals.user!.id,target.group_id,target.timezone,input);
-      return seeOther(`${path}?assignment=${target.id}&saved=${action}#consultations`);
+      const count = action === 'save-room'
+        ? await setConsultationRoom(target.group_id,input)
+        : await writeSlot(Astro.locals.user!.id,target.group_id,input);
+      return seeOther(`${path}?assignment=${target.id}&view=consultations&saved=${action}${count ? '&count='+count : ''}`);
     }
     const assignmentId = await writeMeeting(id,input);
     return seeOther(`${path}?assignment=${assignmentId}&saved=${action}`);
@@ -40,85 +44,60 @@ if (Astro.request.method === 'POST') {
 }
 const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get('assignment');
 const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
-const [meetings, slots] = schedule
-  ? await Promise.all([scheduledMeetings(schedule.id),adminSlots(schedule.group_id)])
-  : [[],[]] as const;
 const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
 const action = form ? field(form,'action') : '';
+const closingSlot = Astro.url.searchParams.get('cancel_slot');
+const onConsultations = form ? consultationActions.includes(action) : Astro.url.searchParams.get('view') === 'consultations' || !!closingSlot;
+const meetings = schedule && !onConsultations ? await scheduledMeetings(schedule.id) : [];
+const slots = schedule && onConsultations ? await adminSlots(schedule.group_id) : [];
 const edit = form ? field(form,'meeting_id') : Astro.url.searchParams.get('edit');
 const meeting = meetings.find(item => item.id === edit && !item.cancelled_at);
 const requestedLesson = Astro.url.searchParams.get('lesson') ?? '';
 const preselectedLesson = lessons.get(requestedLesson);
 const saved = Astro.url.searchParams.get('saved');
-const closingSlot = Astro.url.searchParams.get('cancel_slot');
 const values = (name: string, fallback: string) => form && action === 'save' ? field(form,name) : fallback;
+const base = `${path}?assignment=${schedule?.id ?? ''}`;
+const consultations = base+'&view=consultations';
+const editingMeeting = !!meeting || !!preselectedLesson || Astro.url.searchParams.get('new') === 'meeting' || action === 'save';
+const editingTime = Astro.url.searchParams.get('new') === 'availability' || action === 'add-availability';
+const now = Date.now();
+const futureMeetings = meetings.filter(item => !item.cancelled_at && item.ends_at.getTime() > now);
+const pastMeetings = meetings.filter(item => item.cancelled_at || item.ends_at.getTime() <= now).reverse();
+const futureSlots = slots.filter(item => !item.closed_at && item.ends_at.getTime() > now);
+const pastSlots = slots.filter(item => item.closed_at || item.ends_at.getTime() <= now).reverse();
+const count = Number(Astro.url.searchParams.get('count'));
+const slotMessage = saved === 'add-availability' && Number.isSafeInteger(count) && count > 0 ? `Открыто слотов для записи: ${count}.`
+  : saved === 'add-slot' ? 'Время открыто для записи.' : ['close-slot','cancel-slot-booking'].includes(saved ?? '') ? 'Время закрыто.' : undefined;
 ---
 <Shell title={`Календарь · ${data.course.title}`}>
   <div class="container page calendar-admin">
     <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> {data.course.title}</a>
-    <header class="page-heading">
+    <header class="schedule-heading">
       <h1>Календарь курса</h1>
-      <p>Занятия и консультации выбранной группы.</p>
-      {schedule && <div class="actions"><a class="button secondary" href="#consultations"><CalendarDays size={16} aria-hidden="true" /> Время для консультаций</a></div>}
+      {schedule && <form method="get" class="group-picker">
+        {onConsultations && <input type="hidden" name="view" value="consultations" />}
+        {schedules.length > 1 ? <div class="field"><label for="schedule-group">Группа</label>
+          <select id="schedule-group" name="assignment">{schedules.map(item => <option value={item.id} selected={item.id === schedule.id}>{item.name}</option>)}</select>
+        </div> : <p class="current-group"><span class="hint">Группа</span><strong>{schedule.name}</strong></p>}
+        {schedules.length > 1 && <button class="button quiet" type="submit" data-change-group>Выбрать группу</button>}
+      </form>}
     </header>
     {schedule ? <>
-      <div class="panel schedule-group">
-        <form method="get" class="actions">
-          <div class="field">
-            <label for="schedule-group">Группа</label>
-            <select id="schedule-group" name="assignment">
-              {schedules.map(item => <option value={item.id} selected={item.id === schedule.id}>{item.name}</option>)}
-            </select>
-          </div>
-          <button class="button quiet" type="submit">Открыть расписание</button>
-          <p class="hint">{schedule.timezone}{schedule.status === 'draft' ? ' · Назначение ожидает активации' : ''}</p>
-        </form>
+      <div class="schedule-nav">
+        <nav class="calendar-view-switch" aria-label="Раздел календаря">
+          <a href={base} aria-current={!onConsultations ? 'page' : undefined}><CalendarDays size={17} aria-hidden="true" />Занятия</a>
+          <a href={consultations} aria-current={onConsultations ? 'page' : undefined}><CalendarClock size={17} aria-hidden="true" />Консультации</a>
+        </nav>
+        <span class="hint schedule-zone"><Clock3 size={15} aria-hidden="true" />Московское время</span>
       </div>
-      <div class="grid-main">
-        <div class="stack">
-          <section class="panel stack" id="lesson-meetings">
-            <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Занятия по урокам</h2></div>
-            {data.lessons.length ? <ul class="list">
-              {data.lessons.map(lesson => {
-                const appointment = `${path}?assignment=${schedule.id}&lesson=${lesson.id}#meeting-form`;
-                return <li class="stack-small">
-                  <div class="toolbar">
-                    <h3>{lesson.title}</h3>
-                    {lesson.version === null && <span class="status">Черновик</span>}
-                  </div>
-                  <a class="meeting-shortcut" href={appointment}><Video size={16} aria-hidden="true" /> Добавить Zoom-встречу<span class="sr-only"> к уроку {lesson.title}</span></a>
-                </li>;
-              })}
-            </ul> : <p class="empty">У курса пока нет уроков.</p>}
-          </section>
-          <section class="panel stack">
-            <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2>Встречи группы</h2></div>
-            <Notice message={saved === 'save' ? 'Встреча сохранена.' : saved === 'cancel' ? 'Встреча отменена.' : undefined} />
-            {meetings.length ? <ul class="list">
-              {meetings.map(item => <li class="stack-small">
-                <div class="toolbar">
-                  <h3>{item.title}</h3>
-                  {item.cancelled_at ? <span class="status problem">Отменена</span>
-                    : item.zoom_url && <span class="status pending"><Video size={16} aria-hidden="true" /> Zoom</span>}
-                </div>
-                <p class="meta">{calendarDay(item.starts_at,schedule.timezone)} · {meetingTime(item.starts_at,item.ends_at,schedule.timezone)}</p>
-                {item.lesson_id && <p class="hint">Урок · {lessons.get(item.lesson_id)?.title}</p>}
-                {!item.cancelled_at && <div class="actions">
-                  <a class="button quiet" href={`${path}?assignment=${schedule.id}&edit=${item.id}#meeting-form`}>Изменить</a>
-                  <form method="post" action={path}>
-                    <input type="hidden" name="assignment_id" value={schedule.id} />
-                    <input type="hidden" name="meeting_id" value={item.id} />
-                    <button class="button quiet" name="action" value="cancel" type="submit">Отменить встречу</button>
-                  </form>
-                </div>}
-              </li>)}
-            </ul> : <p class="empty">Встреч пока нет.</p>}
-          </section>
-        </div>
-        <section class="panel stack" id="meeting-form">
-          <h2>{meeting ? 'Изменить встречу' : 'Новая встреча'}</h2>
+      {schedule.status === 'draft' && <p class="hint schedule-draft">Расписание станет видно участникам после активации курса для группы.</p>}
+      {!onConsultations ? <div class="stack">
+        <Notice message={saved === 'save' ? 'Встреча сохранена.' : saved === 'cancel' ? 'Встреча отменена.' : undefined} />
+        <Notice message={issue?.message} error />
+        {editingMeeting ? <section class="panel stack schedule-editor" id="meeting-form">
+          <h2>{meeting ? 'Изменить занятие' : 'Назначить занятие'}</h2>
           <form method="post" action={path} class="form">
-            <Notice message={['save','cancel'].includes(action) ? issue?.message : undefined} error />
+
             <input type="hidden" name="assignment_id" value={schedule.id} />
             {meeting && <input type="hidden" name="meeting_id" value={meeting.id} />}
             <div class="field">
@@ -131,59 +110,77 @@ const values = (name: string, fallback: string) => form && action === 'save' ? f
               </select>
             </div>
             <Field name="title" label="Название встречи" value={values('title',meeting?.title ?? preselectedLesson?.title ?? '')} required max={160} issue={issue} />
-            <Field name="starts_at" label="Начало" type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null,schedule.timezone))} required issue={issue} />
-            <Field name="ends_at" label="Окончание" type="datetime-local" value={values('ends_at',dateInput(meeting?.ends_at ?? null,schedule.timezone))} required issue={issue} />
+            <Field name="starts_at" label="Начало (МСК)" type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null))} required issue={issue} />
+            <Field name="ends_at" label="Окончание (МСК)" type="datetime-local" value={values('ends_at',dateInput(meeting?.ends_at ?? null))} required issue={issue} />
             <Field name="zoom_url" label="Ссылка Zoom" type="url" value={values('zoom_url',meeting?.zoom_url ?? '')} hint="Вставьте ссылку для участника из приглашения." max={1000} issue={issue} />
             <button class="button" type="submit" name="action" value="save">
               {!meeting && <Plus size={16} aria-hidden="true" />} {meeting ? 'Сохранить изменения' : 'Добавить встречу'}
             </button>
-            {meeting && <a class="crumb" href={`${path}?assignment=${schedule.id}`}>Перейти к новой встрече</a>}
+            <a class="crumb" href={base}>Вернуться к расписанию</a>
           </form>
-        </section>
-        <section class="panel stack" id="consultations">
-          <h2>Индивидуальные консультации</h2>
-          <p class="hint">Участники с доступом к консультациям могут занять свободное время. Часовой пояс {schedule.timezone}.</p>
-          <form method="post" class="form" action={path}>
-            <input type="hidden" name="assignment_id" value={schedule.id} />
-            <Field name="room_url" type="url" label="Постоянная ссылка Zoom" max={1000}
-              hint="Одна комната для всех консультаций этой группы. Ссылка появится у участника после записи."
-              value={form && action === 'save-room' ? field(form,'room_url') : schedule.consultation_zoom_url ?? ''} issue={issue} />
-            <Notice message={action === 'save-room' ? issue?.message : undefined} error />
-            <Notice message={saved === 'save-room' ? 'Настройки Zoom сохранены.' : undefined} />
-            <button class="button secondary" type="submit" name="action" value="save-room">Сохранить ссылку</button>
-          </form>
-          <h3>Свободное время</h3>
-          <Notice message={(action.endsWith('-slot') || action === 'cancel-slot-booking') ? issue?.message : undefined} error />
-          <Notice message={saved === 'add-slot' ? 'Время открыто для записи.' : ['close-slot','cancel-slot-booking'].includes(saved ?? '') ? 'Время закрыто.' : undefined} />
-          <form method="post" class="form" action={path}>
-            <input type="hidden" name="assignment_id" value={schedule.id} />
-            <Field name="slot_start" type="datetime-local" label="Начало консультации" required value={form && action === 'add-slot' ? field(form,'slot_start') : ''} />
-            <Field name="slot_end" type="datetime-local" label="Конец консультации" required value={form && action === 'add-slot' ? field(form,'slot_end') : ''} />
-            <button class="button secondary" type="submit" name="action" value="add-slot">Открыть время для записи</button>
-          </form>
-          {slots.length > 0 && <ul class="list">{slots.map(slot => <li class="stack-small" id={'slot-'+slot.id}>
-            <strong>{calendarDay(slot.starts_at,schedule.timezone)} · {meetingTime(slot.starts_at,slot.ends_at,schedule.timezone)}</strong>
-            <p>{slot.closed_at ? 'Закрыто' : slot.participant ?? (slot.starts_at.getTime() > Date.now() ? 'Свободно' : 'Записей нет')}</p>
-            {!slot.closed_at && slot.starts_at.getTime()>Date.now() && (slot.booking_id && closingSlot !== slot.booking_id
-              ? <form method="get" action={path+'#slot-'+slot.id}>
-                <input type="hidden" name="assignment" value={schedule.id} />
-                <button class="button quiet" type="submit" name="cancel_slot" value={slot.booking_id}>Отменить консультацию</button>
-              </form>
-              : <form method="post" action={path} class="stack-small">
-                <input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="slot_id" value={slot.id} />
-                {slot.booking_id && <><input type="hidden" name="booking_id" value={slot.booking_id} /><strong>Отменить консультацию участника {slot.participant}?</strong></>}
-                <div class="actions">
-                  {slot.booking_id && <a class="button secondary" href={`${path}?assignment=${schedule.id}#slot-${slot.id}`}>Оставить запись</a>}
-                  <button class="button quiet" type="submit" name="action" value={slot.booking_id ? 'cancel-slot-booking' : 'close-slot'}>{slot.booking_id ? 'Да, отменить' : 'Закрыть время'}</button>
-                </div>
-              </form>)}
-          </li>)}</ul>}
-        </section>
-      </div>
-    </> : <section class="panel reading stack-small">
-      <h2>Курс пока без группы</h2>
-      <p class="muted">Назначьте курс группе, чтобы задать ее расписание.</p>
-      <a class="crumb" href="/admin/groups">Открыть группы</a>
-    </section>}
+        </section> : <>
+          <section class="panel stack">
+            <div class="toolbar"><h2>Предстоящие занятия</h2><a class="button" href={base+'&new=meeting'}><Plus size={16} aria-hidden="true" />Назначить занятие</a></div>
+            {futureMeetings.length ? <ul class="list">{futureMeetings.map(item => <li class="schedule-row">
+              <DateTile date={item.starts_at} />
+              <div class="schedule-copy"><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p><h3>{item.title}</h3>
+                <p class="hint">{item.lesson_id ? 'Урок · '+lessons.get(item.lesson_id)?.title : 'Весь курс'}{item.zoom_url && ' · Zoom'}</p></div>
+              <div class="actions"><a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>
+                <form method="post" action={path}><input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="meeting_id" value={item.id} />
+                  <button class="meeting-shortcut" type="submit" name="action" value="cancel">Отменить встречу</button>
+                </form></div>
+            </li>)}</ul> : <p class="empty">У группы пока нет предстоящих занятий.</p>}
+          </section>
+          <details class="panel schedule-disclosure"><summary><span>Занятия по урокам</span><ChevronDown size={18} aria-hidden="true" /></summary>
+            {data.lessons.length ? <ul class="list">{data.lessons.map((lesson,i) => <li class="toolbar">
+              <div class="schedule-copy"><p class="hint">Урок {i+1}{lesson.version === null ? ' · Черновик' : ''}</p><h3>{lesson.title}</h3></div>
+              <a class="meeting-shortcut" href={base+'&lesson='+lesson.id}><Plus size={16} aria-hidden="true" />Назначить занятие<span class="sr-only"> к уроку {lesson.title}</span></a>
+            </li>)}</ul> : <p class="empty">У курса пока нет уроков.</p>}
+          </details>
+          {pastMeetings.length > 0 && <details class="panel schedule-disclosure"><summary><span>Архив занятий</span><ChevronDown size={18} aria-hidden="true" /></summary><ul class="list">
+            {pastMeetings.map(item => <li class="toolbar"><div class="schedule-copy"><strong>{item.title}</strong><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p></div>
+              {item.cancelled_at ? <span class="status">Отменена</span> : <a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>}</li>)}
+          </ul></details>}
+        </>}
+      </div> : <div class="stack" id="consultations">
+        <Notice message={saved === 'save-room' ? 'Настройки Zoom сохранены.' : slotMessage} />
+        {action !== 'add-availability' && <Notice message={issue?.message} error />}
+        {editingTime ? <AvailabilityForm path={path} assignment={schedule.id} back={consultations} form={form} issue={issue} /> : <>
+          <section class="panel stack"><div class="toolbar"><h2>Расписание консультаций</h2>
+            <a class="button" href={consultations+'&new=availability'}><Plus size={16} aria-hidden="true" />Открыть время для записи</a></div>
+            {futureSlots.length ? <ul class="list">{futureSlots.map(slot => <li class="toolbar" id={'slot-'+slot.id}>
+              <div class="schedule-copy"><strong>{meetingTime(slot.starts_at,slot.ends_at)}</strong><p class="hint">{calendarDay(slot.starts_at)}</p></div>
+              <div class="actions"><span class:list={['status',slot.booking_id && 'pending']}>{slot.booking_id ? slot.participant : 'Свободно'}</span>
+                {slot.starts_at.getTime()>now && (slot.booking_id && closingSlot !== slot.booking_id
+                  ? <a class="button quiet" href={consultations+'&cancel_slot='+slot.booking_id+'#slot-'+slot.id}>Отменить консультацию</a>
+                  : <form method="post" action={path} class="stack-small">
+                    <input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="slot_id" value={slot.id} />
+                    {slot.booking_id && <><input type="hidden" name="booking_id" value={slot.booking_id} /><strong>Отменить консультацию участника {slot.participant}?</strong></>}
+                    <div class="actions">
+                      {slot.booking_id && <a class="button secondary" href={consultations+'#slot-'+slot.id}>Оставить запись</a>}
+                      <button class="button quiet" type="submit" name="action" value={slot.booking_id ? 'cancel-slot-booking' : 'close-slot'}>{slot.booking_id ? 'Да, отменить' : 'Закрыть время'}</button>
+                    </div></form>)}
+              </div></li>)}</ul> : <p class="empty">Свободного времени и предстоящих записей пока нет.</p>}
+          </section>
+          <details class="panel schedule-disclosure" open={action === 'save-room'}><summary>
+            <span><Video size={17} aria-hidden="true" />Комната Zoom</span><span class="room-state">{schedule.consultation_zoom_url ? 'Ссылка добавлена' : 'Добавить ссылку'}<ChevronDown size={18} aria-hidden="true" /></span></summary>
+            <form method="post" class="form schedule-editor" action={path}><input type="hidden" name="assignment_id" value={schedule.id} />
+              <Field name="room_url" type="url" label="Постоянная ссылка Zoom" max={1000} hint="Участники увидят ссылку после записи на консультацию."
+                value={form && action === 'save-room' ? field(form,'room_url') : schedule.consultation_zoom_url ?? ''} issue={issue} />
+              <button class="button secondary" type="submit" name="action" value="save-room">Сохранить ссылку</button></form>
+          </details>
+          {pastSlots.length > 0 && <details class="panel schedule-disclosure"><summary><span>История консультаций</span><ChevronDown size={18} aria-hidden="true" /></summary>
+            <ul class="list">{pastSlots.map(slot => <li class="toolbar"><strong>{calendarDay(slot.starts_at)} · {meetingTime(slot.starts_at,slot.ends_at)}</strong>
+              <span class="hint">{slot.closed_at ? 'Закрыто' : slot.participant ?? 'Записей нет'}</span></li>)}</ul></details>}
+        </>}
+      </div>}
+    </> : <section class="panel reading stack-small"><h2>Курс пока без группы</h2><p>Назначьте курс группе, чтобы задать ее расписание.</p><a class="crumb" href="/admin/groups">Открыть группы</a></section>}
   </div>
 </Shell>
+<script>
+  const group = document.querySelector<HTMLSelectElement>('#schedule-group');
+  if (group?.form) {
+    group.form.querySelector<HTMLButtonElement>('[data-change-group]')!.hidden = true;
+    group.addEventListener('change', () => group.form?.requestSubmit());
+  }
+</script>

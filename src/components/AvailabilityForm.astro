@@ -1,0 +1,112 @@
+---
+import { Plus, Trash2 } from 'lucide-react';
+import Notice from './Notice.astro';
+import type { FormIssue } from '@/server/http.ts';
+import { field } from '@/server/validation.ts';
+import { dateInput } from '@/server/display.ts';
+interface Props { path:string; assignment:string; back:string; form?:FormData; issue?:FormIssue }
+const {path,assignment,back,form,issue} = Astro.props;
+const postedDates = form?.getAll('window_date') ?? [];
+const dates = postedDates.length ? postedDates : [dateInput(new Date()).slice(0,10)];
+const starts = form?.getAll('window_from') ?? [];
+const ends = form?.getAll('window_until') ?? [];
+---
+<section id="availability" class="panel availability-editor stack">
+  <header class="stack-small"><h2>Открыть время для записи</h2><p class="hint">Выберите длительность одной встречи и укажите, когда вы свободны по Москве.</p></header>
+  <form method="post" action={path} class="form" data-availability>
+    <input type="hidden" name="assignment_id" value={assignment} />
+    <Notice message={issue?.message} error />
+    <div class="availability-fields">
+      <div class="field duration-field">
+        <label for="slot-duration">Длительность консультации</label>
+        <div class="duration-input"><input type="number" name="duration" id="slot-duration" min="1" step="1" required value={form ? field(form,'duration') : '30'} aria-invalid={issue?.field === 'duration' || undefined} /><span>мин</span></div>
+      </div>
+      <div class="window-list" data-windows>
+        {dates.map((date,i) => <fieldset class="time-window">
+          <legend>Интервал {i+1}</legend>
+          <div class="window-fields">
+            <label class="field"><span>Дата</span><input type="date" name="window_date" value={String(date)} required /></label>
+            <label class="field"><span>С</span><input type="time" name="window_from" value={String(starts[i] ?? '')} required aria-invalid={issue?.field === 'window_from-'+i || undefined} /></label>
+            <label class="field"><span>До</span><input type="time" name="window_until" value={String(ends[i] ?? '')} required aria-invalid={issue?.field === 'window_until-'+i || undefined} /></label>
+            <button class="button quiet remove-window" type="button" data-remove hidden aria-label={'Удалить интервал '+(i+1)}><Trash2 size={16} aria-hidden="true" /></button>
+          </div>
+        </fieldset>)}
+      </div>
+      <button class="button secondary" type="button" data-add hidden><Plus size={16} aria-hidden="true" />Еще интервал</button>
+    </div>
+    <div class="availability-preview" hidden data-preview>
+      <h3>Предпросмотр записи</h3>
+      <p class="hint" data-summary aria-live="polite"></p>
+      <ul data-times aria-label="Время начала и окончания по Москве"></ul>
+      <small class="hint" data-remainder></small>
+    </div>
+    <div class="actions"><button class="button" type="submit" name="action" value="add-availability">Открыть запись</button><a class="button quiet" href={back}>Отмена</a></div>
+  </form>
+</section>
+<script>
+  import { availabilityWindows, splitAvailability } from '@/lib/availability.ts';
+  import { calendarTime, dayKey } from '@/server/calendar.ts';
+  const form = document.querySelector<HTMLFormElement>('[data-availability]');
+  if (form) {
+    const windows = form.querySelector<HTMLElement>('[data-windows]')!;
+    const add = form.querySelector<HTMLButtonElement>('[data-add]')!;
+    const preview = form.querySelector<HTMLElement>('[data-preview]')!;
+    const summary = preview.querySelector<HTMLElement>('[data-summary]')!;
+    const times = preview.querySelector('ul')!;
+    const remainder = preview.querySelector<HTMLElement>('[data-remainder]')!;
+    const refresh = () => {
+      const data = new FormData(form);
+      times.replaceChildren();
+      remainder.textContent = '';
+      preview.hidden = false;
+      if (!form.checkValidity()) {
+        summary.textContent = 'Заполните интервалы, чтобы увидеть доступное участникам время.';
+        return;
+      }
+      try {
+        const plan = splitAvailability(availabilityWindows(data),String(data.get('duration')));
+        summary.textContent = 'Слотов для записи: ' + plan.slots.length;
+        const multipleDays = new Set(plan.slots.map(slot => dayKey(slot.start))).size > 1;
+        for (const slot of plan.slots) {
+          const li = document.createElement('li');
+          const date = multipleDays ? slot.start.toLocaleDateString('ru', { timeZone:'Europe/Moscow',day:'numeric',month:'short' }) + ' · ' : '';
+          li.textContent = date + calendarTime(slot.start) + ' – ' + calendarTime(slot.end);
+          times.append(li);
+        }
+        if (plan.remainder) remainder.textContent = 'Вне записи останется ' + plan.remainder + ' мин.';
+      } catch (error) {
+        summary.textContent = error instanceof Error ? error.message : 'Проверьте интервалы.';
+      }
+    };
+    const renumber = () => {
+      const rows = windows.querySelectorAll('fieldset');
+      rows.forEach((row, i) => {
+        row.querySelector('legend')!.textContent = 'Интервал ' + (i+1);
+        const remove = row.querySelector('button')!;
+        remove.hidden = rows.length === 1;
+        remove.setAttribute('aria-label','Удалить интервал ' + (i+1));
+      });
+    };
+    add.hidden = false;
+    add.addEventListener('click', () => {
+      const row = windows.lastElementChild!.cloneNode(true) as HTMLFieldSetElement;
+      row.querySelectorAll('input[type=time]').forEach(input => (input as HTMLInputElement).value = '');
+      row.querySelectorAll('[aria-invalid]').forEach(input => input.removeAttribute('aria-invalid'));
+      windows.append(row);
+      renumber();
+      refresh();
+      row.querySelector('input')!.focus();
+    });
+    windows.addEventListener('click', event => {
+      const button = event.target instanceof Element && event.target.closest('[data-remove]');
+      if (!button || windows.children.length <= 1) return;
+      button.closest('fieldset')!.remove();
+      renumber();
+      refresh();
+      add.focus();
+    });
+    form.addEventListener('input', refresh);
+    renumber();
+    refresh();
+  }
+</script>

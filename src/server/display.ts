@@ -1,16 +1,16 @@
-export function displayDate(date: Date, timezone: string) {
-  return new Intl.DateTimeFormat('ru', {
-    dateStyle:'medium', timeStyle:'short', timeZone:timezone,
-  }).format(date);
+export const MOSCOW_TIME_ZONE = 'Europe/Moscow';
+
+const timestamp = new Intl.DateTimeFormat('ru', {
+  dateStyle:'medium', timeStyle:'short', timeZone:MOSCOW_TIME_ZONE,
+});
+const inputTimestamp = new Intl.DateTimeFormat('sv-SE', {
+  dateStyle:'short', timeStyle:'short', hourCycle:'h23', timeZone:MOSCOW_TIME_ZONE,
+});
+
+export function displayDate(date: Date) {
+  return `${timestamp.format(date)} МСК`;
 }
 
-export function dateInput(date: Date | null, timezone: string) {
-  return date ? new Intl.DateTimeFormat('sv-SE', {
-    timeZone:timezone, dateStyle:'short', timeStyle:'short', hourCycle:'h23',
-  }).format(date).replace(' ','T') : '';
-}
-
-export function utcOffset(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat('en', { timeZone, timeZoneName:'shortOffset' }).formatToParts(date);
-  return parts.find(part => part.type === 'timeZoneName')?.value.replace('GMT','UTC');
+export function dateInput(date: Date | null) {
+  return date ? inputTimestamp.format(date).replace(' ','T') : '';
 }

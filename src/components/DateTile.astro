@@ -1,0 +1,9 @@
+---
+import { MOSCOW_TIME_ZONE } from '@/server/display.ts';
+interface Props { date: Date }
+const { date } = Astro.props;
+const parts = new Intl.DateTimeFormat('ru-RU',{ timeZone:MOSCOW_TIME_ZONE, month:'short', day:'numeric' }).formatToParts(date);
+const day = parts.find(part => part.type === 'day')?.value;
+const month = parts.find(part => part.type === 'month')?.value.replace(/\.$/u,'');
+---
+<span class="meeting-date" aria-hidden="true"><span>{month}</span><strong>{day}</strong></span>

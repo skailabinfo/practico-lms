@@ -1,5 +1,6 @@
 ---
-import { ArrowUpRight, BookOpen, Plus } from 'lucide-react';
+import { BookOpen, Plus } from 'lucide-react';
+import DirectoryRow from '@/components/DirectoryRow.astro';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
@@ -23,24 +24,21 @@ const status = { draft:'Черновик', published:'Опубликован', a
 ---
 <Shell title="Курсы">
   <div class="container page">
-    <header class="page-heading">
+    <header class="page-heading directory-heading">
       <h1>Курсы</h1>
       <p>Создавайте программы и публикуйте уроки для групп.</p>
+      <a class="button quiet directory-create" href="#create-course"><Plus size={16} aria-hidden="true" /> Новый курс</a>
     </header>
     <div class="grid-main">
       <section class="panel stack">
         <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Список курсов</h2></div>
-        {courses.length ? <ul class="list">
-          {courses.map(course => <li class="toolbar">
-            <div class="stack-small">
-              <a class="list-title" href={`/admin/courses/${course.id}`}>{course.title} <ArrowUpRight className="inline" size={15} aria-hidden="true" /></a>
-              {course.description && <p class="meta">{course.description}</p>}
-            </div>
-            <span class:list={['status', { good:course.status === 'published' }]}>{status[course.status]}</span>
-          </li>)}
+        {courses.length ? <ul class="directory-list">
+          {courses.map(course => <DirectoryRow kind="course" id={course.id} href={`/admin/courses/${course.id}`}
+            title={course.title} description={course.description} active={course.status === 'published'}
+            status={status[course.status]} />)}
         </ul> : <p class="empty">Курсов пока нет. Создайте курс и добавьте первый урок.</p>}
       </section>
-      <section class="panel stack">
+      <section class="panel stack create-panel" id="create-course" tabindex="-1">
         <h2>Новый курс</h2>
         <form method="post" class="form">
           <Notice message={issue?.message} error />

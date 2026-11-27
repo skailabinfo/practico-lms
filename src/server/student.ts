@@ -7,7 +7,7 @@ import type { LessonView } from './lesson-views.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
-  id: string; course_id: string; title: string; description: string; group_id: string; timezone: string; consultation_limit: number; has_bookings: boolean;
+  id: string; course_id: string; title: string; description: string; group_id: string; consultation_limit: number; has_bookings: boolean;
 };
 export type CourseOption = { id: string; title: string; group_name: string };
 export type LessonRow = {
@@ -27,16 +27,16 @@ const authorized = `FROM course_assignments a JOIN courses c ON c.id=a.course_id
   JOIN groups g ON g.id=a.group_id JOIN group_memberships m ON m.group_id=g.id`;
 const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
   AND g.status='active' AND c.status='published'`;
-const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.timezone,m.consultation_limit,
+const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,m.consultation_limit,
   EXISTS (SELECT 1 FROM consultation_bookings b WHERE b.group_id=g.id AND b.user_id=m.user_id) AS has_bookings`;
 
 // A personal booking belongs to the group and is visible only to the person who booked it.
 const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.lesson_id,e.cancelled_at,
-    a.id AS assignment_id,g.timezone,c.title AS course_title,false AS personal
+    a.id AS assignment_id,c.title AS course_title,false AS personal
     ${authorized} JOIN course_meetings e ON e.assignment_id=a.id WHERE ${active} AND e.cancelled_at IS NULL
   UNION ALL
   SELECT b.id,'Индивидуальная консультация',s.starts_at,s.ends_at,COALESCE(g.consultation_zoom_url,s.zoom_url),NULL,NULL,
-    a.id,g.timezone,c.title,true
+    a.id,c.title,true
     ${authorized} JOIN consultation_bookings b ON b.group_id=g.id AND b.user_id=m.user_id
     JOIN consultation_slots s ON s.id=b.slot_id WHERE ${active} AND b.cancelled_at IS NULL AND s.closed_at IS NULL`;
 

@@ -6,6 +6,7 @@ interface Props { assignmentId:string; lesson:LessonRow; material:'video'|'notes
 const { assignmentId, lesson, material, inLesson } = Astro.props;
 const checked = lesson.done_materials.includes(material);
 const label = materialLabels[material];
+const actionLabel = checked ? 'Снять отметку' : 'Отметить пройденным';
 ---
 <form method="post" action={`/courses/${assignmentId}`} class="material-mark">
   <input type="hidden" name="action" value="material" />
@@ -14,7 +15,9 @@ const label = materialLabels[material];
   <input type="hidden" name="material" value={material} />
   <input type="hidden" name="done" value={checked ? '0' : '1'} />
   {inLesson && <input type="hidden" name="source" value="lesson" />}
-  <button type="submit" aria-pressed={checked} aria-label={`${label} пройден · урок ${lesson.position}`} title={checked ? 'Снять отметку' : 'Отметить пройденным'}>
+  <button type="submit" aria-pressed={checked}
+    aria-label={inLesson ? undefined : `${label} пройден · урок ${lesson.position}`}
+    title={inLesson ? undefined : actionLabel}>
     <span class="material-box" aria-hidden="true">{checked && <Check size={13} strokeWidth={3} />}</span>
     {inLesson && <span>{checked ? 'Пройдено' : 'Отметить материал пройденным'}</span>}
   </button>

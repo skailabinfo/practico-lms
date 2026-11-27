@@ -1,51 +1,62 @@
 ---
-import { ArrowRight, CalendarDays, Check, BookOpenText, CirclePlay, ListChecks } from 'lucide-react';
+import { ArrowRight, BookOpenText, CalendarDays, ChevronDown, CirclePlay, ListChecks } from 'lucide-react';
 import MaterialMark from './MaterialMark.astro';
-import { materialLabels, lessonSections } from '@/server/lesson-views.ts';
 import WorkshopLink from './WorkshopLink.astro';
+import { materialLabels, lessonSections } from '@/server/lesson-views.ts';
 import type { LessonRow, StudentMeeting } from '@/server/student.ts';
 
-interface Props { lessons: LessonRow[]; assignmentId: string; nextId?: string; meetings: StudentMeeting[]; timezone: string }
-const { lessons, assignmentId, nextId, meetings, timezone } = Astro.props;
+interface Props {
+  lessons: LessonRow[];
+  assignmentId: string;
+  expandedId?: string | null;
+  meetings: StudentMeeting[];
+}
+const { lessons, assignmentId, expandedId, meetings } = Astro.props;
 const byLesson = Map.groupBy(meetings, meeting => meeting.lesson_id);
 const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
 ---
 <ol class="list timeline" aria-label="Уроки курса">
   {lessons.map(lesson => {
-    const highlighted = lesson.id === nextId;
+    const path = `/courses/${assignmentId}/lessons/${lesson.id}`;
     const sessions = byLesson.get(lesson.id) ?? [];
-    const status = lesson.completed_at ? 'Пройден' : lesson.visited_at ? 'В процессе' : 'Доступен';
-    return (
-      <li id={`outline-${lesson.id}`}>
-        <a class:list={['timeline-row', { current:highlighted, completed:lesson.completed_at }]}
-          href={`/courses/${assignmentId}/lessons/${lesson.id}`}>
-          <span class="marker" aria-hidden="true">
-            {lesson.completed_at ? <Check size={19} /> : highlighted ? <ArrowRight size={17} /> : lesson.position}
-          </span>
-          <span>
+    const done = lesson.materials.filter(material => lesson.done_materials.includes(material)).length;
+    const percent = lesson.completed_at ? 100 : Math.round(100 * done / Math.max(lesson.materials.length,1));
+    const status = lesson.completed_at ? 'Пройден' : lesson.visited_at || done > 0 ? 'В процессе' : 'Не начат';
+    return <li id={`outline-${lesson.id}`}>
+      <details class="lesson-disclosure" open={expandedId === lesson.id}>
+        <summary class="timeline-row">
+          <span class="lesson-caption">
             <small class="hint">Урок {lesson.position}</small>
             <span class="lesson-title">{lesson.title}</span>
           </span>
-          <span class:list={['status row-state', { good: lesson.completed_at, pending:highlighted }]}>{status}</span>
-        </a>
-        <div class="lesson-schedule">
-          {sessions.length ? sessions.map(meeting => <WorkshopLink {meeting} {timezone} />)
-            : <span class="workshop-pending"><CalendarDays size={16} aria-hidden="true" />Дата занятия пока не назначена</span>}
+          <span class:list={['lesson-progress',{ completed:lesson.completed_at }]}>
+            <span class="lesson-progress-label"><span>{status}</span>{percent > 0 && <small>{percent}%</small>}</span>
+            <progress value={percent} max="100" aria-label={`Прогресс урока ${lesson.position}`}></progress>
+          </span>
+          <ChevronDown className="lesson-chevron" size={18} aria-hidden="true" />
+        </summary>
+        <div class="lesson-contents">
+          <ul class="program-materials" aria-label={`Разделы урока ${lesson.position}`}>
+            {lessonSections.map(material => {
+              const Icon = icons[material];
+              const available = lesson.materials.includes(material);
+              return <li>
+                <Icon size={16} aria-hidden="true" />
+                {available ? <a href={`${path}?view=${material}`}>{materialLabels[material]}</a>
+                  : <span class="material-name muted">{materialLabels[material]}</span>}
+                {!available ? <span class="material-status">Будет позже</span> : material === 'quiz'
+                  ? <span class="material-status">{lesson.done_materials.includes('quiz') ? 'Сдан' : 'К сдаче'}</span>
+                  : <MaterialMark {assignmentId} {lesson} {material} />}
+              </li>;
+            })}
+          </ul>
+          {!sessions.length && <p class="workshop-pending"><CalendarDays size={16} aria-hidden="true" />Дата занятия пока не назначена</p>}
+          <a class="open-lesson" href={path} aria-label={`Открыть урок ${lesson.position}. ${lesson.title}`}>Открыть урок <ArrowRight size={15} aria-hidden="true" /></a>
         </div>
-        <ul class="program-materials" aria-label={`Разделы урока ${lesson.position}`}>
-          {lessonSections.map(material => {
-            const Icon = icons[material];
-            return <li>
-              <Icon size={16} aria-hidden="true" />
-              {lesson.materials.includes(material) ? <a href={`/courses/${assignmentId}/lessons/${lesson.id}?view=${material}`}>{materialLabels[material]}</a>
-                : <span class="material-name muted">{materialLabels[material]}</span>}
-              {!lesson.materials.includes(material) ? <span class="material-status">Будет позже</span> : material === 'quiz'
-                ? <span class="material-status">{lesson.done_materials.includes('quiz') ? 'Сдан' : 'К сдаче'}</span>
-                : <MaterialMark {assignmentId} {lesson} {material} />}
-            </li>;
-          })}
-        </ul>
-      </li>
-    );
+      </details>
+      {sessions.length > 0 && <div class="lesson-schedule">
+        {sessions.map(meeting => <WorkshopLink {meeting} />)}
+      </div>}
+    </li>;
   })}
 </ol>

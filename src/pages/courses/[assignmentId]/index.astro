@@ -13,6 +13,7 @@ const id = Astro.params.assignmentId;
 if (!isUuid(id)) return inaccessible();
 const userId = Astro.locals.user!.id;
 let notice: string | undefined;
+let expandedId = Astro.url.searchParams.get('lesson');
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const lessonId = field(form,'lesson_id');
@@ -26,7 +27,8 @@ if (Astro.request.method === 'POST') {
     const result = await setMaterialDone(userId,id,lessonId,revision,material,done === '1');
     if (result === 'unavailable') return inaccessible();
     if (result === 'saved') return seeOther(field(form,'source') === 'lesson'
-      ? `${path}?view=${material}#materials` : `/courses/${id}#outline-${lessonId}`);
+      ? `${path}?view=${material}#materials` : `/courses/${id}?lesson=${lessonId}#outline-${lessonId}`);
+    expandedId = lessonId;
     Astro.response.status = 409;
     notice = 'Урок обновился. Проверьте материалы и поставьте отметку еще раз.';
   } else {
@@ -43,35 +45,37 @@ const calendarPath = `/courses/${id}/calendar`;
 <StudentLayout course={assignment} {lessons} {meetings} section="Программа курса" title={assignment.title}>
   <div class="container page">
     <div class="stack">
-      <header class="panel course-overview">
-        <div class="stack-small">
-          <h1>{assignment.title}</h1>
-          {assignment.description && <p class="muted reading">{assignment.description}</p>}
-        </div>
-        <div class="actions">
-          {next ? <form method="post" class="actions">
-            <input type="hidden" name="lesson_id" value={next.id} />
-            <button class="button" type="submit">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
-          </form> : completed > 0 && completed === lessons.length && <p class="status good">Курс пройден</p>}
-          <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>
-        </div>
-      </header>
-      <div class="program-columns">
-      <section class="panel program-panel">
-        <h2>Программа курса</h2>
-        <Notice message={notice} error />
-        {lessons.length
-          ? <Timeline {lessons} {meetings} timezone={assignment.timezone} assignmentId={id} nextId={next?.id} />
-          : <p class="empty">Опубликованных уроков пока нет.</p>}
-      </section>
-      <aside class="program-side">
-        <section class="panel study-progress">
-          <h2><ChartNoAxesColumnIncreasing size={18} aria-hidden="true" /> Мой прогресс</h2>
-          <p class="completion-value">{lessons.length ? Math.round(100 * completed / lessons.length) : 0}<small>%</small></p>
+      <section class="course-summary" aria-label="Обзор курса">
+        <header class="panel course-overview">
+          <div class="stack-small">
+            <h1>{assignment.title}</h1>
+            {assignment.description && <p class="muted reading">{assignment.description}</p>}
+          </div>
+          <div class="actions">
+            {next ? <form method="post" class="actions">
+              <input type="hidden" name="lesson_id" value={next.id} />
+              <button class="button" type="submit">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
+            </form> : completed > 0 && completed === lessons.length && <p class="status good">Курс пройден</p>}
+            <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>
+          </div>
+        </header>
+        <div class="study-progress">
+          <h2><ChartNoAxesColumnIncreasing size={19} aria-hidden="true" /> Мой прогресс</h2>
           <Progress completed={completed} total={lessons.length} />
+          <span class="completion-value">{lessons.length ? Math.round(100 * completed / lessons.length) : 0}<small>%</small></span>
+        </div>
+      </section>
+      <div class:list={['program-columns', {'without-meeting': !meeting}]}>
+        <section class="panel program-panel">
+          <h2>Программа курса</h2>
+          <Notice message={notice} error />
+          {lessons.length
+            ? <Timeline {lessons} {meetings} assignmentId={id} {expandedId} />
+            : <p class="empty">Опубликованных уроков пока нет.</p>}
         </section>
-        <UpcomingMeeting {meeting} workshop={lessons.some(lesson => lesson.id === meeting?.lesson_id)} timezone={assignment.timezone} />
-      </aside>
+        {meeting && <aside class="program-side">
+          <UpcomingMeeting {meeting} workshop={lessons.some(lesson => lesson.id === meeting?.lesson_id)} />
+        </aside>}
       </div>
     </div>
   </div>

@@ -2,6 +2,8 @@
 import '@fontsource-variable/manrope';
 import '@/styles/global.css';
 import '@/styles/learning.css';
+import '@/styles/interactions.css';
+import '@/styles/admin.css';
 import { BookOpen, LogOut, Users } from 'lucide-react';
 import { supportEmail } from '@/server/config.ts';
 
@@ -19,9 +21,9 @@ const workspace = Astro.slots.has('workspace');
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} | Practico</title>
-    <link rel="icon" href="/brand/practico-logo.png" type="image/png" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
   </head>
-  <body>
+  <body class:list={[{'admin-shell': admin && pathname.startsWith('/admin')}]}>
     <a class="skip" href="#main">К содержимому</a>
     {!access && !workspace && <header class="header">
       <div class="container header-inner">

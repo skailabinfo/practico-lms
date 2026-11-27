@@ -30,7 +30,7 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 400;
 }
 ---
-<AccessCard title="Вход в кабинет" description="Используйте email из приглашения.">
+<AccessCard title="Вход в кабинет" description="Используйте email и пароль из приглашения.">
   <form method="post" class="form access-form">
     <Notice message={issue?.message} error />
     <Notice message={!issue && Astro.url.searchParams.has('reset') ? 'Пароль обновлен. Войдите с новым паролем.' : undefined} />

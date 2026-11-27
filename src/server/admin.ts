@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { enqueueAccess } from './mail.ts';
-import { FieldError, field, isUuid, readEmail, readText, readTimezone } from './validation.ts';
+import { MOSCOW_TIME_ZONE } from './display.ts';
+import { FieldError, field, isUuid, readEmail, readText } from './validation.ts';
 
-export type Group = { id: string; name: string; timezone: string; status: 'active' | 'archived' };
+export type Group = { id: string; name: string; status: 'active' | 'archived' };
 export type Course = { id: string; title: string; description: string; status: 'draft' | 'published' | 'archived' };
 
 export async function listGroups(search: string) {
@@ -15,8 +16,7 @@ export async function listGroups(search: string) {
 
 export async function createGroup(form: FormData) {
   const name = readText(form, 'name', 'Название группы');
-  const timezone = readTimezone(field(form, 'timezone').trim());
-  return (await db.query<Group>('INSERT INTO groups (name,timezone) VALUES ($1,$2) RETURNING *', [name,timezone])).rows[0];
+  return (await db.query<Group>('INSERT INTO groups (name,timezone) VALUES ($1,$2) RETURNING *', [name,MOSCOW_TIME_ZONE])).rows[0];
 }
 
 export async function listCourses(published = false) {

@@ -1,3 +1,4 @@
+import { availabilityWindows, splitAvailability } from '../lib/availability.ts';
 import { db, transaction } from './db.ts';
 import { zoomJoinLink } from './meetings.ts';
 import { studentAssignment, type Assignment } from './student.ts';
@@ -90,7 +91,8 @@ export async function groupBookingHistory(groupId:string) {
 }
 
 export async function setConsultationRoom(groupId:string, form:FormData) {
-  const room = zoomJoinLink(readText(form,'room_url','Постоянная ссылка Zoom',1000,false),'room_url');
+  const link = readText(form,'room_url','Постоянная ссылка Zoom',1000,false);
+  const room = link === 'https://zoom.us/test' ? link : zoomJoinLink(link,'room_url');
   const result = await db.query("UPDATE groups SET consultation_zoom_url=$2 WHERE id=$1 AND status='active'",[groupId,room]);
   if (!result.rowCount) throw new FieldError('Группа недоступна.');
 }
@@ -99,12 +101,12 @@ export async function adminSlots(groupId:string) {
   return (await db.query<AdminSlot>(
     `SELECT s.id,s.starts_at,s.ends_at,s.closed_at,b.id AS booking_id,u.name AS participant FROM consultation_slots s
      LEFT JOIN consultation_bookings b ON b.slot_id=s.id AND b.cancelled_at IS NULL
-     LEFT JOIN "user" u ON u.id=b.user_id WHERE s.group_id=$1 ORDER BY s.starts_at DESC,s.id`, [groupId],
+     LEFT JOIN "user" u ON u.id=b.user_id WHERE s.group_id=$1 ORDER BY s.starts_at,s.id`, [groupId],
   )).rows;
 }
 
-export async function writeSlot(hostId:string, groupId:string, timezone:string, form:FormData) {
-  await transaction(async connection => {
+export async function writeSlot(hostId:string, groupId:string, form:FormData) {
+  return transaction(async connection => {
     const action = field(form,'action');
     if (action === 'close-slot' || action === 'cancel-slot-booking') {
       const slotId = field(form,'slot_id');
@@ -121,17 +123,31 @@ export async function writeSlot(hostId:string, groupId:string, timezone:string, 
       await connection.query('UPDATE consultation_bookings SET cancelled_at=now() WHERE slot_id=$1 AND cancelled_at IS NULL',[slotId]);
       return;
     }
-    const start = localDate(field(form,'slot_start'),timezone,'slot_start');
-    const end = localDate(field(form,'slot_end'),timezone,'slot_end');
-    if (!start || start <= new Date()) throw new FieldError('Укажите будущее время начала.', 'slot_start');
-    if (!end || end <= start) throw new FieldError('Окончание должно быть позже начала.', 'slot_end');
+    const slots = action === 'add-availability'
+      ? splitAvailability(availabilityWindows(form), field(form,'duration')).slots
+      : [singleSlot(form)];
     const zoom = zoomJoinLink(field(form,'slot_zoom'));
+    const starts = slots.map(slot => slot.start);
+    const ends = slots.map(slot => slot.end);
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,2))',[hostId]);
     const overlaps = await connection.query(
-      'SELECT 1 FROM consultation_slots WHERE host_id=$1 AND closed_at IS NULL AND starts_at<$3 AND ends_at>$2',[hostId,start,end],
-    );
-    if (overlaps.rowCount) throw new FieldError('На это время у вас уже открыта консультация.');
-    await connection.query('INSERT INTO consultation_slots (host_id,group_id,starts_at,ends_at,zoom_url) VALUES ($1,$2,$3,$4,$5)',
-      [hostId,groupId,start,end,zoom]);
+      `SELECT 1 FROM consultation_slots s JOIN unnest($2::timestamptz[], $3::timestamptz[]) AS new_slot(start_at,end_at)
+       ON s.starts_at < new_slot.end_at AND s.ends_at > new_slot.start_at
+       WHERE s.host_id=$1 AND s.closed_at IS NULL LIMIT 1`, [hostId,starts,ends]);
+    if (overlaps.rowCount) throw new FieldError('Часть времени уже занята консультацией. Измените интервалы и попробуйте снова.');
+    await connection.query(
+      `INSERT INTO consultation_slots (host_id,group_id,starts_at,ends_at,zoom_url)
+       SELECT $1,$2,start_at,end_at,$5 FROM unnest($3::timestamptz[], $4::timestamptz[]) AS new_slot(start_at,end_at)`,
+      [hostId,groupId,starts,ends,zoom]);
+    return slots.length;
   });
+}
+
+// Also accept the original single-slot form from an already open calendar.
+function singleSlot(form:FormData) {
+  const start = localDate(field(form,'slot_start'),'slot_start');
+  const end = localDate(field(form,'slot_end'),'slot_end');
+  if (!start || start <= new Date()) throw new FieldError('Укажите будущее время начала.', 'slot_start');
+  if (!end || end <= start) throw new FieldError('Окончание должно быть позже начала.', 'slot_end');
+  return {start,end};
 }

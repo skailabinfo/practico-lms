@@ -1,8 +1,8 @@
 ---
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Video, ArrowUpRight } from 'lucide-react';
+import { ArrowLeft, CalendarDays, List, Video, ArrowUpRight } from 'lucide-react';
+import CalendarMonthNav from '@/components/CalendarMonthNav.astro';
 import StudentLayout from '@/layouts/StudentLayout.astro';
-import { calendarDay, calendarMonth, dayKey, eventDetailsPath, meetingTime, workshopPath } from '@/server/calendar.ts';
-import { utcOffset } from '@/server/display.ts';
+import { calendarDay, calendarMonth, courseCalendarPath, dayKey, meetingTime, workshopPath, type CalendarView } from '@/server/calendar.ts';
 import { inaccessible } from '@/server/http.ts';
 import { courseMeetings, program } from '@/server/student.ts';
 import { isUuid } from '@/server/validation.ts';
@@ -13,17 +13,17 @@ const userId = Astro.locals.user!.id;
 const [data, meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
 if (!data) return inaccessible();
 const { assignment, lessons } = data;
-const { timezone } = assignment;
-const today = dayKey(new Date(),timezone);
+const today = dayKey(new Date());
 const month = calendarMonth(Astro.url.searchParams.get('month'),today);
-const path = `/courses/${id}/calendar`;
+const view: CalendarView = Astro.url.searchParams.get('view') === 'list' ? 'list' : 'calendar';
+const monthNav = {assignmentId:id, month, currentMonth:today.slice(0,7), view};
 const lessonById = new Map(lessons.map(lesson => [lesson.id,lesson]));
 const allEvents = meetings.map(meeting => ({
   ...meeting,
-  day:dayKey(meeting.starts_at,timezone),
+  day:dayKey(meeting.starts_at),
   key:'meeting-'+meeting.id,
   lesson:lessonById.get(meeting.lesson_id ?? ''),
-  time:meetingTime(meeting.starts_at,meeting.ends_at,timezone),
+  time:meetingTime(meeting.starts_at,meeting.ends_at),
   label:meeting.has_ended ? 'Встреча прошла' : meeting.in_progress ? 'Встреча идет' : 'Онлайн-встреча',
 }));
 const events = allEvents.filter(event => event.day.startsWith(month.month));
@@ -31,7 +31,8 @@ const selectedKey = Astro.url.searchParams.get('event');
 const selected = events.find(event => event.key === selectedKey);
 if (selectedKey && !selected) return inaccessible();
 if (selected?.lesson) return Astro.redirect(workshopPath(id,selected.id));
-const eventUrl = (event:typeof allEvents[number]) => event.lesson ? workshopPath(id,event.id) : eventDetailsPath(id,event.day.slice(0,7),event.key);
+const eventUrl = (event:typeof allEvents[number]) => event.lesson ? workshopPath(id,event.id) : courseCalendarPath(id,event.day.slice(0,7),{view,event:event.key});
+const viewUrl = (target:CalendarView) => courseCalendarPath(id,month.month,{view:target,event:selected?.key});
 const days = Map.groupBy(events,event => event.day);
 const nearest = allEvents.find(event => !event.has_ended);
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
@@ -42,19 +43,19 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
     <a class="crumb" href={`/courses/${id}`}><ArrowLeft size={16} aria-hidden="true" /> {assignment.title}</a>
     <header class="page-heading">
       <h1>Календарь курса</h1>
-      {(assignment.consultation_limit > 0 || assignment.has_bookings) && <div class="actions"><a class="button secondary" href={`/courses/${id}/consultations`}>
+      <div class="toolbar calendar-controls">
+        <nav class="calendar-view-switch" aria-label="Вид расписания">
+          <a href={viewUrl('calendar')} aria-current={view === 'calendar' ? 'page' : undefined}><CalendarDays size={17} aria-hidden="true" />Календарь</a>
+          <a href={viewUrl('list')} aria-current={view === 'list' ? 'page' : undefined}><List size={17} aria-hidden="true" />Список</a>
+        </nav>
+        {(assignment.consultation_limit > 0 || assignment.has_bookings) && <a class="button secondary" href={`/courses/${id}/consultations`}>
         {assignment.consultation_limit > 0 ? 'Запись на консультацию' : 'Мои консультации'}
-      </a></div>}
+        </a>}
+      </div>
     </header>
-    <div class="calendar-layout">
-      <section class="panel month-panel stack-small" aria-labelledby="month-title">
-        <div class="toolbar month-header">
-          <h2 id="month-title">{month.label}</h2>
-          <nav class="actions" aria-label="Месяцы">
-            <a class="icon-button" href={`${path}?month=${month.previous}`} aria-label="Предыдущий месяц"><ChevronLeft size={21} aria-hidden="true" /></a>
-            <a class="icon-button" href={`${path}?month=${month.next}`} aria-label="Следующий месяц"><ChevronRight size={21} aria-hidden="true" /></a>
-          </nav>
-        </div>
+    <div class:list={['calendar-layout',{'calendar-list-layout':view === 'list'}]}>
+      {view === 'calendar' && <section class="panel month-panel stack-small" aria-labelledby="month-title">
+        <CalendarMonthNav {...monthNav} />
         <div class="month-grid">
           {weekdays.map(day => <span class="weekday">{day}</span>)}
           {Array.from({ length:month.offset },() => <span aria-hidden="true"></span>)}
@@ -66,7 +67,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
             const first = events[0];
             const multiple = events.length > 1;
             const dateTarget = multiple ? `#day-${day}` : eventUrl(first);
-            const dateLabel = calendarDay(first.starts_at,timezone) + ' · ' + (multiple ? `Занятий: ${events.length}` : first.title);
+            const dateLabel = calendarDay(first.starts_at) + ' · ' + (multiple ? `Занятий: ${events.length}` : first.title);
             return <div class:list={['month-day',status,{'selected-day':selected?.day === day}]}>
               <a class="month-date-link" href={dateTarget} aria-label={dateLabel} aria-current={day === today ? 'date' : undefined}>
                 {date}<span class="calendar-dot" aria-hidden="true"></span>
@@ -74,33 +75,30 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
               <div class="month-preview">
                 {events.slice(0,2).map(event => <a class="month-chip is-meeting"
                   href={eventUrl(event)} title={event.title}>{event.title}</a>)}
-                {events.length > 2 && <a href={`#day-${day}`} aria-label={`Все занятия за ${calendarDay(first.starts_at,timezone)}`}>+{events.length-2}</a>}
+                {events.length > 2 && <a href={`#day-${day}`} aria-label={`Все занятия за ${calendarDay(first.starts_at)}`}>+{events.length-2}</a>}
               </div>
             </div>;
           })}
           {Array.from({ length:trailingDays },() => <span aria-hidden="true"></span>)}
         </div>
-        {month.month !== today.slice(0,7) && <a class="crumb" href={path}>Текущий месяц</a>}
-      </section>
+      </section>}
       <div class="calendar-agenda stack">
         {selected && <section class="panel event-details stack-small" id="event-details" tabindex="-1" aria-labelledby="event-title">
           <div class="toolbar"><p class="meeting-label">{selected.label}</p>
-            <a class="crumb" href={`${path}?month=${month.month}#day-${selected.day}`}>К программе</a></div>
+            <a class="crumb" href={`${courseCalendarPath(id,month.month,{view})}#day-${selected.day}`}>К программе</a></div>
           <h2 id="event-title">{selected.title}</h2>
-          <p class="event-when">{calendarDay(selected.starts_at,timezone)} · {selected.time} <small>{utcOffset(selected.starts_at,timezone)}</small></p>
+          <p class="event-when">{calendarDay(selected.starts_at)} · {selected.time}</p>
           {selected.lesson && <p class="hint">Урок · <a href={`/courses/${id}/lessons/${selected.lesson.id}`}>{selected.lesson.title}</a></p>}
           {!selected.has_ended && (selected.zoom_url ? <div class="actions"><a class="button" href={selected.zoom_url} target="_blank" rel="noopener noreferrer">
               Открыть Zoom <ArrowUpRight size={16} aria-hidden="true" /></a></div>
             : <p class="hint">Ссылка на встречу пока не добавлена.</p>)}
         </section>}
-        <section class="panel agenda-panel stack" aria-labelledby="agenda-title">
-          <div class="toolbar">
-            <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2 id="agenda-title">Программа</h2></div>
-            {nearest && !nearest.day.startsWith(month.month) && <a class="button secondary" href={eventUrl(nearest)}>К ближайшему занятию</a>}
-          </div>
+        <section class="panel agenda-panel stack" aria-labelledby={view === 'list' ? 'month-title' : 'agenda-title'}>
+          {view === 'list' ? <CalendarMonthNav {...monthNav} /> :
+            <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2 id="agenda-title">Программа</h2></div>}
           {days.size ? <div class="stack agenda-days">
             {[...days].map(([day,entries]) => <section class="agenda-day stack-small" id={`day-${day}`} tabindex="-1">
-              <h3 class="agenda-date">{calendarDay(entries[0].starts_at,timezone)}</h3>
+              <h3 class="agenda-date">{calendarDay(entries[0].starts_at)}</h3>
               <ul class="list">
                 {entries.map(event => <li class="agenda-item">
                   <span class="event-icon is-meeting" aria-hidden="true"><Video size={19} /></span>
@@ -113,6 +111,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
               </ul>
             </section>)}
           </div> : <p class="empty">В этом месяце занятий пока нет.</p>}
+          {nearest && !nearest.day.startsWith(month.month) && <div class="actions"><a class="button secondary" href={eventUrl(nearest)}>К ближайшему занятию</a></div>}
         </section>
       </div>
     </div>

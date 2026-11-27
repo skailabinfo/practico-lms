@@ -1,5 +1,5 @@
 ---
-import { ExternalLink, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 interface Props { videoId: string; title: string }
 const { videoId, title } = Astro.props;
 const youtube = `https://www.youtube.com/watch?v=${videoId}`;
@@ -17,9 +17,6 @@ const player = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel
       allow="accelerometer; autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen
       referrerpolicy="strict-origin-when-cross-origin"></iframe>
   </div>
-  <a class="video-external" href={youtube} target="_blank" rel="noopener noreferrer">
-    Открыть на YouTube <ExternalLink size={15} aria-hidden="true" />
-  </a>
 </div>
 
 <script>

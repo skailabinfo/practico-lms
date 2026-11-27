@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { buildQuiz, gradeQuiz, publicQuiz } from '../src/server/quiz.ts';
 import { renderNotes } from '../src/server/notes.ts';
 import { renderMarkdown } from '../src/server/markdown.ts';
-import { calendarMonth, dayKey } from '../src/server/calendar.ts';
+import { dateInput, displayDate } from '../src/server/display.ts';
+import { calendarMonth, dayKey, meetingTime } from '../src/server/calendar.ts';
 import { FieldError, localDate, normalizeEmail, youtubeId } from '../src/server/validation.ts';
 
 test('quiz public data omits answers and scores all submitted options on the server', () => {
@@ -33,12 +34,33 @@ test('YouTube sources allow only approved hosts and canonical video IDs', () => 
   assert.throws(() => youtubeId('https://youtube.com.example.test/watch?v=dQw4w9WgXcQ'), FieldError);
 });
 
-test('dates use the group zone and reject invalid or ambiguous clock times', () => {
-  assert.equal(localDate('2026-12-15T10:00','Asia/Jerusalem')?.toISOString(),'2026-12-15T08:00:00.000Z');
-  assert.equal(localDate('2026-12-15T10:00','Europe/Moscow')?.toISOString(),'2026-12-15T07:00:00.000Z');
-  assert.throws(() => localDate('2026-02-31T10:00','UTC'), FieldError);
-  assert.throws(() => localDate('2026-11-01T01:30','America/New_York'), FieldError);
-  assert.throws(() => localDate('2026-03-08T02:30','America/New_York'), FieldError);
+test('existing meetings keep their instant and round-trip through the Moscow admin form', () => {
+  const start = new Date('2026-11-30T18:00:00+02:00');
+  const end = new Date('2026-11-30T19:30:00+02:00');
+  assert.equal(meetingTime(start,end),'19:00 – 20:30 МСК');
+  assert.match(displayDate(start), /19:00 МСК$/);
+  assert.equal(dateInput(start),'2026-11-30T19:00');
+  assert.equal(localDate(dateInput(start))?.toISOString(),start.toISOString());
+  assert.equal(localDate('2026-07-15T10:00')?.toISOString(),'2026-07-15T07:00:00.000Z');
+  assert.equal(localDate('2026-12-15T10:00')?.toISOString(),'2026-12-15T07:00:00.000Z');
+});
+
+test('Moscow inputs reject invalid, skipped and ambiguous times', () => {
+  assert.equal(localDate(''),null);
+  assert.equal(dateInput(null),'');
+  assert.throws(() => localDate('2026-02-31T10:00'), FieldError);
+  assert.throws(() => localDate('2011-03-27T02:30'), FieldError);
+  assert.throws(() => localDate('2014-10-26T01:30'), FieldError);
+});
+
+test('a meeting crossing Moscow midnight includes the end date', () => {
+  const start = new Date('2026-11-30T20:45:00Z');
+  const end = new Date('2026-11-30T21:15:00Z');
+  assert.equal(dayKey(start),'2026-11-30');
+  assert.equal(dayKey(end),'2026-12-01');
+  assert.equal(dateInput(end),'2026-12-01T00:15');
+  assert.match(meetingTime(start,end),/^23:45 – .*1 декабря.*00:15 МСК$/);
+  assert.equal(dayKey(new Date('2026-12-31T21:00:00Z')),'2027-01-01');
 });
 
 test('email normalization preserves plus aliases', () => {
@@ -59,8 +81,8 @@ test('HTML notes retain author styles inside a restricted document and strip act
   assert.doesNotMatch(notes, /<script|<base|<iframe|onclick=|href="javascript:/);
 });
 
-test('calendar uses group-local dates and starts each month on the correct weekday', () => {
-  assert.equal(dayKey(new Date('2026-11-27T22:30:00Z'),'Asia/Jerusalem'),'2026-11-28');
+test('calendar uses Moscow dates and starts each month on the correct weekday', () => {
+  assert.equal(dayKey(new Date('2026-11-27T21:30:00Z')),'2026-11-28');
   const november = calendarMonth('2026-11','2026-11-28');
   assert.equal(november.offset,6);
   assert.equal(november.days.length,30);

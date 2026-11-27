@@ -1,3 +1,5 @@
+import { dateInput } from './display.ts';
+
 export class FieldError extends Error {
   field?: string;
 
@@ -52,15 +54,7 @@ export function youtubeId(value: string) {
   throw new FieldError('Вставьте ссылку на видео YouTube.', 'video');
 }
 
-export function readTimezone(value: string) {
-  if (value === 'UTC' || /^[A-Za-z_]+(?:\/[A-Za-z_+\d-]+)+$/.test(value)) {
-    try { return new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone; }
-    catch { /* The group needs a known IANA zone. */ }
-  }
-  throw new FieldError('Введите часовой пояс IANA, например Asia/Jerusalem.', 'timezone');
-}
-
-export function localDate(value: string, timezone: string, fieldName = 'opens_at') {
+export function localDate(value: string, fieldName = 'opens_at') {
   if (!value) return null;
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
     throw new FieldError('Укажите дату и время.', fieldName);
@@ -69,18 +63,15 @@ export function localDate(value: string, timezone: string, fieldName = 'opens_at
   if (Number.isNaN(utc.getTime()) || utc.toISOString().slice(0,16) !== value || utc.getUTCFullYear() < 2000) {
     throw new FieldError('Укажите действительную дату.', fieldName);
   }
-  const formatter = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: timezone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23',
-  });
   const offsets = [-86400000, 0, 86400000].map(shift => {
     const probe = new Date(utc.getTime() + shift);
-    const local = formatter.format(probe).replace(' ', 'T');
+    const local = dateInput(probe);
     return new Date(`${local}Z`).getTime() - probe.getTime();
   });
   const matches = [...new Set(offsets)].map(offset => new Date(utc.getTime() - offset))
-    .filter(date => formatter.format(date).replace(' ', 'T') === value);
+    .filter(date => dateInput(date) === value);
   if (matches.length !== 1) {
-    throw new FieldError('В часовом поясе группы это время пропущено или повторяется. Выберите другое время.', fieldName);
+    throw new FieldError('В московском часовом поясе это время пропущено или повторяется. Выберите другое время.', fieldName);
   }
   return matches[0];
 }

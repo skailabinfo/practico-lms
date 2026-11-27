@@ -1,10 +1,10 @@
 ---
-import { Check, Video } from 'lucide-react';
+import { CalendarClock, CalendarX, Check, Video } from 'lucide-react';
 import { randomUUID } from 'node:crypto';
+import DateTile from '@/components/DateTile.astro';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import Notice from '@/components/Notice.astro';
 import { calendarDay, dayKey, meetingTime } from '@/server/calendar.ts';
-import { utcOffset } from '@/server/display.ts';
 import { bookingStatus, changeBooking, consultationCalendar } from '@/server/consultations.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { studentAssignment } from '@/server/student.ts';
@@ -33,31 +33,33 @@ if (Astro.request.method === 'POST') {
 const assignment = await studentAssignment(userId,id);
 if (!assignment || (!assignment.consultation_limit && !assignment.has_bookings)) return inaccessible();
 const {available,history,remaining} = await consultationCalendar(userId,assignment);
-const days = Map.groupBy(available,slot => dayKey(slot.starts_at,assignment.timezone));
+const days = Map.groupBy(available,slot => dayKey(slot.starts_at));
 const now = Date.now();
 const bookedId = Astro.url.searchParams.get('booked');
 const cancelId = Astro.url.searchParams.get('cancel');
-const date = (start:Date,end:Date) => calendarDay(start,assignment.timezone)+' · '+meetingTime(start,end,assignment.timezone);
+const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(start,end);
 ---
 <StudentLayout course={assignment} section="Консультации" title="Консультации">
   <div class="container page">
-    <header class="page-heading"><div class="toolbar"><h1>Консультации</h1><span class="status pending">Доступно {remaining} из {assignment.consultation_limit}</span></div></header>
+    <header class="page-heading consultation-heading"><div class="toolbar"><h1>Консультации</h1><span class="consultation-count"><CalendarClock size={18} aria-hidden="true" />Доступно {remaining} из {assignment.consultation_limit}</span></div></header>
     <div class="stack">
       <Notice message={issue?.message} error />
       {history.length > 0 && <section class="panel stack-small" id="my-bookings" tabindex="-1"><h2>Мои записи</h2>
         <ul class="list booking-list">{history.map(item => {
-          const booked = bookedId === item.booking_id && item.ends_at.getTime() > now;
-          const confirming = cancelId === item.booking_id && item.starts_at.getTime() > now;
+          const active = item.ends_at.getTime() > now;
+          const canCancel = item.starts_at.getTime() > now;
+          const booked = bookedId === item.booking_id && active;
+          const confirming = cancelId === item.booking_id && canCancel;
           const anchor = `booking-${item.booking_id}`;
           return <li id={anchor} tabindex="-1" class:list={['booking-entry',{'just-booked':booked}]}>
             {booked && <p class="booking-success" role="status"><Check size={18} aria-hidden="true" />Вы записаны на консультацию</p>}
-            <div class="toolbar"><strong><time datetime={item.starts_at.toISOString()}>{date(item.starts_at,item.ends_at)}</time> <small>{utcOffset(item.starts_at,assignment.timezone)}</small></strong>
+            <div class="toolbar booking-date-row"><DateTile date={item.starts_at} /><strong><time datetime={item.starts_at.toISOString()}>{date(item.starts_at,item.ends_at)}</time></strong>
               <span class="status">{bookingStatus(item,now)}</span></div>
-            {item.ends_at.getTime() > now && <div class="actions">
-              {item.zoom_url ? <a class="button" href={item.zoom_url} target="_blank" rel="noopener noreferrer"><Video size={16} aria-hidden="true" /> Открыть Zoom</a>
-                : <p class="hint">Ссылка Zoom появится здесь, когда ее добавит организатор.</p>}
-              {item.starts_at.getTime() > now && !confirming && <form method="get" action={path+'#'+anchor}>
-                <button type="submit" class="booking-cancel" name="cancel" value={item.booking_id}>Отменить запись</button>
+            {active && !item.zoom_url && <p class="hint booking-zoom-hint">Ссылка Zoom появится здесь, когда ее добавит организатор.</p>}
+            {active && (item.zoom_url || (canCancel && !confirming)) && <div class="actions booking-actions">
+              {item.zoom_url && <a class="button" href={item.zoom_url} target="_blank" rel="noopener noreferrer"><Video size={16} aria-hidden="true" /> Открыть Zoom</a>}
+              {canCancel && !confirming && <form method="get" action={path+'#'+anchor}>
+                <button type="submit" class="button quiet booking-cancel" name="cancel" value={item.booking_id}><CalendarX size={16} aria-hidden="true" />Отменить запись</button>
               </form>}
             </div>}
             {confirming && <section class="cancel-confirm" aria-labelledby={anchor+'-title'}>
@@ -74,17 +76,17 @@ const date = (start:Date,end:Date) => calendarDay(start,assignment.timezone)+' �
           </li>;
         })}</ul>
       </section>}
-      {(remaining > 0 || !history.length) && <section class="panel stack-small">
+      {(remaining > 0 || !history.length) && <section class="panel stack-small consultation-section">
         <h2>Запись на консультацию</h2>
         {remaining > 0 && available.length > 0 ? choosing ? <form method="post" action={path} id="choose-time" class="slot-picker">
           <input type="hidden" name="action" value="book" /><input type="hidden" name="request_id" value={randomUUID()} />
           <fieldset>
             <legend>Выберите дату и время</legend>
             {[...days].map(([day,slots]) => <div class="slot-day" role="group" aria-labelledby={`slots-${day}`}>
-              <h3 id={`slots-${day}`}>{calendarDay(slots[0].starts_at,assignment.timezone)}</h3>
+              <h3 id={`slots-${day}`}>{calendarDay(slots[0].starts_at)}</h3>
               <div class="slot-options">{slots.map(slot => <label class="slot-option">
                 <input type="radio" name="slot_id" value={slot.id} required />
-                <span>{meetingTime(slot.starts_at,slot.ends_at,assignment.timezone)} <small>{utcOffset(slot.starts_at,assignment.timezone)}</small></span>
+                <span>{meetingTime(slot.starts_at,slot.ends_at)}</span>
               </label>)}</div>
             </div>)}
           </fieldset>

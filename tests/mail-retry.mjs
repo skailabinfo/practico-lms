@@ -90,8 +90,8 @@ try {
   await post(admin,'/login',{
     email:process.env.ADMIN_EMAIL ?? 'admin@practico.test', password:process.env.ADMIN_PASSWORD ?? 'Local-practico-123',
   });
-  const groupA = await post(admin,'/admin/groups',{ name:`Проверка SMTP ${tag}`,timezone:'UTC' });
-  const groupB = await post(admin,'/admin/groups',{ name:`Повтор SMTP ${tag}`,timezone:'UTC' });
+  const groupA = await post(admin,'/admin/groups',{ name:`Проверка SMTP ${tag}` });
+  const groupB = await post(admin,'/admin/groups',{ name:`Повтор SMTP ${tag}` });
   const course = await post(admin,'/admin/courses',{ title:'Локальная проверка SMTP' });
   const courseId = course.split('/').at(-1);
   await post(admin,`${course}/lessons/new`,{ action:'publish',title:'Тестовый урок',notes_format:'markdown',notes:'## Материал' });

@@ -4,11 +4,11 @@ import { FieldError, field, isUuid, localDate, readText } from './validation.ts'
 export type Meeting = {
   id: string; title: string; starts_at: Date; ends_at: Date; zoom_url: string | null; cancelled_at: Date | null; lesson_id: string | null;
 };
-type Schedule = { id: string; group_id: string; name: string; timezone: string; status: string; consultation_zoom_url: string | null };
+type Schedule = { id: string; group_id: string; name: string; status: string; consultation_zoom_url: string | null };
 
 export async function courseSchedules(courseId: string) {
   return (await db.query<Schedule>(
-    `SELECT a.id,a.group_id,g.name,g.timezone,g.consultation_zoom_url,a.status FROM course_assignments a JOIN groups g ON g.id=a.group_id
+    `SELECT a.id,a.group_id,g.name,g.consultation_zoom_url,a.status FROM course_assignments a JOIN groups g ON g.id=a.group_id
      WHERE a.course_id=$1 AND a.status<>'archived' AND g.status='active' ORDER BY g.name,a.id`, [courseId],
   )).rows;
 }
@@ -39,12 +39,12 @@ export async function writeMeeting(courseId: string, form: FormData) {
   const action = field(form,'action');
   if (!isUuid(assignmentId) || (id && !isUuid(id))) throw new FieldError('Выберите расписание группы.');
   return transaction(async connection => {
-    const { rows:[schedule] } = await connection.query<{ timezone:string }>(
-      `SELECT g.timezone FROM course_assignments a JOIN groups g ON g.id=a.group_id
+    const schedule = await connection.query(
+      `SELECT 1 FROM course_assignments a JOIN groups g ON g.id=a.group_id
        JOIN courses c ON c.id=a.course_id WHERE a.id=$1 AND a.course_id=$2
        AND a.status<>'archived' AND g.status='active' AND c.status<>'archived' FOR SHARE OF a,g,c`, [assignmentId,courseId],
     );
-    if (!schedule) throw new FieldError('Расписание группы недоступно.');
+    if (!schedule.rowCount) throw new FieldError('Расписание группы недоступно.');
     if (action === 'cancel') {
       const result = await connection.query(
         'UPDATE course_meetings SET cancelled_at=COALESCE(cancelled_at,now()) WHERE id=$1 AND assignment_id=$2',
@@ -55,8 +55,8 @@ export async function writeMeeting(courseId: string, form: FormData) {
     }
     if (action !== 'save') throw new FieldError('Выберите действие с встречей.');
     const title = readText(form,'title','Название встречи');
-    const start = localDate(field(form,'starts_at'),schedule.timezone,'starts_at');
-    const end = localDate(field(form,'ends_at'),schedule.timezone,'ends_at');
+    const start = localDate(field(form,'starts_at'),'starts_at');
+    const end = localDate(field(form,'ends_at'),'ends_at');
     if (!start) throw new FieldError('Укажите начало встречи.', 'starts_at');
     if (!end || end <= start) throw new FieldError('Окончание должно быть позже начала.', 'ends_at');
     const zoom = zoomJoinLink(readText(form,'zoom_url','Ссылка Zoom',1000,false));

@@ -1,5 +1,7 @@
-export function dayKey(date: Date, timezone: string) {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone:timezone,dateStyle:'short' }).format(date);
+import { MOSCOW_TIME_ZONE } from './display.ts';
+
+export function dayKey(date: Date) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone:MOSCOW_TIME_ZONE,dateStyle:'short' }).format(date);
 }
 
 export function calendarMonth(value: string | null, today: string) {
@@ -17,21 +19,25 @@ export function calendarMonth(value: string | null, today: string) {
   };
 }
 
-export const calendarDay = (date: Date, timezone: string) => {
-  const sameYear = dayKey(date,timezone).slice(0,4) === dayKey(new Date(),timezone).slice(0,4);
-  return new Intl.DateTimeFormat('ru',{ timeZone:timezone,weekday:'long',day:'numeric',month:'long',year:sameYear ? undefined : 'numeric' }).format(date);
+export const calendarDay = (date: Date) => {
+  const sameYear = dayKey(date).slice(0,4) === dayKey(new Date()).slice(0,4);
+  return new Intl.DateTimeFormat('ru',{ timeZone:MOSCOW_TIME_ZONE,weekday:'long',day:'numeric',month:'long',year:sameYear ? undefined : 'numeric' }).format(date);
 };
-export const calendarTime = (date: Date, timezone: string) =>
-  new Intl.DateTimeFormat('ru',{ timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23' }).format(date);
-export function meetingTime(start: Date, end: Date, timezone: string) {
-  const finish = dayKey(start,timezone) === dayKey(end,timezone)
-    ? calendarTime(end,timezone) : `${calendarDay(end,timezone)}, ${calendarTime(end,timezone)}`;
-  return `${calendarTime(start,timezone)} – ${finish}`;
+export const calendarTime = (date: Date) =>
+  new Intl.DateTimeFormat('ru',{ timeZone:MOSCOW_TIME_ZONE,hour:'2-digit',minute:'2-digit',hourCycle:'h23' }).format(date);
+export function meetingTime(start: Date, end: Date) {
+  const finish = dayKey(start) === dayKey(end)
+    ? calendarTime(end) : `${calendarDay(end)}, ${calendarTime(end)}`;
+  return `${calendarTime(start)} – ${finish} МСК`;
 }
 
-export function eventDetailsPath(assignmentId: string, month: string, key: string) {
-  const query = new URLSearchParams({month,event:key});
-  return `/courses/${assignmentId}/calendar?${query}#event-details`;
+export type CalendarView = 'calendar' | 'list';
+
+export function courseCalendarPath(assignmentId: string, month: string, options: { view?: CalendarView; event?: string } = {}) {
+  const query = new URLSearchParams({month});
+  if (options.view === 'list') query.set('view','list');
+  if (options.event) query.set('event',options.event);
+  return `/courses/${assignmentId}/calendar?${query}${options.event ? '#event-details' : ''}`;
 }
 
 export function workshopPath(assignmentId: string, meetingId: string) {

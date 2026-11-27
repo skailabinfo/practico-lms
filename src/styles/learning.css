@@ -36,7 +36,6 @@
 .video-play:hover { color:var(--color-white); text-decoration:none; }
 .video-play svg { box-sizing:content-box; padding:21px; background:var(--color-action); border-radius:50%; }
 .video-play:hover svg { background:var(--color-action-hover); }
-.video-external { display:inline-flex; min-height:44px; align-items:center; gap:8px; font-size:.875rem; font-weight:620; margin-top:5px; }
 .result-summary { background:var(--color-green-soft); padding:18px; border-radius:14px; }
 .result-summary .status { background:var(--color-white); }
 .lesson-view .quiz { max-width:760px; }
@@ -63,12 +62,7 @@
 .agenda-item h4 { font-size:1rem; font-weight:690; line-height:1.32; }
 .event-icon { width:40px; height:40px; background:var(--color-canvas); color:var(--color-muted); border-radius:12px; display:grid; place-items:center; }
 .event-icon.is-meeting { background:var(--color-blue-soft); color:var(--color-action); }
-.schedule-group { margin-bottom:20px; }
 .meeting-shortcut { width:fit-content; min-height:44px; display:inline-flex; align-items:center; gap:7px; font-size:.875rem; font-weight:630; }
-#lesson-meetings, #meeting-form { scroll-margin-block-start:16px; }
-.schedule-group .actions { align-items:end; }
-.schedule-group .field { flex:1 1 220px; }
-.schedule-group p { align-self:center; }
 .review-lesson { width:min(100%,900px); margin-inline:auto; }
 .review-lesson .crumb { margin-bottom:0; }
 .review-actions { padding:14px 18px; }
@@ -89,3 +83,38 @@
   .agenda-item { grid-template-columns:36px minmax(0,1fr); }
   .agenda-item .button { grid-column:2; justify-self:start; }
 }
+
+/* Keep the administrator preview and the participant lesson visually aligned. */
+.lesson-page .lesson-materials { padding: clamp(14px,1.5vw,24px); }
+.lesson-page .lesson-views, .calendar-view-switch {
+  width: fit-content; max-width: 100%; background: var(--color-canvas);
+  border: 1px solid var(--color-line); border-radius: 12px; padding: 3px; gap: 2px;
+}
+.lesson-page .lesson-views a, .calendar-view-switch a { min-height: 44px; border: 0; border-radius: 9px; padding: 6px 12px; font-size: .875rem; }
+.lesson-page .lesson-views a[aria-current], .calendar-view-switch a[aria-current] { color: var(--color-action); background: var(--color-white); box-shadow: 0 1px 4px var(--color-line); }
+.lesson-page .lesson-view { padding: 18px 0 0; }
+.lesson-page .video-stage { border-radius: 13px; }
+.lesson-page .video-cover {
+  background-color: var(--color-action-hover); background-size: cover; background-position: 42% 58%;
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--ink-blue) 30%,transparent),color-mix(in srgb,var(--ink-blue) 83%,transparent)), url('/brand/access-folds.webp');
+  background-blend-mode: normal, luminosity;
+}
+.lesson-page .video-play { place-content: center; width: 100%; height: 100%; }
+.lesson-page .video-play svg { background: var(--color-white); color: var(--color-action); padding: 18px; box-shadow: 0 6px 24px var(--color-line); }
+.lesson-page .video-play:focus-visible { outline-offset: -5px; }
+.lesson-page .quiz fieldset { padding: 14px 0 18px; border: 0; border-bottom: 1px solid var(--color-line); border-radius: 0; }
+.lesson-page .quiz legend { font-weight: 690; font-size: 1.03rem; }
+.lesson-page .option { border-radius: 11px; padding: 12px 14px; }
+.lesson-page .option:has(:checked) { border-color: var(--color-action); }
+.lesson-page .result-summary { padding: 24px; background: var(--color-green-soft); }
+.lesson-page .result-score { font-size: 2.25rem; }
+@media (max-width:480px) {
+  .lesson-page .lesson-views a { padding-inline: 6px; gap: 4px; font-size: .8125rem; }
+  .lesson-page .lesson-views { width: 100%; justify-content: space-around; }
+}
+.meeting-date { flex: none; display: grid; justify-items: center; min-width: 57px; padding: 6px 8px 8px; border-radius: 12px; border: 1px solid var(--surface-edge); background: var(--color-canvas); color: var(--ink-blue); }
+.meeting-date span { font-size: .665rem; font-weight: 760; text-transform: uppercase; letter-spacing: .055em; color: var(--color-action); }
+.meeting-date strong { font-variant-numeric: tabular-nums; font-size: 1.65rem; font-weight: 660; letter-spacing: -.055em; line-height: 1.08; }
+.calendar-view-switch { display: inline-flex; }
+.calendar-view-switch a { display: inline-flex; align-items: center; gap: 8px; color: var(--color-muted); font-weight: 640; }
+.calendar-view-switch a:hover { text-decoration: none; color: var(--color-action); }

@@ -4,7 +4,7 @@ import type { Assignment, CourseOption, LessonRow, StudentMeeting } from '@/serv
 import WorkshopLink from './WorkshopLink.astro';
 import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
 
-type Course = Pick<Assignment,'id'|'title'|'timezone'|'consultation_limit'|'has_bookings'>;
+type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
 interface Props {
   course?: Course;
   courses: CourseOption[];
@@ -41,7 +41,7 @@ const base = course && `/courses/${course.id}`;
           <details open data-outline-key={`practico:outline:${course.id}:${lesson.id}`}>
             <summary aria-label={`Разделы урока ${lesson.position}`}><ChevronDown className="outline-chevron" size={14} aria-hidden="true" /></summary>
             <ul class="nav-materials">
-              {byLesson.get(lesson.id)?.map(meeting => <li><WorkshopLink {meeting} timezone={course.timezone} compact current={meeting.id === workshopId} /></li>)}
+              {byLesson.get(lesson.id)?.map(meeting => <li><WorkshopLink {meeting} compact current={meeting.id === workshopId} /></li>)}
               {lessonSections.map(material => {
                 const Icon = icons[material];
                 return <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>

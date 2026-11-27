@@ -79,7 +79,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         <h1>{content.title}</h1>
       </header>
       {workshops.length > 0 && <nav class="lesson-workshops" aria-label="Воркшопы урока">
-        {workshops.map(meeting => <WorkshopLink {meeting} timezone={assignment.timezone} />)}
+        {workshops.map(meeting => <WorkshopLink {meeting} />)}
       </nav>}
       <LessonMaterials title={content.title} path={path} videoId={content.video_id} notes={content.notes}
         format={content.notes_format} views={views} selected={selected}>
