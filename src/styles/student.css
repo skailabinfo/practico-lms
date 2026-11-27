@@ -82,15 +82,45 @@
 .program-side { display: grid; gap: var(--study-gap); }
 .course-summary { border: 1px solid var(--surface-edge); border-radius: 22px; background: var(--color-white); box-shadow: var(--surface-shadow); }
 .study-shell .course-summary .course-overview { border-radius: 21px 21px 0 0; box-shadow: none; }
+.study-shell .course-summary .course-overview:only-child { border-radius: inherit; }
 .study-shell .course-overview h1 { font-weight: 640; font-size: clamp(2rem,3.65vw,3.8rem); letter-spacing: -.055em; text-wrap: balance; }
 .study-shell .course-overview .muted { font-size: clamp(.92rem,1.1vw,1.05rem); line-height: 1.65; }
-.study-progress { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 14px clamp(14px,2.2vw,32px); padding: 18px clamp(22px,3.5vw,54px); }
-.study-shell .study-progress h2 { display: flex; gap: 9px; align-items: center; font-size: .95rem; font-weight: 680; letter-spacing: -.02em; }
-.study-progress h2 svg { color: var(--color-action); flex: none; }
-.study-progress .progress-block { grid-template-columns: auto minmax(55px,1fr); align-items: center; gap: 16px; font-size: .8125rem; }
-.study-progress progress { max-width: 440px; justify-self: end; }
-.completion-value { font-size: clamp(1.55rem,2.4vw,2rem); font-weight: 660; line-height: 1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
-.completion-value small { font-size: .65em; margin-left: 2px; color: var(--color-muted); }
+.study-progress {
+  --progress-ink: var(--color-action);
+  grid-template-columns: minmax(0,1fr) auto;
+  grid-template-areas: "heading percent" "count percent" "bar bar";
+  align-items: baseline;
+  gap: 3px 16px;
+  padding: 18px clamp(22px,3.5vw,54px) 22px;
+}
+.study-shell .study-progress h2 {
+  grid-area: heading;
+  color: var(--color-ink);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.study-progress p { grid-area: count; font-size: .8125rem; }
+.study-progress .completion-value {
+  grid-area: percent;
+  align-self: center;
+  color: var(--progress-ink);
+  font-size: clamp(1.5rem,2.4vw,1.875rem);
+  font-weight: 680;
+  line-height: 1;
+  letter-spacing: -.045em;
+  font-variant-numeric: tabular-nums;
+}
+.study-progress .completion-value small { margin-left: 2px; font-size: .64em; }
+.study-shell .study-progress progress {
+  grid-area: bar;
+  height: 8px;
+  margin-top: 7px;
+  background: var(--color-blue-soft);
+  color: var(--progress-ink);
+}
+.study-progress.is-complete { --progress-ink: var(--color-green); }
+.study-progress progress::-webkit-progress-value { background: var(--progress-ink); }
+.study-progress progress::-moz-progress-bar { background: var(--progress-ink); }
 .program-columns.without-meeting { grid-template-columns: minmax(0,1fr); }
 .study-shell .upcoming-meeting { background: var(--color-white); border-color: var(--surface-edge); border-radius: 20px; padding: clamp(18px,1.9vw,30px); gap: 18px; box-shadow: var(--surface-shadow); }
 .meeting-mast { display: flex; align-items: center; gap: 13px; }
@@ -356,9 +386,6 @@
 .study-shell .lesson-title { font-size: clamp(.96rem,1.15vw,1.06rem); line-height: 1.42; }
 .study-shell .program-panel .timeline > li { padding-block: 8px; }
 @media (max-width:1000px) {
-  .study-progress { grid-template-columns: 1fr auto; gap: 10px; }
-  .study-progress .progress-block { grid-column: 1 / -1; grid-row: 2; }
-  .study-progress progress { max-width: none; }
   .program-side { grid-row: 1; }
 }
 @media (max-width:700px) {
@@ -367,8 +394,7 @@
 }
 @media (max-width:480px) {
   .study-shell .course-overview .actions > :is(a,form), .study-shell .course-overview form .button { width: 100%; }
-  .study-progress { padding: 16px 20px; }
-  .study-shell .study-progress h2 { font-size: .9rem; }
+  .study-progress { padding: 16px 22px 18px; }
 }
 
 .booking-date-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; justify-content: start; align-items: center; gap: 8px 14px; }

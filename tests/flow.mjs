@@ -366,7 +366,9 @@ try {
   await activateStudent(student,linkA);
   assert.match(student.url(),new RegExp(`/courses/${assignmentA}$`));
   const programA = `/courses/${assignmentA}`;
-  await shown(student,'0 из 2 уроков пройдено',{ exact:true });
+  await shown(student,'Пройдено 0 из 2 уроков',{ exact:true });
+  const courseProgress = student.getByRole('progressbar',{name:'Мой прогресс',exact:true});
+  assert.equal(await courseProgress.evaluate(bar=>bar.position),0);
   const secondPath = programA+'/lessons/'+secondId;
   const emptyRow = student.locator('#outline-'+secondId);
   const firstRow = student.locator('#outline-'+firstLessonId);
@@ -435,7 +437,7 @@ try {
   await student.reload();
   assert.equal(await noteMark.getAttribute('aria-pressed'),'false');
   await student.getByRole('button',{name:'Видео пройден · урок 1'}).click();
-  await shown(student,'0 из 2 уроков пройдено',{exact:true});
+  await shown(student,'Пройдено 0 из 2 уроков',{exact:true});
   await firstRow.locator('summary').click();
   assert.equal(await lessonsList.locator('details[open]').count(),0);
   await shot(student,'02-program');
@@ -772,7 +774,8 @@ try {
   await login(student,emailA,password);
   await student.getByRole('heading',{ name:course,level:1,exact:true }).waitFor();
   assert.equal(new URL(student.url()).pathname,programA);
-  await shown(student,'1 из 2 уроков пройдено',{ exact:true });
+  await shown(student,'Пройдено 1 из 2 уроков',{ exact:true });
+  assert.equal(await courseProgress.evaluate(bar=>bar.position),0.5);
   assert.equal((await student.request.get(resultPath)).status(),200);
   console.log('PASS participant: single-use activation, mobile and keyboard quiz 2/2, idempotent submission, administrator result and progress after login');
 
@@ -842,7 +845,7 @@ try {
   await shown(student,explanation,{ exact:true });
   await open(admin,groupA);
   await openParticipant(admin,emailA);
-  await shown(admin,'1 из 2 уроков пройдено',{ exact:true });
+  await shown(admin,'Пройдено 1 из 2 уроков',{ exact:true });
   await admin.getByText('История попыток',{ exact:true }).click();
   await shown(admin,'редакция 1',{ exact:false });
   await shown(admin,'редакция 2',{ exact:false });
@@ -919,11 +922,11 @@ try {
   await notesOnlyRow.locator('summary').click();
   const notesOnly = other.getByRole('button',{name:'Конспект пройден · урок 2',exact:true});
   await notesOnly.click();
-  await shown(other,'1 из 2 уроков пройдено',{exact:true});
+  await shown(other,'Пройдено 1 из 2 уроков',{exact:true});
   assert.equal(await notesOnlyRow.locator('progress').getAttribute('value'),'100');
   assert.ok(await notesOnlyRow.getByText('Пройден',{exact:true}).isVisible());
   await notesOnly.click();
-  await shown(other,'0 из 2 уроков пройдено',{exact:true});
+  await shown(other,'Пройдено 0 из 2 уроков',{exact:true});
   assert.equal(await notesOnlyRow.locator('progress').getAttribute('value'),'0');
   console.log('PASS lesson list: initially collapsed, keyboard and pointer disclosure, mobile width, partial and complete progress, workshop link and mark retention');
   console.log('PASS outline: deep links, drawer, reversible material marks, quiz grading and completion of a lesson without a quiz');
@@ -965,7 +968,7 @@ try {
   await admin.getByRole('link',{name:/К группе/}).click();
   await addMember(admin,'Анна Соколова',emailA,1);
   await open(student,programA);
-  await shown(student,'1 из 2 уроков пройдено',{ exact:true });
+  await shown(student,'Пройдено 1 из 2 уроков',{ exact:true });
   console.log('PASS access: independent groups, direct URL and POST denied, revoked/expired links, resend and progress restored on rejoin');
 
   const folder = await mkdtemp(join(tmpdir(),'practico-author-'));
