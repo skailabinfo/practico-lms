@@ -23,7 +23,8 @@ const status = Astro.url.searchParams.get('calendar') ?? '';
       {connected && <form method="post"><button class="button quiet" name="action" value="disconnect-calendar">Отключить календарь</button></form>}
     </div>
   </div>}
-  <details class="settings-disclosure" open={!client_id}><summary>Настройка приложения Google для LMS</summary>
+  {!client_id && <p class="hint">Для первого подключения укажите данные OAuth-приложения в настройках ниже.</p>}
+  <details class="settings-disclosure" ><summary>Настройки OAuth-приложения Google</summary>
     <p>Включите Google Calendar API в проекте Google Cloud. Создайте OAuth-клиент типа «Веб-приложение» и добавьте адрес возврата, указанный ниже.</p>
     <a class="crumb" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Открыть Google Cloud ↗</a>
     <div class="field"><label for="calendar-redirect">Адрес возврата</label><input id="calendar-redirect" readonly value={calendarCallback} /></div>

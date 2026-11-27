@@ -47,7 +47,7 @@ try {
   assert.ok(server.code_challenge_methods_supported.includes('S256'));
   const registration = await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Проверка Practico', redirect_uris:[redirect], grant_types:['authorization_code','refresh_token'],
-      response_types:['code'], scope:'content:write offline_access', token_endpoint_auth_method:'none'})}));
+      response_types:['code'], scope:'content:write mail:write offline_access', token_endpoint_auth_method:'none'})}));
   const webClient = await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Проверка веб-клиента', redirect_uris:['https://chatgpt.com/connector_platform_oauth_redirect'],
       token_endpoint_auth_method:'client_secret_post',grant_types:['authorization_code','refresh_token'],response_types:['code']})}));
@@ -59,11 +59,11 @@ try {
     await setCredential(connection,id,await passwordHash(password));
   });
 
-  async function authorize(decision, login) {
+  async function authorize(decision, login, scope='content:write offline_access') {
     const verifier = randomBytes(32).toString('base64url');
     const state = randomUUID();
     const params = new URLSearchParams({client_id:registration.client_id, redirect_uri:redirect, resource,
-      response_type:'code',scope:'content:write offline_access',prompt:'consent',state,code_challenge_method:'S256',
+      response_type:'code',scope,prompt:'consent',state,code_challenge_method:'S256',
       code_challenge:createHash('sha256').update(verifier).digest('base64url')});
     await page.goto(server.authorization_endpoint + '?' + params);
     if (login) {
@@ -163,14 +163,29 @@ try {
   assert.equal(revision.rows[0].quiz.length,1);
   assert.equal((await data('get_lesson',key)).quiz.length,0);
   console.log('Human approval created revision 1; subsequent MCP quiz edit preserved the published revision');
+  const mailGrant=await authorize('allow',false,'content:write mail:write offline_access');
+  const mailTokens=await read(await exchange({...codeRequest,code:mailGrant.code,code_verifier:mailGrant.verifier}));
+  const mailClient=new Client({name:'qa-mail',version:'1'});
+  try {
+    await mailClient.connect(new StreamableHTTPClientTransport(new URL(resource),{requestInit:{headers:{Authorization:'Bearer '+mailTokens.access_token}}}));
+    const invoke=(name,args)=>mailClient.callTool({name,arguments:args});
+    const copy={subject:'QA HTML',format:'html',body:'<p>{{имя}}</p>'};
+    const template=JSON.parse((await invoke('create_mail_template',copy)).content[0].text);
+    const updated={...copy,id:template.id,revision:template.revision,body:'<strong>{{email}}</strong>'};
+    assert.ok(!(await invoke('update_mail_template',updated)).isError);
+    assert.ok((await invoke('update_mail_template',updated)).isError);
+    assert.equal(JSON.parse((await invoke('get_mail_template',{id:template.id})).content[0].text).body,updated.body);
+    assert.ok(JSON.parse((await invoke('list_mail_templates',{})).content[0].text).some(t=>t.id===template.id));
+  } finally { await mailClient.close(); }
   await db.query('UPDATE "user" SET role=$2 WHERE id=$1',[id,'editor']);
-  const editorGrant = await authorize('allow',false);
+  const editorGrant = await authorize('allow',false,'content:write mail:write offline_access');
   const editorTokens = await read(await exchange({...codeRequest,code:editorGrant.code,code_verifier:editorGrant.verifier}));
   const editorClient = new Client({name:'practico-editor',version:'1.0.0'});
   try {
     await editorClient.connect(new StreamableHTTPClientTransport(new URL(resource),{
       requestInit:{headers:{Authorization:'Bearer '+editorTokens.access_token}},
     }));
+    assert.ok(!(await editorClient.listTools()).tools.some(t=>t.name==='update_mail_template'));
     const reply=await editorClient.callTool({name:'create_lesson',arguments:{courseId,title:'Черновик редактора'}});
     assert.ok(!reply.isError);
     const created=JSON.parse(reply.content[0].text);

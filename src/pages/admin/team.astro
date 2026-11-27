@@ -1,4 +1,5 @@
 ---
+import SettingsNav from '@/components/SettingsNav.astro';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import Field from '@/components/Field.astro';
@@ -25,7 +26,7 @@ const {rows} = await db.query<{id:string;email:string;name:string;role:string;ac
   `SELECT id,email,name,role,activated_at FROM "user" WHERE role IN ('admin','editor') ORDER BY lower(name),email`);
 ---
 <Shell title="Команда"><div class="container page">
-  <a class="crumb" href="/admin/profile">← Профиль</a><header class="page-heading"><h1>Команда</h1></header>
+  <SettingsNav active="team"/><header class="page-heading"><h1>Команда</h1></header>
   <Notice message={Astro.url.searchParams.has('saved') ? 'Приглашение редактору поставлено в очередь.' : undefined} />
   <div class="grid-main"><section class="panel stack"><h2>Сотрудники</h2>
     <ul class="list">{rows.map(person => <li class="toolbar"><div><strong>{person.name}</strong><p class="meta">{person.email}</p></div>

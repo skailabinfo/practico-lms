@@ -32,7 +32,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
       }
     }
     if ((admin || student) && !locals.user) {
-      response = context.redirect(`/login?next=${encodeURIComponent(url.pathname)}`);
+      const destination=url.pathname==='/admin/profile' && url.searchParams.get('tab')==='integrations' ? '/admin/profile?tab=integrations' : url.pathname;
+      response = context.redirect(`/login?next=${encodeURIComponent(destination)}`);
     } else if ((admin && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student')) {
       response = inaccessible();
     } else {

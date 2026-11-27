@@ -25,6 +25,7 @@ if (admin && Astro.request.method === 'POST') {
 <AccessCard title="Доступ к материалам" description={connection.name}>
   {admin ? <form method="post" class="form access-form">
     <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>
+    {connection.mail && user?.role==='admin' && <p>Приложение также сможет читать, создавать и изменять шаблоны писем, включая автоматические приглашения. Получателей и отправку вы выбираете в админке.</p>}
     <p>Адрес возврата: <strong>{connection.destination}</strong></p>
     {connection.offline && <p>Доступ сохранится после закрытия приложения.</p>}
     <Notice message={error} error />

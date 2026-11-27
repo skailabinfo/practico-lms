@@ -2,8 +2,9 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import type { PoolClient } from 'pg';
 import nodemailer from 'nodemailer';
 import { mailSecret, origin, supportEmail } from './config.ts';
-import { personalize } from './mail-copy.ts';
+import { personalize, renderMailBody, renderEnvelope, type MailContent, type MailFormat } from './mail-copy.ts';
 import { db } from './db.ts';
+import { FieldError } from './validation.ts';
 
 export const passwordResetLifetime = 3600;
 
@@ -25,15 +26,16 @@ function unseal(value: string) {
 }
 
 export async function enqueueAccess(
-  connection: PoolClient, userId: string, assignmentId: string, grantId: string, replace = false,
+  connection: PoolClient, userId: string, assignmentId: string, grantId: string, replace = false, batchId:string|null=null, firstOnly=false,
 ) {
   const { rows: [user] } = await connection.query<{ activated_at: Date | null }>(
     'SELECT activated_at FROM "user" WHERE id=$1 FOR UPDATE', [userId],
   );
   if (user.activated_at) {
+    if (firstOnly) throw new FieldError('Участник уже активировал кабинет. Проверьте получателей заново.');
     await connection.query(
-      `INSERT INTO email_outbox (key,kind,user_id,assignment_id) VALUES ($1,'course',$2,$3)
-       ON CONFLICT (key) DO NOTHING`, [replace ? `course:${randomBytes(16).toString('hex')}` : `course:${grantId}:${assignmentId}`,userId,assignmentId],
+      `INSERT INTO email_outbox (key,kind,user_id,assignment_id,batch_id) VALUES ($1,'course',$2,$3,$4)
+       ON CONFLICT (key) DO NOTHING`, [replace ? `course:${randomBytes(16).toString('hex')}` : `course:${grantId}:${assignmentId}`,userId,assignmentId,batchId],
     );
     return replace;
   }
@@ -47,11 +49,11 @@ export async function enqueueAccess(
      )) AS usable FROM invitations i WHERE i.user_id=$1 AND i.used_at IS NULL AND i.revoked_at IS NULL`, [userId],
   );
   if (existing?.usable && !replace) return false;
-  await queueInvitation(connection,userId,assignmentId,existing?.id);
+  await queueInvitation(connection,userId,assignmentId,existing?.id,batchId);
   return true;
 }
 
-export async function queueInvitation(connection:PoolClient,userId:string,assignmentId:string|null,existingId?:string) {
+export async function queueInvitation(connection:PoolClient,userId:string,assignmentId:string|null,existingId?:string,batchId:string|null=null) {
   if (existingId) {
     await connection.query('UPDATE invitations SET revoked_at=now() WHERE id=$1', [existingId]);
     await connection.query(
@@ -67,8 +69,8 @@ export async function queueInvitation(connection:PoolClient,userId:string,assign
      VALUES ($1,$2,$3,now()+interval '72 hours') RETURNING id`, [userId,assignmentId,hashToken(token)],
   );
   await connection.query(
-    `INSERT INTO email_outbox (key,kind,user_id,assignment_id,invitation_id,sealed_token)
-     VALUES ($1,$6,$2,$3,$4,$5)`, [`invite:${id}`,userId,assignmentId,id,seal(token),assignmentId ? 'invite' : 'team'],
+    `INSERT INTO email_outbox (key,kind,user_id,assignment_id,invitation_id,sealed_token,batch_id)
+     VALUES ($1,$6,$2,$3,$4,$5,$7)`, [`invite:${id}`,userId,assignmentId,id,seal(token),assignmentId ? 'invite' : 'team',batchId],
   );
 }
 
@@ -89,11 +91,7 @@ type MailJob = {
   assignment_id: string | null; attempts: number;
 };
 
-const html = (value: string) => value.replace(/[&<>"']/g, char => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-})[char] ?? char);
-
-async function prepareMail(job: MailJob) {
+async function prepareMail(job: MailJob):Promise<MailContent|null> {
   if (job.kind === 'team') {
     const {rows:[editor]} = await db.query<{email:string}>(
       `SELECT u.email FROM email_outbox o JOIN "user" u ON u.id=o.user_id JOIN invitations i ON i.id=o.invitation_id
@@ -106,13 +104,14 @@ async function prepareMail(job: MailJob) {
       url,action:'Активировать аккаунт',expiry:'Ссылка действует 72 часа.'};
   }
   if (job.kind === 'message') {
-    const {rows:[message]} = await db.query<{email:string; name:string; group_name:string; subject:string; body:string}>(
-      `SELECT u.email,u.name,g.name AS group_name,b.subject,b.body FROM email_outbox o JOIN mail_batches b ON b.id=o.batch_id
+    const {rows:[message]} = await db.query<{email:string; name:string; group_name:string; subject:string; body:string;format:MailFormat}>(
+      `SELECT u.email,u.name,g.name AS group_name,b.subject,b.body,b.format FROM email_outbox o JOIN mail_batches b ON b.id=o.batch_id
        JOIN groups g ON g.id=b.group_id JOIN group_memberships m ON m.group_id=g.id AND m.user_id=o.user_id
        JOIN "user" u ON u.id=m.user_id WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending'
        AND g.status='active' AND m.revoked_at IS NULL`,[job.id,job.lease_id]);
     if (!message) return null;
-    return {email:message.email,subject:personalize(message.subject,message),intro:personalize(message.body,message),
+    const body=renderMailBody(message.body,message.format,message);
+    return {email:message.email,subject:personalize(message.subject,message),intro:body.text,bodyHtml:body.html,
       url:new URL('/login',origin),action:'Открыть кабинет',expiry:''};
   }
   if (job.kind === 'reset') {
@@ -131,11 +130,12 @@ async function prepareMail(job: MailJob) {
       expiry:'Ссылка действует один час. Если вы не запрашивали восстановление, проигнорируйте письмо.',
     };
   }
-  const { rows: [data] } = await db.query<{ email: string; name:string; title: string; group_name: string; subject:string|null; body:string|null }>(
-    `SELECT u.email,u.name,c.title,g.name AS group_name,t.subject,t.body FROM email_outbox o
+  const { rows: [data] } = await db.query<{ email: string; name:string; title: string; group_name: string; subject:string|null; body:string|null;format:MailFormat }>(
+    `SELECT u.email,u.name,c.title,g.name AS group_name,coalesce(b.subject,t.subject) subject,coalesce(b.body,t.body) body,coalesce(b.format,t.format) format FROM email_outbox o
      JOIN "user" u ON u.id=o.user_id JOIN course_assignments a ON a.id=o.assignment_id
      JOIN courses c ON c.id=a.course_id JOIN groups g ON g.id=a.group_id
      JOIN group_memberships m ON m.group_id=g.id AND m.user_id=u.id
+     LEFT JOIN mail_batches b ON b.id=o.batch_id
      LEFT JOIN mail_templates t ON t.invitation AND o.kind='invite'
      LEFT JOIN invitations i ON i.id=o.invitation_id
      WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending' AND m.revoked_at IS NULL
@@ -149,9 +149,10 @@ async function prepareMail(job: MailJob) {
   const url = new URL(invite ? '/invite' : `/courses/${job.assignment_id}`, origin);
   if (invite) url.searchParams.set('token',unseal(job.sealed_token ?? ''));
   const action = invite ? 'Активировать аккаунт' : 'Открыть курс';
-  const intro = data.body ? personalize(data.body,data) : `Practico: курс «${data.title}», группа «${data.group_name}».`;
+  const rendered=data.body ? renderMailBody(data.body,data.format,data) : null;
+  const intro = rendered?.text ?? `Practico: курс «${data.title}», группа «${data.group_name}».`;
   const expiry = invite ? 'Ссылка действует 72 часа с момента создания.' : '';
-  return { email:data.email,subject:data.subject ? personalize(data.subject,data) : invite ? 'Приглашение в Practico' : 'Вам открыт курс Practico',url,action,intro,expiry };
+  return { email:data.email,subject:data.subject ? personalize(data.subject,data) : invite ? 'Приглашение в Practico' : 'Вам открыт курс Practico',url,action,intro,bodyHtml:rendered?.html,expiry,credentials:{login:data.email,temporary:invite ? url.searchParams.get('token')! : undefined} };
 }
 
 export function startMailWorker() {
@@ -203,13 +204,11 @@ export function startMailWorker() {
           await finish('cancelled', null);
           return;
         }
-        const { email,subject,url,action,intro,expiry } = message;
-        const contact = supportEmail ? `Поддержка: ${supportEmail}` : '';
+        const { email,subject } = message;
         await transport.sendMail({
           from, to:{name:'',address:email}, replyTo:supportEmail, subject:subject.replace(/[\r\n]+/g,' '),
           messageId: `<${job.id}@${new URL(origin).hostname}>`,
-          text: [intro, `${action}: ${url.href}`,expiry,contact].filter(Boolean).join('\n\n'),
-          html: `<p>${html(intro).replaceAll('\n','<br>')}</p><p><a href="${html(url.href)}">${action}</a></p><p>${html(expiry)}</p><p>${html(contact)}</p>`,
+          ...renderEnvelope(message,supportEmail),
         }).then(result => {
           if (!result.accepted.length) throw new Error('SMTP rejected recipient');
         });

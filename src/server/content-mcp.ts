@@ -1,8 +1,9 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
-import { auth, contentScope, mcpResource } from './auth.ts';
+import { auth, contentScope, mailScope, mcpResource } from './auth.ts';
 import { createCourse, getCourse, listCourses } from './admin.ts';
+import { getTemplate, listTemplates, saveTemplate } from './mail-templates.ts';
 import { origin } from './config.ts';
 import { db } from './db.ts';
 import { authoringGuide, authoringInstructions, notesGuidance } from './lesson-authoring.ts';
@@ -52,7 +53,7 @@ async function toolResult(run: () => Promise<unknown>) {
 const authMetadata = { securitySchemes:[{type:'oauth2',scopes:[contentScope]}] };
 const read = { readOnlyHint:true, destructiveHint:false, openWorldHint:false };
 const write = { readOnlyHint:false, destructiveHint:false, openWorldHint:false };
-const transport = createMcpHandler(() => {
+const buildTransport = (includeMail:boolean) => createMcpHandler(() => {
   const server = new McpServer({name:'practico-lms',version:'1.1.0'}, {instructions:authoringInstructions});
   server.registerTool('get_authoring_guide', {
     description:'Перед созданием или правкой материала получи правила конспектов Practico, фирменный HTML/CSS-шаблон, ограничения медиа и порядок проверки черновика.',
@@ -109,12 +110,29 @@ const transport = createMcpHandler(() => {
     const saved = await writeLesson(courseId,lessonId,lessonForm(updated,editToken),false);
     return {courseId,lessonId,editToken:saved.editToken,status:'draft',previewUrl:previewUrl(courseId,lessonId)};
   }));
+  if (includeMail) {
+    const meta={securitySchemes:[{type:'oauth2',scopes:[contentScope,mailScope]}]};
+    const copy={subject:z.string().min(1).max(160),body:z.string().min(1).max(120000),format:z.enum(['text','html'])};
+    server.registerTool('list_mail_templates',{description:'Найти шаблоны писем по теме и назначению: message, invite, access.',inputSchema:z.strictObject({}),_meta:meta,annotations:read},
+      ()=>toolResult(async()=>(await listTemplates()).map(t=>({id:t.id,subject:t.subject,purpose:t.purpose,format:t.format,revision:t.revision}))));
+    server.registerTool('get_mail_template',{description:'Прочитать исходный HTML или текст шаблона и revision для сохранения.',inputSchema:z.strictObject({id:z.uuid()}),_meta:meta,annotations:read},
+      ({id})=>toolResult(()=>getTemplate(id)));
+    const instructions='Подстановки {{имя}}, {{email}}, {{группа}}; {{курс}} только в письмах доступа. Используйте HTML-фрагмент с inline-стилями. Practico добавляет кнопку и персональные данные входа при отправке. После сохранения проверьте через get_mail_template.';
+    server.registerTool('create_mail_template',{description:'Создать обычный шаблон письма. '+instructions,inputSchema:z.strictObject(copy),_meta:meta,annotations:write},
+      input=>toolResult(()=>saveTemplate(input)));
+    server.registerTool('update_mail_template',{description:'Изменить шаблон по текущей revision из get_mail_template. Изменения системного шаблона применяются к новым письмам. '+instructions,
+      inputSchema:z.strictObject({...copy,id:z.uuid(),revision:z.uuid()}),_meta:meta,annotations:{...write,destructiveHint:true}},input=>toolResult(()=>saveTemplate(input)));
+  }
   return server;
 }, {legacy:'stateless'});
 
+const contentTransport=buildTransport(false);
+const mailTransport=buildTransport(true);
+
 export const handleContentMcp = requireMcpAuth(auth, async (request, claims) => {
   if (typeof claims.sub !== 'string') return new Response(null,{status:403});
-  const admin = await db.query('SELECT 1 FROM "user" WHERE id=$1 AND role IN (\'admin\',\'editor\') AND activated_at IS NOT NULL', [claims.sub]);
+  const admin = await db.query('SELECT role FROM "user" WHERE id=$1 AND role IN (\'admin\',\'editor\') AND activated_at IS NOT NULL', [claims.sub]);
   if (!admin.rowCount) return new Response(null,{status:403});
-  return transport.fetch(request);
-}, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,'offline_access']});
+  const canManageMail=admin.rows[0].role==='admin' && typeof claims.scope==='string' && claims.scope.split(' ').includes(mailScope);
+  return (canManageMail?mailTransport:contentTransport).fetch(request);
+}, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,mailScope,'offline_access']});

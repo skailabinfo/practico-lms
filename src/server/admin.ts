@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { readLimit, type MemberInput } from './member-csv.ts';
+import { dispatch, prepareDispatch } from './mail-templates.ts';
 import { enqueueAccess } from './mail.ts';
 import { MOSCOW_TIME_ZONE } from './display.ts';
 import { FieldError, field, isUuid, readEmail, readText } from './validation.ts';
@@ -174,18 +175,11 @@ export async function revokeMember(groupId: string, userId: string) {
 }
 
 export async function resendInvite(groupId: string, userId: string) {
-  await transaction(async connection => {
-    await lockGroup(connection, groupId);
-    const { rows: [target] } = await connection.query<{ id: string; grant_id: string }>(
-      `SELECT a.id,m.grant_id FROM course_assignments a JOIN courses c ON c.id=a.course_id
-       JOIN group_memberships m ON m.group_id=a.group_id
-       WHERE a.group_id=$1 AND m.user_id=$2 AND m.revoked_at IS NULL AND a.status='active' AND c.status='published'
-       ORDER BY a.created_at,a.id LIMIT 1`, [groupId,userId],
-    );
-    if (!target || !await enqueueAccess(connection,userId,target.id,target.grant_id,true)) {
-      throw new FieldError('Для отправки нужен активный участник группы с открытым курсом.');
-    }
-  });
+  if (!isUuid(userId)) throw new FieldError('Выберите участника для повторной отправки.');
+  const {rows:[template]}=await db.query<{id:string}>('SELECT id FROM mail_templates WHERE repeat_access');
+  if (!template) throw new FieldError('Шаблон повторной отправки доступа недоступен.');
+  const preview=await prepareDispatch(template.id,groupId,userId);
+  await dispatch(template.id,groupId,userId,randomUUID(),preview.version);
 }
 
 export async function getGroup(id: string) {

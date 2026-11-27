@@ -1,5 +1,5 @@
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
-import { auth } from './auth.ts';
+import { auth, mailScope } from './auth.ts';
 import { authSecret, origin } from './config.ts';
 import { seeOther } from './http.ts';
 import { db } from './db.ts';
@@ -15,6 +15,7 @@ export async function connectionRequest(url: URL) {
   );
   if (!client) return null;
   return { signedQuery, name:client.clientName || 'MCP-клиент', destination:new URL(redirect).origin,
+    mail:(url.searchParams.get('scope') ?? '').split(' ').includes(mailScope),
     offline:(url.searchParams.get('scope') ?? '').split(' ').includes('offline_access') };
 }
 

@@ -11,6 +11,7 @@ import { FieldError, normalizeEmail } from './validation.ts';
 
 export const mcpResource = origin + '/mcp';
 export const contentScope = 'content:write';
+export const mailScope = 'mail:write';
 
 export const auth = betterAuth({
   database: db,
@@ -21,10 +22,10 @@ export const auth = betterAuth({
     jwt({ disableSettingJwtHeader:true }),
     mcp({
       resource:mcpResource, loginPage:'/connect/login', consentPage:'/connect/consent',
-      scopes:[contentScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
+      scopes:[contentScope,mailScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
       allowDynamicClientRegistration:true, allowUnauthenticatedClientRegistration:true,
       clientRegistrationDefaultApplicationType:'infer',
-      clientRegistrationDefaultScopes:[contentScope,'offline_access'],
+      clientRegistrationDefaultScopes:[contentScope,mailScope,'offline_access'],
       accessTokenExpiresIn:600, refreshTokenExpiresIn:60 * 60 * 24 * 30,
     }),
   ],

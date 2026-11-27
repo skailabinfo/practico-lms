@@ -9,8 +9,8 @@ const available = "i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>n
 
 export async function getInvitation(token: string) {
   if (!validToken(token)) return null;
-  const { rows: [invite] } = await db.query<{ email: string; name: string }>(
-    `SELECT u.email,u.name FROM invitations i JOIN "user" u ON u.id=i.user_id
+  const { rows: [invite] } = await db.query<{ email: string; name: string; participant:boolean }>(
+    `SELECT u.email,u.name,i.assignment_id IS NOT NULL AS participant FROM invitations i JOIN "user" u ON u.id=i.user_id
      WHERE i.token_hash=$1 AND ${available}`, [hashToken(token)],
   );
   return invite ?? null;
@@ -18,6 +18,7 @@ export async function getInvitation(token: string) {
 
 export async function activate(token: string, password: string) {
   if (!await getInvitation(token)) throw new FieldError(invalid);
+  if (password === token) throw new FieldError('Выберите новый постоянный пароль.', 'password');
   const hashed = await passwordHash(password);
   return transaction(async connection => {
     await connection.query(

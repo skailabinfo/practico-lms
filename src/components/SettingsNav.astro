@@ -1,0 +1,13 @@
+---
+import { UserRound, Plug, Users, Mail } from 'lucide-react';
+const {active}=Astro.props as {active:'profile'|'integrations'|'team'|'mail'};
+const items=[
+  {key:'profile',name:'Профиль',href:'/admin/profile',icon:UserRound},
+  {key:'integrations',name:'Интеграции',href:'/admin/profile?tab=integrations',icon:Plug},
+  ...(Astro.locals.user?.role==='admin' ? [
+    {key:'team',name:'Команда',href:'/admin/team',icon:Users},
+    {key:'mail',name:'Письма',href:'/admin/mail',icon:Mail},
+  ] : []),
+];
+---
+<nav class="settings-nav" aria-label="Настройки кабинета">{items.map(({key,name,href,icon:Icon})=><a href={href} aria-current={active===key?'page':undefined}><Icon size={17} aria-hidden="true"/>{name}</a>)}</nav>

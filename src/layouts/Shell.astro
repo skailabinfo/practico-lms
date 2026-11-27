@@ -46,7 +46,7 @@ const workspace = Astro.slots.has('workspace');
                 {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname === '/admin/participants' ? 'page' : undefined}>
                   <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={pathname === '/admin/profile' ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+                <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/team'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
                 <BookOpen size={16} aria-hidden="true" /> Программа
               </a>}

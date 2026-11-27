@@ -1,5 +1,5 @@
 ---
-import { Cable, Copy, KeyRound, Mail, Users } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
 import GoogleCalendarSettings from '@/components/GoogleCalendarSettings.astro';
 import { beginCalendarConsent, calendarCookie, calendarCookieOptions, configureCalendarClient, disconnectCalendar } from '@/server/google-calendar.ts';
 import { field } from '@/server/validation.ts';
@@ -7,7 +7,8 @@ import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import { changeOwnPassword } from '@/server/change-password.ts';
-import { mcpResource } from '@/server/auth.ts';
+import McpSettings from '@/components/McpSettings.astro';
+import SettingsNav from '@/components/SettingsNav.astro';
 import { db } from '@/server/db.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 
@@ -41,24 +42,17 @@ if (Astro.request.method === 'POST') {
   if (response) return response;
   Astro.response.status=400;
 }
-const {rows:connections}=await db.query<{name:string}>(
+const integrations=calendarAction || Astro.url.searchParams.has('calendar') || Astro.url.searchParams.get('tab')==='integrations';
+const {rows:connections}=integrations ? await db.query<{name:string}>(
   `SELECT DISTINCT COALESCE(c.name,'MCP-клиент') AS name FROM "oauthConsent" s JOIN "oauthClient" c ON c."clientId"=s."clientId"
-   WHERE s."userId"=$1 AND c.disabled IS NOT TRUE AND s.scopes ? 'content:write' ORDER BY name`,[user.id]);
+   WHERE s."userId"=$1 AND c.disabled IS NOT TRUE AND s.scopes ? 'content:write' ORDER BY name`,[user.id]) : {rows:[]};
 ---
-<Shell title="Профиль"><div class="container page">
-  <header class="page-heading"><h1>Профиль</h1><p>{user.name} · {user.email} · {admin ? 'Администратор' : 'Редактор'}</p></header>
-  <div class="grid-main"><div class="stack">
-    <section class="panel stack" id="integrations"><div class="panel-header"><Cable aria-hidden="true" /><h2>Интеграции</h2></div>
-      <p>Подключите Practico к своему AI-клиенту, чтобы создавать курсы и редактировать материалы из чата.</p>
-      <div class="field"><label for="mcp-url">Адрес MCP-сервера</label><div class="actions"><input id="mcp-url" readonly value={mcpResource} /><button id="copy-mcp" class="button quiet" type="button"><Copy size={16} /> Скопировать</button></div><small role="status" id="copy-status"></small></div>
-      <details class="settings-disclosure" open><summary>ChatGPT</summary><p>Откройте настройки приложений ChatGPT, добавьте пользовательский MCP-сервер, вставьте адрес выше и выберите OAuth. Войдите со своим email Practico и подтвердите доступ.</p><a class="crumb" href="https://chatgpt.com/settings/plugins-settings" target="_blank" rel="noopener noreferrer">Открыть настройки ChatGPT ↗</a></details>
-      <details class="settings-disclosure"><summary>Codex</summary><p>Выполните команды, затем подтвердите подключение в браузере.</p><pre><code>{`codex mcp add practico --url ${mcpResource}\ncodex mcp login practico`}</code></pre></details>
-      <details class="settings-disclosure"><summary>Claude Code</summary><pre><code>{`claude mcp add --transport http practico ${mcpResource}`}</code></pre><p>Выполните <code>/mcp</code>, выберите Practico и войдите в свой аккаунт.</p></details>
-      <p class="hint">Выданные разрешения: {connections.map(row=>row.name).join(', ') || 'пока нет'}.</p>
-    </section>
-    {admin && <GoogleCalendarSettings hostId={user.id} issue={calendarAction ? issue?.message : undefined} />}
-    {admin && <section class="panel stack"><h2>Управление платформой</h2><div class="actions"><a class="button secondary" href="/admin/team"><Users size={16}/> Команда</a><a class="button secondary" href="/admin/mail"><Mail size={16}/> Письма и шаблоны</a></div></section>}
-  </div><section class="panel stack"><div class="panel-header"><KeyRound aria-hidden="true" /><h2>Смена пароля</h2></div>
+<Shell title={integrations?'Интеграции':'Профиль'}><div class="container page settings-page">
+  <SettingsNav active={integrations?'integrations':'profile'}/>
+  <header class="page-heading"><h1>{integrations?'Интеграции':'Профиль'}</h1></header>
+  {integrations ? <div class:list={['integration-layout',{'has-calendar':admin}]}><McpSettings connections={connections}/>{admin && <GoogleCalendarSettings hostId={user.id} issue={calendarAction ? issue?.message : undefined}/>}</div>
+  : <div class="settings-content stack"><section class="panel profile-identity"><span class="profile-initials" aria-hidden="true">{user.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('')}</span><div><h2>{user.name}</h2><p>{user.email}</p></div><span class="status">{admin?'Администратор':'Редактор'}</span></section>
+    <section class="panel stack"><div class="panel-header"><KeyRound aria-hidden="true"/><h2>Смена пароля</h2></div>
     <Notice message={Astro.url.searchParams.get('saved') === 'password' ? 'Пароль изменен.' : undefined} />
     <form class="form" method="post"><Notice message={calendarAction ? undefined : issue?.message} error />
       <input type="text" name="username" autocomplete="username" value={user.email} readonly hidden />
@@ -67,13 +61,4 @@ const {rows:connections}=await db.query<{name:string}>(
       <Field name="confirmation" label="Повторите новый пароль" type="password" autocomplete="new-password" min={10} max={128} required issue={issue}/>
       <button class="button" type="submit">Сохранить пароль</button>
     </form></section>
-  </div></div></Shell>
-<script>
-  const input=document.querySelector<HTMLInputElement>('#mcp-url');
-  const status=document.querySelector<HTMLElement>('#copy-status');
-  document.querySelector('#copy-mcp')?.addEventListener('click',async () => {
-    if (!input || !status) return;
-    try { await navigator.clipboard.writeText(input.value); status.textContent='Адрес скопирован.'; }
-    catch { input.select(); status.textContent='Адрес выделен для копирования.'; }
-  });
-</script>
+  </div>}</div></Shell>

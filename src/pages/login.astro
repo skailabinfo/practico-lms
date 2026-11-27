@@ -2,6 +2,7 @@
 import AccessCard from '@/layouts/AccessCard.astro';
 import Field from '@/components/Field.astro';
 import { SignInPassword } from '@/components/ui/sign-in';
+import { getInvitation } from '@/server/invitations.ts';
 import Notice from '@/components/Notice.astro';
 import { signIn, isStaff, homeFor } from '@/server/auth.ts';
 import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
@@ -23,7 +24,11 @@ if (Astro.request.method === 'POST') {
   remember = form.has('remember');
   const result = await runForm(async () => {
     await limitAction('login', Astro.clientAddress, email);
-    const cookies = await signIn(readEmail(email), field(form,'password'), Astro.request.headers, remember);
+    const loginEmail=readEmail(email);
+    const password=field(form,'password');
+    const invitation=await getInvitation(password);
+    if (invitation?.participant && invitation.email===loginEmail) return seeOther('/invite?token='+encodeURIComponent(password));
+    const cookies = await signIn(loginEmail, password, Astro.request.headers, remember);
     return seeOther(target === '/courses' ? '/' : target, cookies);
   }, error => { issue = error; });
   if (result) return result;

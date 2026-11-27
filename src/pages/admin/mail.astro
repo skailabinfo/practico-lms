@@ -1,73 +1,124 @@
 ---
 import { randomUUID } from 'node:crypto';
+import { ArrowLeft, ArrowRight, FileText, MailPlus, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import Field from '@/components/Field.astro';
+import SettingsNav from '@/components/SettingsNav.astro';
 import { db } from '@/server/db.ts';
-import { saveTemplate, sendTemplate } from '@/server/mail-templates.ts';
-import { personalize, validateCopy } from '@/server/mail-copy.ts';
+import { deleteTemplate, dispatch, getTemplate, listTemplates, mailGroups, prepareDispatch, saveTemplate } from '@/server/mail-templates.ts';
+import { exampleMail, purposeNames, validateCopy, type MailFormat } from '@/server/mail-copy.ts';
 import { field, FieldError } from '@/server/validation.ts';
 import { runForm, seeOther, inaccessible, type FormIssue } from '@/server/http.ts';
+import { origin } from '@/server/config.ts';
 
-let form=new FormData();
-let issue:FormIssue|undefined;
-let preview=false;
+const query=Astro.url.searchParams;
+const all=await listTemplates();
+const find=(key:string|null)=>all.find(t=>t.id===key || (key==='invite'||key==='access') && t.purpose===key);
+const edit=query.get('edit');
+const removing=query.get('delete');
+const selected=find(edit ?? removing);
+const editing=selected ? await getTemplate(selected.id) : undefined;
+if ((edit && edit!=='new' || removing) && !editing || removing && editing?.purpose!=='message') return inaccessible();
+const view=edit || removing ? 'templates' : query.get('view') ?? (query.has('group')?'send':'templates');
+const base='/admin/mail';
+const editUrl=(id:string)=>base+'?edit='+id;
+const sendUrl=(id:string)=>base+'?view=send&template='+id;
+const templateId=find(query.get('template'))?.id ?? '';
+const target=query.get('target') ?? (query.get('group') ? query.get('group')+'/' : '');
+const [groupId='',userId='']=target.split('/');
+const mode=editing?.purpose ?? 'message';
+let form=new FormData(), issue:FormIssue|undefined, preview=false;
+let subject=editing?.subject ?? '', body=editing?.body ?? '',format:MailFormat=editing?.format ?? 'text';
+let revision=editing?.revision ?? '';
 if (Astro.request.method==='POST') {
   form=await Astro.request.formData();
   const action=field(form,'action');
-  const result=await runForm(async () => {
-    if (action==='send') {
-      if (!form.has('confirm')) throw new FieldError('Подтвердите отправку группе.');
-      await sendTemplate(field(form,'group_id'),field(form,'template_id'),field(form,'request_id'));
-      return seeOther('/admin/mail?sent=1');
+  const result=await runForm(async()=>{
+    if (action==='send' && view==='send') {
+      await dispatch(templateId,groupId,userId,field(form,'request_id'),field(form,'version'));
+      return seeOther(base+'?view=history&sent=1');
     }
-    if (action==='preview') {
-      validateCopy(field(form,'subject').trim(),field(form,'body').trim(),field(form,'kind')==='invite');
-      preview=true;
-      return new Response(null);
+    if (action==='delete' && removing && editing) {
+      await deleteTemplate(editing.id,field(form,'revision'));
+      return seeOther(base+'?deleted=1');
     }
-    if (action!=='save') return inaccessible();
-    await saveTemplate(form);
-    return seeOther('/admin/mail?saved=1');
+    if (!edit || !['save','preview'].includes(action)) return inaccessible();
+    subject=field(form,'subject').trim();body=field(form,'body').trim();revision=field(form,'revision');
+    format=field(form,'format') as MailFormat;
+    const file=form.get('upload');
+    if (file && typeof file!=='string' && file.size>0) {
+      if (file.size>480000 || !/\.html?$/i.test(file.name)) throw new FieldError('Выберите файл .html до 480 КБ.');
+      body=(await file.text()).trim();format='html';
+    }
+    validateCopy(subject,body,mode!=='message',format);
+    if (action==='preview') {preview=true;return new Response(null);}
+    await saveTemplate({id:editing?.id,revision,subject,body,format});
+    return seeOther(base+'?saved=1');
   },error=>{issue=error;});
   if (result && !preview) return result;
   if (issue) Astro.response.status=400;
 }
-const [{rows:templates},{rows:groups}]=await Promise.all([
-  db.query<{id:string; subject:string; body:string; invitation:boolean}>('SELECT * FROM mail_templates ORDER BY invitation DESC,subject'),
-  db.query<{id:string;name:string;count:number}>(`SELECT g.id,g.name,count(m.user_id)::int AS count FROM groups g LEFT JOIN group_memberships m
-    ON m.group_id=g.id AND m.revoked_at IS NULL WHERE g.status='active' GROUP BY g.id ORDER BY g.name`),
-]);
-const edit = Astro.url.searchParams.get('edit');
-const editing=templates.find(t=>t.id===edit || edit==='invite' && t.invitation);
-const invitation=edit==='invite' || editing?.invitation;
-const isInput=form.has('subject');
-const subject=isInput ? field(form,'subject') : editing?.subject ?? (invitation ? 'Приглашение в Practico' : '');
-const body=isInput ? field(form,'body') : editing?.body ?? (invitation ? 'Здравствуйте, {{имя}}! Вам открыт курс «{{курс}}» в группе «{{группа}}».' : '');
-const demo={name:'Анна',group_name:'Практикум',title:'Первый курс'};
-const custom=templates.filter(t=>!t.invitation);
-const smtpHost=process.env.SMTP_HOST ?? '';
-const testMail=process.env.STAGING_MAILPIT==='true' || ['localhost','127.0.0.1','mailpit'].includes(smtpHost);
+let prepared:Awaited<ReturnType<typeof prepareDispatch>>|undefined;
+if (view==='send' && query.has('review') && templateId && target) {
+  try { prepared=await prepareDispatch(templateId,groupId,userId); }
+  catch(error) {if (!(error instanceof FieldError)) throw error;issue ??= {message:error.message};}
+}
+const groups=view==='send'?await mailGroups():[];
+const {rows:members}=view==='send'?await db.query<{group_id:string;id:string;name:string;email:string}>(`SELECT m.group_id,u.id,u.name,u.email FROM group_memberships m
+  JOIN groups g ON g.id=m.group_id JOIN "user" u ON u.id=m.user_id WHERE g.status='active' AND m.revoked_at IS NULL AND u.role='student' ORDER BY lower(u.name),u.email`):{rows:[]};
+const {rows:history}=view==='history'?await db.query<{subject:string;name:string;recipient:string|null;purpose:keyof typeof purposeNames;created_at:Date;total:number;sent:number;failed:number;cancelled:number}>(`SELECT * FROM (
+  SELECT b.subject,g.name,CASE WHEN count(o.id)=1 THEN min(u.email) END recipient,b.purpose,b.created_at,count(o.id)::int total,
+    count(*) FILTER (WHERE o.status='sent')::int sent,count(*) FILTER (WHERE o.status='failed' AND o.attempts>=5)::int failed,count(*) FILTER (WHERE o.status='cancelled')::int cancelled
+    FROM mail_batches b JOIN groups g ON g.id=b.group_id LEFT JOIN email_outbox o ON o.batch_id=b.id LEFT JOIN "user" u ON u.id=o.user_id GROUP BY b.id,g.id
+  UNION ALL
+  SELECT CASE WHEN o.kind='invite' THEN 'Автоматическое приглашение' ELSE 'Открыт доступ к курсу' END,g.name,u.email,
+    CASE WHEN o.kind='invite' THEN 'invite' ELSE 'access' END,o.created_at,1,(o.status='sent')::int,(o.status='failed' AND o.attempts>=5)::int,(o.status='cancelled')::int
+    FROM email_outbox o JOIN course_assignments a ON a.id=o.assignment_id JOIN groups g ON g.id=a.group_id JOIN "user" u ON u.id=o.user_id
+    WHERE o.batch_id IS NULL AND o.kind IN ('invite','course')
+  ) history ORDER BY created_at DESC LIMIT 100`):{rows:[]};
+
+const demo={name:'Анна',group_name:'Практикум',title:'Первый курс',email:'anna@example.com'};
+const sample=prepared?.recipients[0];
+const example=preview ? exampleMail({subject,body,format,purpose:mode},demo,origin) : prepared && sample ? exampleMail(prepared.template,{...sample,group_name:prepared.group.name,title:prepared.course?.title},origin,sample.activated):null;
+const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
 ---
-<Shell title="Письма и шаблоны"><div class="container page"><a class="crumb" href="/admin/profile">← Профиль</a>
-<header class="page-heading"><h1>Письма и шаблоны</h1>
-  <p>{testMail ? 'Тестовая доставка. Все письма поступают в Mailpit.' : 'Отправитель: '+(process.env.MAIL_FROM ?? 'не настроен')}</p>
-</header>
-<Notice message={issue?.message} error/><Notice message={Astro.url.searchParams.has('saved') ? 'Шаблон сохранен.' : Astro.url.searchParams.has('sent') ? 'Письма поставлены в очередь.' : undefined}/>
-<div class="grid-main"><section class="panel stack" id="template"><h2>{invitation ? 'Приглашение на курс' : editing ? 'Редактор шаблона' : 'Новый шаблон'}</h2>
-  <form method="post" class="form"><input type="hidden" name="template_id" value={editing?.id ?? ''}/><input type="hidden" name="kind" value={invitation ? 'invite' : 'message'}/>
-    <Field name="subject" label="Тема письма" value={subject} max={160} required issue={issue}/>
-    <Field name="body" label="Текст письма" value={body} max={12000} rows={7} required issue={issue}/>
-    <p class="hint">Подстановки: <code>{'{{имя}}'}</code>, <code>{'{{группа}}'}</code>{invitation && <>, <code>{'{{курс}}'}</code></>}. {invitation ? 'Ссылка активации и срок действия добавятся автоматически.' : 'В конце письма будет ссылка на кабинет.'}</p>
-    <div class="actions"><button class="button" name="action" value="save">Сохранить шаблон</button><button class="button quiet" name="action" value="preview">Предпросмотр</button></div>
-  </form>
-  {preview && <section class="empty" aria-label="Предпросмотр письма"><h3>{personalize(subject,demo)}</h3><p class="mail-body">{personalize(body,demo)}</p><strong>{invitation ? 'Активировать аккаунт' : 'Открыть кабинет'}</strong>{invitation && <p>Ссылка действует 72 часа с момента создания.</p>}</section>}
-</section><aside class="stack"><section class="panel stack"><h2>Шаблоны</h2><a class="crumb" href="/admin/mail?edit=invite#template">Приглашение на курс</a>{custom.map(t=><a href={'/admin/mail?edit='+t.id+'#template'}>{t.subject}</a>)}<a class="button quiet" href="/admin/mail#template">Новый шаблон</a></section>
-<section class="panel stack" id="send"><h2>Отправка группе</h2>
-{custom.length && groups.some(g=>g.count) ? <form method="post" class="form">
-  <input type="hidden" name="request_id" value={randomUUID()}/>
-  <label class="field">Шаблон письма<select name="template_id" required><option value="">Выберите шаблон</option>{custom.map(t=><option value={t.id}>{t.subject}</option>)}</select></label>
-  <label class="field">Получатели<select name="group_id" required><option value="">Выберите группу</option>{groups.filter(g=>g.count).map(g=><option value={g.id} selected={Astro.url.searchParams.get('group') === g.id}>{g.name} · {g.count} чел.</option>)}</select></label>
-  <label><input type="checkbox" name="confirm" required/> Подтверждаю отправку участникам выбранной группы</label><button class="button" name="action" value="send">Отправить группе</button>
-</form> : <p class="hint">Для отправки нужны сохраненный шаблон письма и группа с участниками.</p>}
-</section></aside></div></div></Shell>
+<Shell title="Письма"><div class="container page settings-page">
+  <SettingsNav active="mail"/>
+  <header class="page-heading"><h1>Письма</h1></header>
+  <nav class="mail-nav" aria-label="Работа с письмами">{[['templates','Шаблоны'],['send','Отправка'],['history','История отправок']].map(([key,name])=><a href={base+'?view='+key} aria-current={key===view?'page':undefined}>{name}</a>)}</nav>
+  <Notice message={issue?.message} error/><Notice message={query.has('deleted')?'Шаблон удален.':query.has('saved')?'Шаблон сохранен.':query.has('sent')?'Отправка поставлена в очередь.':undefined}/>
+  {removing && editing ? <section class="panel stack settings-content"><h2>Удалить шаблон «{editing.subject}»?</h2><p>Уже поставленные в очередь письма сохранят свою версию текста.</p><form method="post" class="actions"><input type="hidden" name="revision" value={editing.revision}/><button class="button delete-confirm" name="action" value="delete">Удалить шаблон</button><a href={base} class="button quiet">Отмена</a></form></section>
+  : edit ? <section class="panel stack mail-workspace"><a class="crumb" href={base}><ArrowLeft size={15}/> К шаблонам</a><h2>{editing ? purposeNames[mode] : 'Новый шаблон'}</h2>
+    <form method="post" enctype="multipart/form-data" class="form">
+      <input type="hidden" name="revision" value={revision}/>
+      <Field name="subject" label="Тема письма" value={subject} required max={160} issue={issue}/>
+      <div class="mail-editor-tools"><label class="field">Формат<select name="format"><option value="text" selected={format==='text'}>Обычный текст</option><option value="html" selected={format==='html'}>HTML</option></select></label>
+        <label class="field">Загрузить HTML<input type="file" name="upload" accept=".html,.htm,text/html"/></label></div>
+      <Field name="body" label="Текст письма" value={body} rows={9} max={120000} issue={issue}/>
+      <p class="hint">Для HTML используйте стили внутри тегов. Подстановки: <code>{'{{имя}}'}</code>, <code>{'{{email}}'}</code>, <code>{'{{группа}}'}</code>{mode!=='message' && <>, <code>{'{{курс}}'}</code></>}. {mode==='invite'?'Логин, временный пароль и кнопка активации добавятся автоматически.': mode==='access'?'Участник получит логин и ссылку на курс. До активации добавится временный пароль.':'В конце письма появится кнопка входа в кабинет.'}</p>
+      <div class="actions"><button class="button" name="action" value="save">Сохранить шаблон</button><button class="button quiet" name="action" value="preview">Предпросмотр</button>{editing?.purpose==='message' && <a class="crumb" href={base+'?delete='+editing.id}>Удалить шаблон</a>}</div>
+    </form>
+    {preview && example && <div class="stack-small"><h3>Предпросмотр письма</h3><iframe class="mail-preview" sandbox="" referrerpolicy="no-referrer" title="Предпросмотр письма" srcdoc={example.html}/></div>}
+  </section>
+  : view==='templates' ? <section class="panel stack"><div class="toolbar"><h2>Шаблоны писем</h2><a class="button" href={editUrl('new')}><Plus size={16}/> Создать шаблон</a></div>
+    <p class="hint">Первое приглашение уходит автоматически при открытии курса для участника. Для рассылки или повторной выдачи доступа выберите шаблон и нажмите «Отправить».</p>
+    <ul class="list mail-library">{all.map(t=><li><FileText className="mail-row-icon" size={22}/><div class="mail-row-title"><small>{purposeNames[t.purpose]} · {t.format==='html'?'HTML':'Текст'}</small><a href={editUrl(t.id)}>{t.subject}</a></div><div class="actions">
+      <a class="button secondary" href={sendUrl(t.id)}><Send size={15}/> Отправить</a><a class="icon-button" aria-label={'Редактировать «'+t.subject+'»'} href={editUrl(t.id)}><Pencil size={16}/></a>
+      {t.purpose==='message' && <a class="icon-button" aria-label={'Удалить «'+t.subject+'»'} href={base+'?delete='+t.id}><Trash2 size={16}/></a>}
+    </div></li>)}</ul></section>
+  : view==='send' ? <div class="settings-content stack">{!prepared && <section class="panel stack"><div class="panel-header"><MailPlus/><h2>Отправить письмо</h2></div>
+    <form method="get" class="form"><input type="hidden" name="view" value="send"/><input type="hidden" name="review" value="1"/>
+      <label class="field">Шаблон письма<select name="template" required><option value="">Выберите шаблон</option>{all.map(t=><option value={t.id} selected={t.id===templateId}>{purposeNames[t.purpose]} · {t.subject}</option>)}</select></label>
+      <label class="field">Получатели<select name="target" required><option value="">Выберите группу или участника</option><optgroup label="Целая группа">{groups.map(g=><option selected={target===g.id+'/'} value={g.id+'/'}>{g.name} · вся группа</option>)}</optgroup>
+        {groups.map(g=><optgroup label={'Участники · '+g.name}>{members.filter(m=>m.group_id===g.id).map(m=><option selected={target===g.id+'/'+m.id} value={g.id+'/'+m.id}>{m.name} · {m.email}</option>)}</optgroup>)}</select></label>
+      <button class="button secondary">Проверить письмо <ArrowRight size={16}/></button></form>
+    </section>}
+    {prepared && example && <section class="panel stack"><a class="crumb" href={sendUrl(templateId)+'&target='+encodeURIComponent(target)}><ArrowLeft size={15}/> Изменить выбор</a><h2>Подтверждение отправки</h2><p><strong>{prepared.group.name}</strong> · {userId?sample?.email:'Получателей: '+prepared.recipients.length}</p>
+      {!userId && <details class="settings-disclosure"><summary>Кто получит письмо</summary><ul>{prepared.recipients.map(r=><li>{r.name} · {r.email}</li>)}</ul></details>}
+      <p class="hint">Пример для {sample?.name}. {prepared.template.purpose==='invite'?'Письмо получат только участники без активации. Новое приглашение заменит прежнее.':prepared.template.purpose==='access'?'Активным участникам придет ссылка на курс, остальным — новое приглашение.':''}</p>
+      <iframe class="mail-preview" sandbox="" referrerpolicy="no-referrer" title="Письмо перед отправкой" srcdoc={example.html}/>
+      <form method="post"><input type="hidden" name="request_id" value={randomUUID()}/><input type="hidden" name="version" value={prepared.version}/><button class="button" value="send" name="action"><Send size={16}/> Отправить {userId?'участнику':'группе'} ({prepared.recipients.length})</button></form></section>}
+  </div>
+  : view==='history' ? <section class="panel stack"><h2>История отправок</h2>{history.length?<ul class="list">{history.map(h=><li><strong>{h.subject}</strong><p>{h.name}{h.recipient?' · '+h.recipient:''} · {date.format(h.created_at)} МСК</p><small>{purposeNames[h.purpose]} · Получателей: {h.total} · Принято почтой: {h.sent} · В очереди: {h.total-h.sent-h.failed-h.cancelled}{h.failed?' · Ошибки: '+h.failed:''}{h.cancelled?' · Отменено: '+h.cancelled:''}</small></li>)}</ul>:<p class="empty">Здесь появятся отправленные письма и автоматические приглашения.</p>}</section>:<a href={base}>Вернуться к шаблонам</a>}
+</div></Shell>

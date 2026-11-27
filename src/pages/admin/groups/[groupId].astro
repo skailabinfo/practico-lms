@@ -99,7 +99,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
           </section>
           <section class="panel stack">
             <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Участники и результаты</h2></div>
-            <div class="actions"><a class="button quiet" href={path+'/members.csv'}>Скачать CSV</a>{group.status === 'active' && <a class="button quiet" href={'/admin/mail?group='+id+'#send'}>Написать группе</a>}</div>
+            <div class="actions"><a class="button quiet" href={path+'/members.csv'}>Скачать CSV</a>{group.status === 'active' && <a class="button quiet" href={'/admin/mail?view=send&target='+id+'/'}>Написать группе</a>}</div>
             {group.status === 'active' && <details class="settings-disclosure"><summary>Импорт участников из CSV</summary>
               <form method="post" enctype="multipart/form-data" class="form">
                 <input type="hidden" name="action" value="import" />
@@ -152,6 +152,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                     </ul>
                   </details>}
                   {!member.revoked_at && group.status === 'active' && <div class="actions">
+                    <a class="button quiet" href={'/admin/mail?view=send&target='+id+'/'+member.id}>Написать участнику</a>
                     {hasActive && <form method="post" action={path}>
                       <input type="hidden" name="action" value="resend" /><input type="hidden" name="user_id" value={member.id} />
                       <button type="submit" class="button secondary">{member.activated_at ? 'Отправить ссылку на курс' : 'Отправить приглашение еще раз'}</button>
