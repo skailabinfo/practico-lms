@@ -43,7 +43,7 @@ export const auth = betterAuth({
   rateLimit: { enabled: true },
 });
 
-export type Identity = { id: string; name: string; email: string; role: 'admin' | 'editor' | 'student' };
+export type Identity = { id: string; name: string; email: string; role: 'admin' | 'editor' | 'student' | 'teacher' };
 
 export function isStaff(user: Identity | null) {
   return user?.role === 'admin' || user?.role === 'editor';
@@ -52,6 +52,7 @@ export function isStaff(user: Identity | null) {
 export function homeFor(user: Identity | null) {
   if (user?.role === 'admin') return '/admin/groups';
   if (user?.role === 'editor') return '/admin/courses';
+  if (user?.role === 'teacher') return '/teacher';
   return user ? '/courses' : '/login';
 }
 

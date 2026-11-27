@@ -93,6 +93,7 @@
       "tag": "0012_consultation_google_calendars",
       "breakpoints": true
     },
-    { "idx": 13, "version": "7", "when": 1795737600013, "tag": "0013_mail_workspace", "breakpoints": true }
+    { "idx": 13, "version": "7", "when": 1795737600013, "tag": "0013_mail_workspace", "breakpoints": true },
+    { "idx": 14, "version": "7", "when": 1795737600014, "tag": "0014_homework", "breakpoints": true }
   ]
 }

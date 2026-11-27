@@ -8,18 +8,22 @@ const targets = {
   course: {
     label: 'Удалить курс', table: 'courses',
     query: `SELECT c.title AS name, (SELECT count(*) FROM lessons WHERE course_id=c.id) AS lessons,
+      (SELECT count(*) FROM homework_tasks t JOIN course_assignments a ON a.id=t.assignment_id WHERE a.course_id=c.id) AS homework,
+      (SELECT count(*) FROM homework_submissions s JOIN homework_tasks t ON t.id=s.task_id JOIN course_assignments a ON a.id=t.assignment_id WHERE a.course_id=c.id) AS works,
       (SELECT count(*) FROM course_assignments WHERE course_id=c.id) AS groups,
       (SELECT count(*) FROM quiz_attempts WHERE course_id=c.id) AS attempts FROM courses c WHERE c.id=$1`,
-    consequence: 'Будут удалены все уроки курса, его назначения группам, встречи, прогресс и результаты квизов. Группы и аккаунты участников сохранятся.',
+    consequence: 'Будут удалены все уроки курса, его назначения группам, встречи, прогресс, результаты квизов и домашние задания со всеми ответами и файлами. Группы и аккаунты участников сохранятся.',
     list: '/admin/courses',
   },
   group: {
     label: 'Удалить группу', table: 'groups',
     query: `SELECT g.name, (SELECT count(*) FROM group_memberships WHERE group_id=g.id) AS members,
+      (SELECT count(*) FROM homework_tasks t JOIN course_assignments a ON a.id=t.assignment_id WHERE a.group_id=g.id) AS homework,
+      (SELECT count(*) FROM homework_submissions s JOIN homework_tasks t ON t.id=s.task_id JOIN course_assignments a ON a.id=t.assignment_id WHERE a.group_id=g.id) AS works,
       (SELECT count(*) FROM course_assignments WHERE group_id=g.id) AS courses,
       (SELECT count(*) FROM quiz_attempts q JOIN course_assignments a ON a.id=q.assignment_id WHERE a.group_id=g.id) AS attempts
       FROM groups g WHERE g.id=$1`,
-    consequence: 'Участники потеряют доступ через эту группу. Расписание, записи на консультации, прогресс и результаты в группе будут удалены. Сами курсы и аккаунты сохранятся.',
+    consequence: 'Участники потеряют доступ через эту группу. Расписание, записи на консультации, прогресс, результаты и домашние задания группы со всеми ответами и файлами будут удалены. Сами курсы и аккаунты сохранятся.',
     list: '/admin/groups',
   },
   lesson: {
@@ -35,8 +39,9 @@ const targets = {
   participant: {
     label: 'Удалить аккаунт участника', table: '"user"',
     query: `SELECT u.name,u.email, (SELECT count(*) FROM group_memberships WHERE user_id=u.id) AS groups,
+      (SELECT count(*) FROM homework_submissions WHERE student_id=u.id) AS works,
       (SELECT count(*) FROM quiz_attempts WHERE user_id=u.id) AS attempts FROM "user" u WHERE u.id=$1 AND u.role='student'`,
-    consequence: 'Участник потеряет вход в кабинет и доступ во всех группах. Его прогресс, результаты, приглашения и записи на консультации будут удалены.',
+    consequence: 'Участник потеряет вход в кабинет и доступ во всех группах. Его прогресс, результаты, ответы на домашние задания с файлами, приглашения и записи на консультации будут удалены.',
     list: '/admin/participants',
   },
 } as const;
@@ -48,6 +53,7 @@ export function validTarget(kind: string | undefined, id: string | undefined): k
 }
 
 const countLabels = {
+  homework: 'Домашних заданий', works: 'Сданных работ с учетом доработок',
   lessons: 'Уроков', groups: 'Групп', attempts: 'Попыток квиза',
   courses: 'Назначений курсов', members: 'Участников', revisions: 'Редакций',
 };

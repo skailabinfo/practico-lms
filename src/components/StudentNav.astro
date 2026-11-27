@@ -1,5 +1,5 @@
 ---
-import { CalendarDays, MessagesSquare, Sparkles, Check, ChevronDown, BookOpen, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
+import { ClipboardList, CalendarDays, MessagesSquare, Sparkles, Check, ChevronDown, BookOpen, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
 import type { Assignment, CourseOption, LessonRow, StudentMeeting } from '@/server/student.ts';
 import WorkshopLink from './WorkshopLink.astro';
 import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
@@ -15,6 +15,8 @@ interface Props {
   workshopId?: string;
 }
 const { course, courses, lessons = [], currentLessonId, selected, meetings = [], workshopId } = Astro.props;
+const currentOption = courses.find(option => option.id === course?.id);
+const sameTitle = currentOption && courses.some(option => option.id !== currentOption.id && option.title === currentOption.title);
 const icons = {video:CirclePlay, notes:BookOpenText, quiz:ListChecks};
 const byLesson = Map.groupBy(meetings, meeting => meeting.lesson_id);
 const path = Astro.url.pathname.replace(/\/$/, '');
@@ -22,7 +24,8 @@ const base = course && `/courses/${course.id}`;
 ---
 {course && <nav class="study-nav" aria-label="Основная навигация">
   {courses.length > 1 && <details class="course-switcher">
-    <summary class="study-context" aria-label={`Сменить курс. Текущий курс: ${course.title}`}>{course.title}<ChevronDown size={15} aria-hidden="true" /></summary>
+    <summary class="study-context" aria-label={`Сменить курс. Текущий курс: ${course.title}${sameTitle ? ', '+currentOption.group_name : ''}`}>
+      <span>{course.title}{sameTitle && <small>{currentOption.group_name}</small>}</span><ChevronDown size={15} aria-hidden="true" /></summary>
     <ul>{courses.map(option => <li><a class="study-link" href={`/courses/${option.id}`}>
       <span>{option.title}{courses.some(other => other.id !== option.id && other.title === option.title) && <small>{option.group_name}</small>}</span>
       {course.id === option.id && <Check size={14} aria-label="Текущий курс" />}
@@ -39,6 +42,9 @@ const base = course && `/courses/${course.id}`;
     </li>}
     <li><a class="study-link" href={'/courses/assistant?course='+course.id} aria-current={path === '/courses/assistant' ? 'page' : undefined}>
       <Sparkles size={19} aria-hidden="true" /> AI-помощник
+    </a></li>
+    <li><a class="study-link" href={base+'/homework'} aria-current={path === base+'/homework' ? 'page' : path.startsWith(base+'/homework/') ? 'location' : undefined}>
+      <ClipboardList size={19} aria-hidden="true" /> Домашние задания
     </a></li>
     <li class="program-branch">
       <a class="study-link" href={base} aria-current={path === base ? 'page' : currentLessonId ? 'location' : undefined}>

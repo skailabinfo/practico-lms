@@ -9,6 +9,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   locals.user = null;
   const admin = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
   const editorRoute = /^\/admin(?:\/(?:profile|notes-preview|courses(?:\/[a-f0-9-]+(?:\/lessons\/(?:new|[a-f0-9-]+)(?:\/preview)?)?)?))?\/?$/.test(url.pathname);
+  const teacher = url.pathname === '/teacher' || url.pathname.startsWith('/teacher/');
+  const attachment = url.pathname.startsWith('/homework-files/');
   const student = url.pathname === '/courses' || url.pathname.startsWith('/courses/');
   if (['GET','HEAD'].includes(request.method)) {
     if (url.pathname==='/.well-known/oauth-authorization-server/api/auth') return auth.handler(request);
@@ -26,7 +28,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   const machineEndpoint = ['/mcp', '/mcp/student', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
   const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
-  const needsSession = admin || student || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
+  const protectedPage = admin || student || teacher || attachment;
+  const needsSession = protectedPage || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
   const allowedOrigin = request.headers.get('origin') === origin;
   let response: Response;
 
@@ -40,7 +43,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         locals.user = user ?? null;
       }
     }
-    if ((admin || student) && !locals.user) {
+    if (protectedPage && !locals.user) {
       let destination=url.pathname==='/admin/profile' && url.searchParams.get('tab')==='integrations' ? '/admin/profile?tab=integrations' : url.pathname;
       if (url.pathname.startsWith('/admin/participants/')) {
         const key=url.searchParams.has('group')?'group':'selected';
@@ -48,7 +51,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         if (groupId && /^[a-f0-9-]{36}$/i.test(groupId)) destination=url.pathname+'?'+key+'='+groupId;
       }
       response = context.redirect(`/login?next=${encodeURIComponent(destination)}`);
-    } else if ((admin && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student')) {
+    } else if ((admin && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student') || (teacher && locals.user?.role !== 'teacher')) {
       response = inaccessible();
     } else {
       response = await next();

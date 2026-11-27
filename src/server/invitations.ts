@@ -25,8 +25,8 @@ export async function activate(token: string, password: string) {
       'SELECT u.id FROM "user" u JOIN invitations i ON i.user_id=u.id WHERE i.token_hash=$1 FOR UPDATE OF u',
       [hashToken(token)],
     );
-    const { rows: [invite] } = await connection.query<{ id: string; user_id: string; assignment_id: string|null; email: string }>(
-      `SELECT i.id,i.user_id,i.assignment_id,u.email FROM invitations i JOIN "user" u ON u.id=i.user_id
+    const { rows: [invite] } = await connection.query<{ id: string; user_id: string; assignment_id: string|null; email: string; role:string }>(
+      `SELECT i.id,i.user_id,i.assignment_id,u.email,u.role FROM invitations i JOIN "user" u ON u.id=i.user_id
        WHERE i.token_hash=$1 AND ${available} FOR UPDATE OF i`, [hashToken(token)],
     );
     if (!invite) throw new FieldError(invalid);

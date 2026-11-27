@@ -1,0 +1,14 @@
+---
+import { BookOpen, ChevronRight } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import { teachingCourses } from '@/server/homework.ts';
+const courses=await teachingCourses(Astro.locals.user!.id);
+---
+<Shell title="Кабинет преподавателя"><div class="container page">
+  <header class="page-heading"><h1>Мои группы</h1></header>
+  <section class="panel reading">{courses.length ? <ul class="list">{courses.map(c=><li>
+    <a class="course-choice" href={'/teacher/'+c.id}><BookOpen size={20} aria-hidden="true"/><span><strong>{c.group_name}</strong><small>{c.title}</small></span>
+      {c.pending>0 && <span class="status">На проверке · {c.pending}</span>}<ChevronRight size={16} aria-hidden="true"/></a>
+    </li>)}</ul> : <p class="muted">Пока нет назначенных групп. Когда администратор назначит вам группу и курс, здесь появятся задания и работы студентов.</p>}
+  </section>
+</div></Shell>

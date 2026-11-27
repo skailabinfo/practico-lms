@@ -4,6 +4,7 @@ import '@/styles/global.css';
 import '@/styles/learning.css';
 import '@/styles/interactions.css';
 import '@/styles/admin.css';
+import '@/styles/homework.css';
 import { BookOpen, ContactRound, LogOut, Users, CircleUserRound } from 'lucide-react';
 import { homeFor, isStaff } from '@/server/auth.ts';
 import { supportEmail } from '@/server/config.ts';
@@ -31,7 +32,7 @@ const workspace = Astro.slots.has('workspace');
       <div class="container header-inner">
         <a class="brand" href={home}>
           <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
-          <span>{staff ? 'Администрирование' : 'Кабинет обучения'}</span>
+          <span>{staff ? 'Администрирование' : user?.role === 'teacher' ? 'Кабинет преподавателя' : 'Кабинет обучения'}</span>
         </a>
         {user && (
           <div class="header-actions">
@@ -47,6 +48,9 @@ const workspace = Astro.slots.has('workspace');
                   <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>}
                 <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/team'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+              </> : user.role === 'teacher' ? <>
+                <a class="nav-link" href="/teacher" aria-current={pathname !== '/teacher/profile' ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
+                <a class="nav-link" href="/teacher/profile" aria-current={pathname === '/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
               </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
                 <BookOpen size={16} aria-hidden="true" /> Программа
               </a>}

@@ -60,8 +60,8 @@ try {
   const calendar=admin.locator('#google-calendar');
   assert.equal(await calendar.getByLabel('Адрес возврата').inputValue(),base+'/admin/google-calendar/callback');
   await admin.getByRole('link',{name:'Команда',exact:true}).click();
-  await admin.getByLabel('Имя редактора').fill('Редактор QA');
-  await admin.getByLabel('Email редактора').fill(editorEmail);
+  await admin.getByLabel('Имя сотрудника').fill('Редактор QA');
+  await admin.getByLabel('Email сотрудника').fill(editorEmail);
   await admin.getByRole('button',{name:'Отправить приглашение'}).click();
   const activation=linkFrom(await emailTo(editorEmail,'Приглашение в команду Practico'));
   await editor.goto(activation.href);

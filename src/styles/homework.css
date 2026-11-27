@@ -1,0 +1,18 @@
+.course-choice { display:flex; align-items:center; gap:12px; min-height:60px; padding:10px 12px; color:var(--color-ink); text-decoration:none; border-radius:var(--radius-button); }
+.course-choice:hover { background:var(--color-blue-soft); color:var(--color-action); }
+.course-choice > svg { flex:none; color:var(--color-action); }
+.course-choice > span:first-of-type { flex:1; min-width:0; overflow-wrap:anywhere; }
+.course-choice small { display:block; color:var(--color-muted); margin-top:3px; }
+.homework-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.homework-attempt { border-top:1px solid var(--color-line); padding-block:16px; min-width:0; }
+.homework-attachments { display:grid; gap:8px; list-style:none; padding:0; }
+.homework-link { display:inline-flex; align-items:baseline; gap:8px; overflow-wrap:anywhere; }
+.homework-link svg { flex:none; align-self:center; }
+.homework-feedback { background:var(--color-blue-soft); border-radius:var(--radius-button); padding:14px 18px; }
+.homework-feedback p { margin-top:6px; }
+.team-teaching { flex-basis:100%; }
+.settings-disclosure > .form { margin-top:14px; }
+@media (max-width:480px) {
+  .course-choice { gap:8px; padding-inline:4px; }
+  .course-choice .status { white-space:normal; max-width:8em; }
+}

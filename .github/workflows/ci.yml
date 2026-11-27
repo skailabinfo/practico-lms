@@ -62,6 +62,7 @@ jobs:
           npm run test:mcp
           npm run test:google-calendar
           npm run test:team-mail
+          npm run test:homework
           docker stop practico-ci
           trap - EXIT
           npm run test:mail-retry

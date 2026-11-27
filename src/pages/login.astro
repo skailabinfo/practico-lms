@@ -10,9 +10,11 @@ import { field, normalizeEmail, readEmail } from '@/server/validation.ts';
 
 let target = safeTarget(Astro.url.searchParams.get('next'));
 if (Astro.locals.user) {
+  if (target.startsWith('/homework-files/')) return Astro.redirect(target);
+  if (Astro.locals.user.role === 'teacher') return Astro.redirect(target.startsWith('/teacher') ? target : '/teacher');
   const adminTarget = target.startsWith('/admin/');
   const admin = isStaff(Astro.locals.user);
-  return Astro.redirect(admin ? adminTarget ? target : homeFor(Astro.locals.user) : adminTarget ? '/courses' : target);
+  return Astro.redirect(admin ? adminTarget ? target : homeFor(Astro.locals.user) : adminTarget || target.startsWith('/teacher') ? '/courses' : target);
 }
 let issue: FormIssue | undefined;
 let email = '';

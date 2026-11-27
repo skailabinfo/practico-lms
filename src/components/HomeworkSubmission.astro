@@ -1,0 +1,19 @@
+---
+import { Download, ExternalLink } from 'lucide-react';
+import { displayDate } from '@/server/display.ts';
+import { homeworkStatus, type Submission } from '@/server/homework.ts';
+const {submission:s, showAuthor=false} = Astro.props as {submission:Submission;showAuthor?:boolean};
+---
+<article class="homework-attempt stack">
+  <header class="toolbar">
+    <div>{showAuthor && <strong>{s.name}</strong>}
+      <p class="meta">Попытка {s.attempt} · {displayDate(s.submitted_at)}</p>
+    </div>
+    <span class:list={['status', {good:s.status==='accepted'}]}>{homeworkStatus[s.status]}</span>
+  </header>
+  {s.answer && <p class="homework-text">{s.answer}</p>}
+  {s.work_url && <a class="homework-link" href={s.work_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Открыть ссылку на работу</a>}
+  {s.files.length>0 && <ul class="homework-attachments">{s.files.map(f=><li><a class="homework-link" href={'/homework-files/'+f.id} download><Download size={16}/>{f.name}</a></li>)}</ul>}
+  {s.feedback && <div class="homework-feedback"><strong>Комментарий преподавателя</strong><p class="homework-text">{s.feedback}</p></div>}
+  <slot/>
+</article>

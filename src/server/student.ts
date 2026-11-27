@@ -7,7 +7,7 @@ import type { LessonView } from './lesson-views.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
-  id: string; course_id: string; title: string; description: string; group_id: string; consultation_limit: number; has_consultation_access: boolean;
+  id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean;
 };
 export type CourseOption = { id: string; title: string; group_name: string };
 export type LessonRow = {
@@ -28,7 +28,7 @@ const authorized = `FROM course_assignments a JOIN courses c ON c.id=a.course_id
 const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const consultationAccess = 'm.consultation_limit > 0';
-const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,m.consultation_limit,
+const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.name AS group_name,m.consultation_limit,
   (${consultationAccess}) AS has_consultation_access`;
 
 // A personal booking belongs to the group and is visible only to the person who booked it.

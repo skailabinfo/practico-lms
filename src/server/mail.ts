@@ -93,14 +93,14 @@ type MailJob = {
 
 async function prepareMail(job: MailJob):Promise<MailContent|null> {
   if (job.kind === 'team') {
-    const {rows:[editor]} = await db.query<{email:string}>(
-      `SELECT u.email FROM email_outbox o JOIN "user" u ON u.id=o.user_id JOIN invitations i ON i.id=o.invitation_id
-       WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending' AND u.role='editor' AND u.activated_at IS NULL
+    const {rows:[invitee]} = await db.query<{email:string;role:string}>(
+      `SELECT u.email,u.role FROM email_outbox o JOIN "user" u ON u.id=o.user_id JOIN invitations i ON i.id=o.invitation_id
+       WHERE o.id=$1 AND o.lease_id=$2 AND o.status='sending' AND u.role IN ('editor','teacher') AND u.activated_at IS NULL
        AND i.revoked_at IS NULL AND i.used_at IS NULL AND i.expires_at>now() AND o.sealed_token IS NOT NULL`,[job.id,job.lease_id]);
-    if (!editor) return null;
+    if (!invitee) return null;
     const url = new URL('/invite',origin);
     url.searchParams.set('token',unseal(job.sealed_token ?? ''));
-    return {email:editor.email, subject:'Приглашение в команду Practico', intro:'Вас пригласили редактировать учебные материалы в Practico.',
+    return {email:invitee.email, subject:'Приглашение в команду Practico', intro:invitee.role === 'teacher' ? 'Вас пригласили в кабинет преподавателя Practico.' : 'Вас пригласили редактировать учебные материалы в Practico.',
       url,action:'Активировать аккаунт',expiry:'Ссылка действует 72 часа.'};
   }
   if (job.kind === 'message') {

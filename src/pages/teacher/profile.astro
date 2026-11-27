@@ -1,0 +1,24 @@
+---
+import Shell from '@/layouts/Shell.astro';
+import PasswordFields from '@/components/PasswordFields.astro';
+import Notice from '@/components/Notice.astro';
+import { changeOwnPassword } from '@/server/change-password.ts';
+import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+const user=Astro.locals.user!;
+let issue:FormIssue|undefined;
+if (Astro.request.method==='POST') {
+  const form=await Astro.request.formData();
+  const response=await runForm(async()=>{
+    const changed=await changeOwnPassword(form,Astro.request.headers,Astro.clientAddress,user.id);
+    return changed.expired ? seeOther('/login?next=%2Fteacher%2Fprofile') : seeOther('/teacher/profile?saved=1',changed.cookies);
+  }, error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status=400;
+}
+---
+<Shell title="Профиль преподавателя"><div class="container page"><header class="page-heading"><h1>Профиль преподавателя</h1>
+  <p>{user.name} · {user.email}</p></header>
+  <form class="panel form reading" method="post"><h2>Смена пароля</h2>
+    <Notice message={issue?.message} error/><Notice message={Astro.request.method==='GET' && Astro.url.searchParams.has('saved') ? 'Пароль изменен.' : undefined}/>
+    <PasswordFields email={user.email} {issue}/><button class="button">Сохранить пароль</button>
+  </form></div></Shell>
