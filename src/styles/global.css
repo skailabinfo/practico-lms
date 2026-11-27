@@ -141,9 +141,6 @@ a.timeline-row:hover .lesson-title { text-decoration: underline; }
 .timeline-row.current .marker { background: var(--color-action); color: var(--color-white); }
 .timeline-row.completed .marker { background: var(--color-green-soft); color: var(--color-green); }
 .lesson-title { display: block; font-size: .9375rem; font-weight: 670; overflow-wrap: anywhere; }
-.lesson-grid { display: grid; grid-template-columns: 268px minmax(0, 1fr); gap: 24px; align-items: start; }
-.mobile-program { display:none; }
-.mobile-program summary { cursor: pointer; min-height: 44px; align-content: center; color: var(--color-action); font-weight: 650; }
 .reading { max-width: 760px; }
 .prose-body { font-size: 1.0625rem; line-height: 1.8; overflow-wrap: anywhere; }
 .prose-body > * + * { margin-top: 1em; }
@@ -175,9 +172,6 @@ a.timeline-row:hover .lesson-title { text-decoration: underline; }
 .markdown-preview h4 { font-size:.875rem; font-weight:650; }
 .markdown-preview .prose-body { max-height:440px; overflow:auto; }
 @media (max-width: 960px) {
-  .lesson-grid { grid-template-columns: minmax(0, 1fr); }
-  .desktop-program { display: none; }
-  .mobile-program { display: block; }
   .markdown-columns { grid-template-columns:minmax(0,1fr); }
   .markdown-switch { display:flex; }
   [data-notes-editor]:has(.markdown-switch input[value="editor"]:checked) .markdown-preview,

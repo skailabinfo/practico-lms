@@ -34,9 +34,10 @@ if (Astro.request.method === 'POST') {
     return seeOther(path);
   }
 }
-const [data,[meeting]] = await Promise.all([program(userId,id),courseMeetings(userId,id,{ upcoming:true })]);
+const [data,meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
 if (!data) return inaccessible();
 const { assignment, lessons, next, completed } = data;
+const meeting = meetings.find(item => !item.has_ended);
 const calendarPath = `/courses/${id}/calendar`;
 ---
 <StudentLayout course={assignment} {lessons} section="Программа курса" title={assignment.title}>
@@ -60,7 +61,7 @@ const calendarPath = `/courses/${id}/calendar`;
         <h2>Программа курса</h2>
         <Notice message={notice} error />
         {lessons.length
-          ? <Timeline lessons={lessons} assignmentId={id} nextId={next?.id} />
+          ? <Timeline {lessons} {meetings} timezone={assignment.timezone} assignmentId={id} nextId={next?.id} />
           : <p class="empty">Опубликованных уроков пока нет.</p>}
       </section>
       <aside class="program-side">

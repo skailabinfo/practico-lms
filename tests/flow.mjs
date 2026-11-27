@@ -122,9 +122,8 @@ async function activateStudent(student,url) {
   await student.getByLabel('Новый пароль').fill(password);
   await student.getByRole('button',{ name:'Активировать аккаунт' }).click();
   await student.getByRole('heading',{ name:course,exact:true }).waitFor();
-  assert.equal(new URL(student.url()).pathname,'/courses');
-  assert.equal(await student.locator('.nav-outline').count(),0);
-  await student.getByRole('link',{name:'Открыть программу'}).click();
+  await student.getByRole('heading',{name:'Программа курса',exact:true}).waitFor();
+  assert.match(new URL(student.url()).pathname,/^\/courses\/[a-f0-9-]+$/);
 }
 
 async function replay(target,path,form) {
@@ -345,32 +344,49 @@ try {
   await shot(student,'02-program');
   await open(student,'/courses');
   await student.getByRole('heading',{ name:course,level:1,exact:true }).waitFor();
-  assert.equal(await student.getByRole('list',{name:'Уроки курса'}).count(),0);
-  assert.equal(await student.locator('.nav-outline').count(),0);
-  assert.equal(await student.locator('.course-card').count(),0);
-  await shot(student,'02-my-courses');
-  assert.equal(await student.getByRole('main').getByText('Следующий урок').count(),0);
+  assert.equal(new URL(student.url()).pathname,programA);
+  assert.equal(await student.getByText('Мои курсы',{exact:true}).count(),0);
   assert.equal(await student.getByText(`Поток А · ${unique}`).count(),0);
-  await student.locator('.study-sidebar').getByRole('link',{name:'Программа',exact:true}).click();
-  assert.equal(await student.getByRole('main').getByRole('list',{name:'Уроки курса'}).locator(':scope > li').count(),2);
-  await student.locator('.study-sidebar .nav-materials').first().getByRole('link',{ name:'Конспект',exact:true }).click();
-  await student.getByRole('heading',{ name:'Конспект',exact:true }).waitFor();
-  await open(student,'/courses');
-  await student.setViewportSize({ width:390,height:844 });
-  await student.getByRole('button',{ name:'Открыть навигацию' }).press('Enter');
+  const sidebar = student.locator('.study-sidebar');
+  const outline = sidebar.getByRole('list',{name:'Содержание курса'});
+  assert.equal(await outline.locator(':scope > li').count(),2);
+  assert.equal(await sidebar.getByRole('link',{name:'Программа',exact:true}).getAttribute('aria-current'),'page');
+  const scheduled = student.locator('#outline-'+firstLessonId+' .lesson-schedule');
+  assert.equal(await scheduled.locator('time').count(),1);
+  const classStart = new Date(await scheduled.locator('time').getAttribute('datetime'));
+  assert.equal(classStart.toLocaleDateString('sv-SE',{timeZone:'Asia/Jerusalem'}),meetingDay);
+  await scheduled.getByRole('link',{name:/18:00 – 19:30/}).click();
+  await student.locator('#event-details').getByRole('heading',{name:roundtable,exact:true}).waitFor();
+  await open(student,programA);
+  await emptyRow.getByText('Дата занятия пока не назначена',{exact:true}).waitFor();
+
+  const firstOutline = outline.locator(':scope > li').first();
+  const secondOutline = outline.locator(':scope > li').nth(1);
+  await secondOutline.locator('summary').click();
+  await firstOutline.getByRole('link',{name:'Конспект',exact:true}).click();
+  await student.getByRole('heading',{name:'Конспект',exact:true}).waitFor();
+  assert.equal(await firstOutline.locator('.outline-lesson').getAttribute('aria-current'),'location');
+  assert.equal(await firstOutline.getByRole('link',{name:'Конспект',exact:true}).getAttribute('aria-current'),'page');
+  assert.equal(await secondOutline.locator('details').getAttribute('open'),null);
+  await secondOutline.locator('.outline-lesson').click();
+  await student.getByRole('heading',{name:secondLesson,exact:true}).waitFor();
+  assert.equal(await secondOutline.locator('.outline-lesson').getAttribute('aria-current'),'location');
+  assert.equal(await secondOutline.getByRole('link',{name:'Конспект',exact:true}).getAttribute('aria-current'),'page');
+  assert.equal(await firstOutline.locator('[aria-current]').count(),0);
+  await student.reload();
+  await secondOutline.locator('.nav-materials a[aria-current="page"]').waitFor();
+  await student.setViewportSize({width:390,height:844});
+  await student.getByRole('button',{name:'Открыть навигацию'}).press('Enter');
   const mobileMenu = student.locator('#study-menu');
-  await mobileMenu.getByRole('link',{ name:'Мои курсы',exact:true }).waitFor();
-  assert.equal(await mobileMenu.getByRole('list',{name:'Содержание курса'}).count(),0);
+  await mobileMenu.getByRole('list',{name:'Содержание курса'}).waitFor();
+  assert.equal(await mobileMenu.locator('.outline-lesson[aria-current]').getAttribute('href'),secondPath);
   await mobileMenu.getByRole('link',{name:'Календарь',exact:true}).waitFor();
   await mobileMenu.getByRole('link',{name:'Консультации',exact:true}).waitFor();
+  await mobileMenu.locator('.nav-materials a[aria-current="page"]').waitFor();
   await student.keyboard.press('Escape');
   assert.equal(await mobileMenu.isVisible(),false);
-  await student.getByRole('link',{ name:'Открыть программу' }).click();
-  await student.getByRole('heading',{ name:course,exact:true }).waitFor();
-  await student.getByRole('button',{name:'Открыть навигацию'}).click();
-  await mobileMenu.getByRole('list',{name:'Содержание курса'}).waitFor();
-  await student.keyboard.press('Escape');
-  await student.setViewportSize({ width:1440,height:950 });
+  await student.setViewportSize({width:1440,height:950});
+  console.log('PASS program: direct entry, dated lesson to calendar, persistent outline, current lesson and material on desktop and mobile');
   const consultationPath = `${programA}/consultations`;
   await student.locator('.study-sidebar').getByRole('link',{name:'Консультации',exact:true}).click();
   await shown(student,'Доступно 1 из 1',{exact:true});
@@ -516,11 +532,12 @@ try {
     assert.equal(await student.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true,`viewport ${width} has overflow`);
   }
   await student.setViewportSize({ width:390,height:844 });
-  const mobileNav = student.getByText('Показать программу',{ exact:true });
+  const mobileNav = student.getByRole('button',{name:'Открыть навигацию'});
   await mobileNav.focus();
   assert.equal(await mobileNav.evaluate(element => getComputedStyle(element).outlineStyle),'solid');
   await student.keyboard.press('Enter');
-  await student.getByRole('list',{ name:'Уроки курса' }).filter({ visible:true }).waitFor();
+  await mobileMenu.locator('.nav-materials a[aria-current]').getByText('Квиз',{exact:true}).waitFor();
+  await student.keyboard.press('Escape');
 
   const radio1 = student.getByRole('radio',{ name:'С повторяющейся задачи с проверяемым результатом',exact:true });
   await radio1.focus();
@@ -554,7 +571,7 @@ try {
   await student.getByRole('button',{ name:'Выйти',exact:true }).click();
   await login(student,emailA,password);
   await student.getByRole('heading',{ name:course,level:1,exact:true }).waitFor();
-  await student.getByRole('link',{name:'Открыть программу'}).click();
+  assert.equal(new URL(student.url()).pathname,programA);
   await shown(student,'1 из 2 уроков пройдено',{ exact:true });
   assert.equal((await student.request.get(resultPath)).status(),200);
   console.log('PASS participant: single-use activation, mobile and keyboard quiz 2/2, idempotent submission, administrator result and progress after login');
@@ -722,6 +739,8 @@ try {
   await shown(admin,'Доступ отозван',{ exact:true });
   assert.equal((await student.request.get(lessonPath)).status(),404);
   assert.equal((await replay(student,lessonPath,form)).status(),404);
+  await open(student,'/courses');
+  await student.getByRole('heading',{name:'Курс пока не назначен'}).waitFor();
   await addMember(admin,'Анна Соколова',emailA,1);
   await open(student,programA);
   await shown(student,'1 из 2 уроков пройдено',{ exact:true });
@@ -791,7 +810,9 @@ try {
   await recovery.getByRole('button',{ name:'Сохранить пароль' }).click();
   await shown(recovery,'Пароль обновлен. Войдите с новым паролем.',{ exact:true });
   assert.equal((await recovery.request.get(resetLink)).status(),404);
-  assert.equal((await student.request.get('/courses',{ maxRedirects:0 })).status(),302);
+  const revokedSession = await student.request.get('/courses',{maxRedirects:0});
+  assert.equal(revokedSession.status(),302);
+  assert.equal(new URL(revokedSession.headers().location,origin).pathname,'/login');
   await login(recovery,emailA,password);
   await recovery.getByRole('alert').waitFor();
   await recovery.getByLabel('Пароль',{ exact:true }).fill(newPassword);
@@ -803,6 +824,13 @@ try {
   // Two eligible students share a group, its slots and a one-consultation allowance each.
   await open(admin,groupA);
   await addMember(admin,'Олег Миронов',emailB,1);
+  await open(other,'/courses');
+  assert.equal(new URL(other.url()).pathname,programA);
+  const courseSwitcher = other.locator('.study-sidebar .course-switcher');
+  await courseSwitcher.locator('summary').click();
+  assert.equal(await courseSwitcher.getByRole('link').count(),2);
+  await courseSwitcher.locator(`a[href="/courses/${assignmentB}"]`).click();
+  assert.equal(new URL(other.url()).pathname,`/courses/${assignmentB}`);
   const availableSlots = [];
   for (const hour of ['09','10']) {
     const response = await replay(admin,calendarAdminPath,{ action:'add-slot',assignment_id:assignmentA,

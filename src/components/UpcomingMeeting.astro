@@ -8,20 +8,16 @@ interface Props {
   meeting: StudentMeeting | undefined;
   timezone: string;
   inLesson?: boolean;
-  courseTitle?: string;
-  onHome?: boolean;
 }
-const { meeting, timezone, inLesson, courseTitle, onHome } = Astro.props;
-const Heading = onHome ? 'h3' : 'h2';
+const { meeting, timezone, inLesson } = Astro.props;
 const label = meeting?.has_ended ? 'Занятие прошло' : meeting?.in_progress ? 'Встреча идет' : inLesson ? 'Встреча по уроку' : 'Ближайшая встреча';
 ---
-{meeting && <section class:list={['upcoming-meeting',{'lesson-meeting':inLesson}]} aria-label={onHome ? meeting.title : label}
+{meeting && <section class:list={['upcoming-meeting',{'lesson-meeting':inLesson}]} aria-label={label}
   data-class-start={inLesson && !meeting.has_ended ? meeting.starts_at.getTime() : undefined}
   data-class-end={inLesson && !meeting.has_ended ? meeting.ends_at.getTime() : undefined}>
-  {(!onHome || meeting.in_progress) && <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /><span data-class-label>{label}</span></div>}
+  <div class="meeting-label"><CalendarDays size={17} aria-hidden="true" /><span data-class-label>{label}</span></div>
   <div class="stack-small meeting-detail">
-    {courseTitle && <p class="hint">{courseTitle}</p>}
-    <Heading><a href={eventDetailsPath(meeting.assignment_id,dayKey(meeting.starts_at,timezone).slice(0,7),'meeting-'+meeting.id)}>{meeting.title}</a></Heading>
+    <h2><a href={eventDetailsPath(meeting.assignment_id,dayKey(meeting.starts_at,timezone).slice(0,7),'meeting-'+meeting.id)}>{meeting.title}</a></h2>
     <p><time datetime={meeting.starts_at.toISOString()}>{calendarDay(meeting.starts_at,timezone)} · {meetingTime(meeting.starts_at,meeting.ends_at,timezone)}</time> <small>{utcOffset(meeting.starts_at,timezone)}</small></p>
   </div>
   {!meeting.has_ended && meeting.zoom_url && <div class="actions" data-join><a class:list={['button',{quiet:!inLesson}]} href={meeting.zoom_url} target="_blank" rel="noopener noreferrer">

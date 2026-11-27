@@ -6,20 +6,7 @@
 .lesson-crumbs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:16px; color:var(--color-muted); font-size:.875rem; }
 .lesson-crumbs a { display:inline-flex; padding:10px 0; min-height:44px; align-items:center; font-weight:620; }
 .lesson-crumbs svg { flex:none; }
-.lesson-page .lesson-grid { grid-template-columns:minmax(245px,280px) minmax(0,1fr); gap:28px; }
-.lesson-rail { position:sticky; top:20px; display:grid; gap:16px; align-content:start; min-width:0; }
-.lesson-program { padding:18px; }
-.lesson-program h2 { font-size:1.125rem; margin-bottom:10px; }
-.lesson-program .timeline { max-height: min(44vh, 420px); overflow:auto; scrollbar-width:thin; }
-.lesson-program .timeline-row, .mobile-program .timeline-row { grid-template-columns:30px minmax(0,1fr); gap:5px 9px; padding:9px 7px; }
-.lesson-program .marker, .mobile-program .marker { width:28px; height:28px; align-self:start; }
-.lesson-program .row-state, .mobile-program .row-state { grid-column:2; padding:0; background:transparent; }
-.lesson-program .completed .row-state { color:var(--color-green); }
-.lesson-program .timeline-row.current { box-shadow:inset 3px 0 var(--color-action); }
-.lesson-calendar-link { border-top:1px solid var(--color-line); display:flex; align-items:center; gap:9px; min-height:47px; padding:10px 4px 0; margin-top:12px; font-size:.875rem; font-weight:650; }
-.lesson-calendar-link svg:last-child { margin-left:auto; }
 .lesson-heading { display:grid; gap:10px; padding:7px 0 1px; }
-.mobile-calendar-link { display:none; }
 .lesson-heading h1 { max-width:760px; }
 .lesson-materials { padding:0; }
 .lesson-views { display:flex; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--color-line); padding:0 22px; }
@@ -88,12 +75,7 @@
 .review-actions > p { flex:1 1 250px; font-size:.875rem; }
 .review-reload { justify-self:start; }
 @media (max-width:960px) {
-  .lesson-page .lesson-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
   .lesson-heading { padding-top:0; }
-  .mobile-calendar-link { display:inline-flex; margin-bottom:0; }
-  .lesson-rail { order:1; position:static; }
-  .lesson-rail:not(:has(.upcoming-meeting)) { display:none; }
-  .lesson-page .mobile-program { padding-block:8px; }
   .calendar-layout { grid-template-columns:minmax(0,1fr); }
   .month-panel { max-width:520px; }
 }

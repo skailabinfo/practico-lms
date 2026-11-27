@@ -2,21 +2,24 @@
 import { ChevronDown, GraduationCap, LogOut, Menu, UserRound } from 'lucide-react';
 import Shell from './Shell.astro';
 import StudentNav from '@/components/StudentNav.astro';
-import type { Assignment, LessonRow } from '@/server/student.ts';
+import type { LessonView } from '@/server/lesson-views.ts';
+import { myCourses, type Assignment, type LessonRow } from '@/server/student.ts';
 import { supportEmail } from '@/server/config.ts';
 import '@/styles/student.css';
 type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
-interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[] }
-const { title, section, course, lessons } = Astro.props;
+interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[]; currentLessonId?:string; selected?:LessonView }
+const { title, section, course, lessons, currentLessonId, selected } = Astro.props;
 const user = Astro.locals.user!;
+const courses = course ? await myCourses(user.id) : [];
+const coursePath = course ? `/courses/${course.id}` : '/courses';
 const name = user.name.trim() || user.email;
 const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('ru');
 ---
 <Shell title={title}>
   <div slot="workspace" class="study-shell">
     <aside class="study-sidebar">
-      <a class="study-brand" href="/courses"><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
-      <StudentNav {course} {lessons} />
+      <a class="study-brand" href={coursePath}><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
+      <StudentNav {course} {courses} {lessons} {currentLessonId} {selected} />
       {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
     </aside>
     <div class="study-body">
@@ -31,8 +34,8 @@ const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).
           <form method="post" action="/logout"><button type="submit"><LogOut size={16} aria-hidden="true" /> Выйти</button></form>
         </div>
         <div id="study-menu" class="study-menu-panel" popover="auto">
-          <a class="study-brand" href="/courses"><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
-          <StudentNav {course} {lessons} />
+          <a class="study-brand" href={coursePath}><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
+          <StudentNav {course} {courses} {lessons} {currentLessonId} {selected} />
           {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
         </div>
       </header>

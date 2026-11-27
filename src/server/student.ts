@@ -9,6 +9,7 @@ import { FieldError, isUuid } from './validation.ts';
 export type Assignment = {
   id: string; course_id: string; title: string; description: string; group_id: string; timezone: string; consultation_limit: number; has_bookings: boolean;
 };
+export type CourseOption = { id: string; title: string; group_name: string };
 export type LessonRow = {
   id: string; position: number; title: string;
   completed_at: Date | null; visited_at: Date | null;
@@ -41,26 +42,18 @@ const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.le
 
 export type StudentMeeting = Meeting & { in_progress:boolean; has_ended:boolean; assignment_id:string };
 
-export async function courseMeetings(userId: string, assignmentId: string, options: { upcoming?: boolean; lessonId?: string } = {}) {
+export async function courseMeetings(userId: string, assignmentId: string, options: { lessonId?: string } = {}) {
   return (await db.query<StudentMeeting>(
     `SELECT e.*, (e.starts_at<=now() AND e.ends_at>now()) AS in_progress, e.ends_at<=now() AS has_ended FROM (${meetingSource}) e
      WHERE e.assignment_id=$2 AND ($3::uuid IS NULL OR e.lesson_id=$3)
-       ${options.upcoming ? 'AND e.ends_at>now()' : ''}
-     ORDER BY e.starts_at,e.id ${options.upcoming ? 'LIMIT 1' : ''}`,
+     ORDER BY e.starts_at,e.id`,
     [userId,assignmentId,options.lessonId ?? null],
   )).rows;
 }
 
 export async function myCourses(userId: string) {
-  return (await db.query<Assignment>(
-    `SELECT ${heading} ${authorized} WHERE ${active} ORDER BY a.created_at,a.id`, [userId],
-  )).rows;
-}
-
-export async function upcomingStudentMeetings(userId: string) {
-  return (await db.query<StudentMeeting & { timezone:string; course_title:string }>(
-    `SELECT * FROM (SELECT DISTINCT ON (id) e.*,starts_at<=now() AS in_progress, e.ends_at<=now() AS has_ended FROM (${meetingSource}) e
-       WHERE ends_at>now() ORDER BY id,assignment_id) upcoming ORDER BY starts_at,id LIMIT 3`, [userId],
+  return (await db.query<CourseOption>(
+    `SELECT a.id,c.title,g.name AS group_name ${authorized} WHERE ${active} ORDER BY a.created_at,a.id`, [userId],
   )).rows;
 }
 
