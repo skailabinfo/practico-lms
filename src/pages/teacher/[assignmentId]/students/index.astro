@@ -20,7 +20,7 @@ const path = '/teacher/'+course.id+'/students';
   <div class="container page">
     <a class="crumb" href="/teacher"><ArrowLeft size={16} aria-hidden="true"/> Мои группы</a>
     <header class="page-heading"><h1>{course.group_name}</h1><p>{course.title}</p></header>
-    <TeacherCourseNav assignment={course.id} active="students" />
+    <TeacherCourseNav assignment={course.id} homeworkEnabled={course.homework_enabled} active="students" />
     <section class="panel reading stack">
       <h2>Участники</h2>
       <form method="get" action={path} class="feedback-search">

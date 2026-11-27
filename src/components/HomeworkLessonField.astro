@@ -1,0 +1,11 @@
+---
+interface Props { lessons: {id:string;position:number;title:string}[]; value?: string|null }
+const {lessons,value} = Astro.props;
+---
+{lessons.length > 0 && <div class="field">
+  <label for="homework-lesson">Урок</label>
+  <select id="homework-lesson" name="lesson_id">
+    <option value="" selected={!value}>Без привязки к уроку</option>
+    {lessons.map(lesson => <option value={lesson.id} selected={value === lesson.id}>Урок {lesson.position} · {lesson.title}</option>)}
+  </select>
+</div>}

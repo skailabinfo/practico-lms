@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
+import { homeworkAccess } from './homework-access.ts';
 import { gradeQuiz, publicQuiz, quizMaximum, quizReview, type QuizAnswers, type QuizQuestion } from './quiz.ts';
 import type { NotesFormat } from './notes.ts';
 import type { Meeting } from './meetings.ts';
@@ -7,7 +8,7 @@ import type { LessonView } from './lesson-views.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
-  id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean;
+  id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean; homework_enabled: boolean;
 };
 export type CourseOption = { id: string; title: string; group_name: string };
 export type LessonRow = {
@@ -29,7 +30,7 @@ const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const consultationAccess = 'm.consultation_limit > 0';
 const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.name AS group_name,m.consultation_limit,
-  (${consultationAccess}) AS has_consultation_access`;
+  (${consultationAccess}) AS has_consultation_access, ${homeworkAccess} AS homework_enabled`;
 
 // A personal booking belongs to the group and is visible only to the person who booked it.
 const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.lesson_id,e.cancelled_at,

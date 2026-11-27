@@ -16,3 +16,16 @@
   .course-choice { gap:8px; padding-inline:4px; }
   .course-choice .status { white-space:normal; max-width:8em; }
 }
+
+.homework-access-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-block: 8px 2px;
+}
+.homework-access-form .field { flex: 1 1 12rem; }
+.homework-default-form .option { justify-self: start; }
+.homework-default-form .option small { display: block; margin-top: 3px; }
+.homework-group-panel > .list { margin-top: 12px; }
+.homework-group .toolbar > strong { min-width: 0; overflow-wrap: anywhere; }

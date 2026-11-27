@@ -1,8 +1,9 @@
 ---
-import { ArrowRight, BookOpenText, CalendarDays, ChevronDown, CirclePlay, ListChecks } from 'lucide-react';
+import { ArrowRight, BookOpenText, CalendarDays, ChevronDown, CirclePlay, ClipboardList, ListChecks } from 'lucide-react';
 import MaterialMark from './MaterialMark.astro';
 import WorkshopLink from './WorkshopLink.astro';
 import { materialLabels, lessonSections } from '@/server/lesson-views.ts';
+import { homeworkStatus, type HomeworkRow } from '@/server/homework.ts';
 import type { LessonRow, StudentMeeting } from '@/server/student.ts';
 
 interface Props {
@@ -10,9 +11,11 @@ interface Props {
   assignmentId: string;
   expandedId?: string | null;
   meetings: StudentMeeting[];
+  homework?: HomeworkRow[];
 }
-const { lessons, assignmentId, expandedId, meetings } = Astro.props;
+const { lessons, assignmentId, expandedId, meetings, homework = [] } = Astro.props;
 const byLesson = Map.groupBy(meetings, meeting => meeting.lesson_id);
+const byHomeworkLesson = Map.groupBy(homework,task => task.lesson_id);
 const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
 ---
 <ol class="list timeline" aria-label="Уроки курса">
@@ -49,6 +52,11 @@ const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
                   : <MaterialMark {assignmentId} {lesson} {material} />}
               </li>;
             })}
+            {byHomeworkLesson.get(lesson.id)?.map(task => <li class="program-homework-item">
+              <ClipboardList size={16} aria-hidden="true" />
+              <a href={`/courses/${assignmentId}/homework/${task.id}`}>{task.title}</a>
+              <span class="material-status">{task.status ? homeworkStatus[task.status] : 'К сдаче'}</span>
+            </li>)}
           </ul>
           {!sessions.length && <p class="workshop-pending"><CalendarDays size={16} aria-hidden="true" />Дата занятия пока не назначена</p>}
           <a class="open-lesson" href={path} aria-label={`Открыть урок ${lesson.position}. ${lesson.title}`}>Открыть урок <ArrowRight size={15} aria-hidden="true" /></a>

@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, Eye } from 'lucide-react';
+import { ArrowLeft, ClipboardList, Eye } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
@@ -57,6 +57,9 @@ const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchPara
       <div class="actions">
         {version && <span class="status good">Опубликована редакция {version}</span>}
         {hasDraft && <span class="status pending">{version ? 'Есть неопубликованные правки' : 'Черновик'}</span>}
+        {lessonId && version && Astro.locals.user?.role === 'admin' && <a class="crumb" href={coursePath+'/homework?lesson='+lessonId}>
+          <ClipboardList size={16} aria-hidden="true" /> Добавить домашнее задание
+        </a>}
       </div>
     </header>
     <form method="post" action={`${editorPath}/${route}`} class="form">

@@ -1,6 +1,6 @@
 ---
-interface Props { assignment: string; active: 'homework' | 'students' | 'tests' }
-const {assignment,active} = Astro.props;
+interface Props { assignment: string; homeworkEnabled: boolean; active: 'homework' | 'students' | 'tests' }
+const {assignment,active,homeworkEnabled} = Astro.props;
 const base = '/teacher/'+assignment;
 const tabs = [
   {name:'Домашние задания',key:'homework',href:base},
@@ -9,5 +9,5 @@ const tabs = [
 ];
 ---
 <nav class="teacher-course-nav" aria-label="Разделы группы">
-  {tabs.map(tab => <a class:list={['button',active === tab.key ? 'secondary' : 'quiet']} href={tab.href} aria-current={active === tab.key ? 'page' : undefined}>{tab.name}</a>)}
+  {tabs.filter(tab => tab.key !== 'homework' || homeworkEnabled).map(tab => <a class:list={['button',active === tab.key ? 'secondary' : 'quiet']} href={tab.href} aria-current={active === tab.key ? 'page' : undefined}>{tab.name}</a>)}
 </nav>

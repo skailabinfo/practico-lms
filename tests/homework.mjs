@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { passwordHash, setCredential } from '../src/server/auth.ts';
 import { db, transaction } from '../src/server/db.ts';
 import { dateInput } from '../src/server/display.ts';
+import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
 
 const base=process.env.APP_ORIGIN;
 const mailpit=process.env.MAILPIT_URL ?? 'http://127.0.0.1:18025';
@@ -62,7 +63,29 @@ try {
     await client.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES ($1,$2,$3,'active'),($4,$5,$3,'active'),($6,$2,$7,'active')",[first,courseA,groupId,second,courseB,other,groupB]);
     await client.query('INSERT INTO group_memberships(user_id,group_id) VALUES ($1,$2),($3,$2)',[studentId,groupId,peerId]);
   });
+  const {id:lessonId} = await writeLesson(courseA,null,lessonForm({
+    title:'Подготовка проекта',video:'',notes:'Материалы урока',notesFormat:'markdown',quiz:[],
+  },''),true);
+  const courseAdmin = '/admin/courses/'+courseA;
+  const homeworkAdmin = courseAdmin+'/homework';
+  const firstProgram = '/courses/'+first;
+  const parallelProgram = '/courses/'+other;
+  const settingsFor = assignment => admin.locator('form.homework-access-form').filter({
+    has:admin.locator('input[name=assignment_id][value="'+assignment+'"]'),
+  });
   await login(admin,process.env.ADMIN_EMAIL,process.env.ADMIN_PASSWORD);
+  await admin.goto(courseAdmin);
+  await admin.getByRole('link',{name:'Домашние задания',exact:true}).click();
+  assert.equal(new URL(admin.url()).pathname,homeworkAdmin);
+  assert.equal(await admin.getByLabel('По умолчанию для групп курса').inputValue(),'off');
+  await admin.goto('/admin/groups/'+groupId);
+  const groupSettings = admin.locator('details.homework-group-panel').filter({
+    has:admin.locator('input[name=assignment_id][value="'+first+'"]'),
+  });
+  await groupSettings.locator('summary').click();
+  await settingsFor(first).getByLabel('Доступ к заданиям').selectOption('on');
+  await settingsFor(first).getByRole('button',{name:'Сохранить',exact:true}).click();
+  await admin.getByText('Настройка домашних заданий сохранена.',{exact:true}).waitFor();
   assert.equal((await admin.goto('/admin/team')).status(),200);
   await admin.getByRole('heading',{name:'Команда',exact:true}).waitFor();
   await admin.getByLabel('Роль',{exact:true}).selectOption('teacher');
@@ -149,6 +172,72 @@ try {
   await student.getByRole('link',{name:'расчет.csv'}).waitFor();
   await student.setViewportSize({width:320,height:780});
   assert.ok(await student.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await admin.goto(courseAdmin+'/lessons/'+lessonId);
+  await admin.getByRole('link',{name:'Добавить домашнее задание',exact:true}).click();
+  assert.equal(await admin.getByLabel('Урок',{exact:true}).inputValue(),lessonId);
+  await admin.getByLabel('Название задания').fill('Подготовьте критерии оценки');
+  await admin.getByLabel('Условие задания').fill('Опишите, как проверить результат вашей работы.');
+  await admin.getByRole('button',{name:'Добавить задание',exact:true}).click();
+  await admin.getByText('Задание сохранено.',{exact:true}).waitFor();
+  const sharedId = new URL(admin.url()).pathname.split('/').pop();
+  const sharedPath = firstProgram+'/homework/'+sharedId;
+  const parallelPath = parallelProgram+'/homework/'+sharedId;
+  await db.query('INSERT INTO group_memberships(user_id,group_id) VALUES ($1,$2)',[studentId,groupB]);
+  await student.setViewportSize({width:1280,height:900});
+  await student.goto(firstProgram);
+  const sidebar = student.locator('.study-sidebar');
+  const timeline = student.getByRole('list',{name:'Уроки курса',exact:true});
+  await timeline.locator('summary').click();
+  await timeline.getByRole('link',{name:'Подготовьте критерии оценки',exact:true}).waitFor();
+  await sidebar.getByRole('link',{name:'Подготовьте критерии оценки',exact:true}).waitFor();
+  await student.getByRole('region',{name:'Домашние задания',exact:true}).getByRole('link',{name:/План проекта/}).waitFor();
+  await screenshot(student,'course-homework-outline');
+  await student.goto(firstProgram+'/lessons/'+lessonId);
+  await student.getByRole('region',{name:'Домашние задания',exact:true}).getByRole('link',{name:/Подготовьте критерии/}).waitFor();
+  assert.equal((await student.request.get(parallelPath)).status(),404);
+  await student.goto(parallelProgram);
+  assert.equal(await student.getByRole('heading',{name:'Домашние задания',exact:true}).count(),0);
+  assert.equal(await sidebar.getByRole('link',{name:'Домашние задания',exact:true}).count(),0);
+
+  await admin.goto(homeworkAdmin);
+  await admin.getByLabel('По умолчанию для групп курса').selectOption('on');
+  await admin.getByRole('button',{name:'Сохранить настройку курса'}).click();
+  await admin.getByText('Настройки доступа сохранены.').waitFor();
+  await screenshot(admin,'course-homework-settings');
+  for (const [path,answer] of [[sharedPath,'Ответ первой группы'],[parallelPath,'Ответ параллельной группы']]) {
+    await student.goto(path);
+    await student.getByLabel('Текст ответа').fill(answer);
+    await student.getByRole('button',{name:'Отправить на проверку'}).click();
+    await student.getByText('Работа отправлена преподавателю.').waitFor();
+  }
+  const sharedTeacherPath = '/teacher/'+first+'/'+sharedId;
+  const teacherReview = await teacher.request.get(sharedTeacherPath);
+  assert.equal(teacherReview.status(),200);
+  assert.match(await teacherReview.text(),/Ответ первой группы/);
+  assert.doesNotMatch(await teacherReview.text(),/Ответ параллельной группы|Редактировать задание/);
+
+  await settingsFor(first).getByLabel('Доступ к заданиям').selectOption('off');
+  await settingsFor(first).getByRole('button',{name:'Сохранить',exact:true}).click();
+  await admin.getByText('Настройки доступа сохранены.').waitFor();
+  assert.equal((await teacher.request.get(teacherPath)).status(),404);
+  assert.equal((await student.request.get(file)).status(),404);
+  assert.equal((await student.request.get(sharedPath)).status(),404);
+  assert.equal((await student.request.get(parallelPath)).status(),200);
+  await student.goto(firstProgram+'/lessons/'+lessonId);
+  assert.equal(await student.getByText('Подготовьте критерии оценки',{exact:true}).count(),0);
+  await admin.getByLabel('По умолчанию для групп курса').selectOption('off');
+  await admin.getByLabel(/Применить ко всем группам/).check();
+  await admin.getByRole('button',{name:'Сохранить настройку курса'}).click();
+  await admin.getByText('Настройки доступа сохранены.').waitFor();
+  assert.equal((await student.request.get(parallelPath)).status(),404);
+  assert.equal(await settingsFor(first).getByLabel('Доступ к заданиям').inputValue(),'inherit');
+  await settingsFor(first).getByLabel('Доступ к заданиям').selectOption('on');
+  await settingsFor(first).getByRole('button',{name:'Сохранить',exact:true}).click();
+  await admin.getByText('Настройки доступа сохранены.').waitFor();
+  assert.equal((await student.request.get(file)).status(),200);
+  assert.match(await (await student.request.get(sharedPath)).text(),/Ответ первой группы/);
+  assert.equal((await student.request.get(parallelPath)).status(),404);
+  console.log('PASS course homework, lesson links, inheritance, group isolation and preserved submissions');
   const teacherProfile=await teacher.goto('/teacher/profile');
   assert.equal(teacherProfile.status(),200);
   await teacher.getByLabel('Текущий пароль',{exact:true}).waitFor();
@@ -170,6 +259,7 @@ try {
   await teacher.getByText('Комментарий доступен участнику.').waitFor();
   await screenshot(teacher,'teacher-feedback');
   const inboxPath = '/courses/'+first+'/feedback';
+  await student.setViewportSize({width:390,height:820});
   await student.goto(inboxPath);
   await student.getByText('Сверьте расчет с исходным сценарием.',{exact:true}).waitFor();
   await student.getByText('Добавьте срок.',{exact:true}).waitFor();

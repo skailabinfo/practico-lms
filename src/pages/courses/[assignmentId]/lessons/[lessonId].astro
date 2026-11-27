@@ -1,6 +1,7 @@
 ---
-import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ClipboardList } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
+import HomeworkLinks from '@/components/HomeworkLinks.astro';
 import Notice from '@/components/Notice.astro';
 import LessonMaterials from '@/components/LessonMaterials.astro';
 import MaterialMark from '@/components/MaterialMark.astro';
@@ -10,6 +11,7 @@ import WorkshopLink from '@/components/WorkshopLink.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { lessonViews } from '@/server/lesson-views.ts';
 import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
+import { homeworkList } from '@/server/homework.ts';
 import { readQuizAnswers, type QuizAnswers } from '@/server/quiz.ts';
 import { field, isUuid } from '@/server/validation.ts';
 import { randomUUID } from 'node:crypto';
@@ -49,6 +51,8 @@ const [content,data,meetings] = await Promise.all([
 ]);
 if (!data || !content) return inaccessible();
 const { assignment, lessons } = data;
+const homework = assignment.homework_enabled ? await homeworkList(assignmentId,userId) : [];
+const lessonTasks = homework.filter(task => task.lesson_id === lessonId);
 const index = lessons.findIndex(lesson => lesson.id === lessonId);
 if (index < 0) return inaccessible();
 const current = lessons[index];
@@ -64,7 +68,7 @@ const { views, selected } = lessonViews({ videoId:content.video_id, notes:conten
 const following = views.includes(selected) ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
-<StudentLayout course={assignment} {lessons} {meetings} currentLessonId={lessonId} {selected} section={`Урок ${current.position}`} title={content.title}>
+<StudentLayout course={assignment} {lessons} {meetings} {homework} currentLessonId={lessonId} {selected} section={`Урок ${current.position}`} title={content.title}>
   <div class="container page lesson-page">
     <nav class="lesson-crumbs" aria-label="Путь к уроку">
       <a href={base}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
@@ -134,6 +138,10 @@ const viewPath = (id: string) => `${path}?view=${id}`;
           </div>}
         </Fragment>
       </LessonMaterials>
+      {lessonTasks.length > 0 && <section class="panel stack" aria-labelledby="lesson-homework">
+        <div class="panel-header"><ClipboardList size={21} aria-hidden="true" /><h2 id="lesson-homework">Домашние задания</h2></div>
+        <HomeworkLinks {assignmentId} tasks={lessonTasks} />
+      </section>}
       {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
         {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
         {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}

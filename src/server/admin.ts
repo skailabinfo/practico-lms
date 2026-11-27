@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
+import { homeworkAccess } from './homework-access.ts';
 import { readLimit, type MemberInput } from './member-csv.ts';
 import { dispatch, prepareDispatch } from './mail-templates.ts';
 import { enqueueAccess } from './mail.ts';
@@ -9,7 +10,7 @@ import { MOSCOW_TIME_ZONE } from './display.ts';
 import { FieldError, field, isUuid, readEmail, readText } from './validation.ts';
 
 export type Group = { id: string; name: string; status: 'active' | 'archived' };
-export type Course = { id: string; title: string; description: string; status: 'draft' | 'published' | 'archived' };
+export type Course = { id: string; title: string; description: string; homework_enabled: boolean; status: 'draft' | 'published' | 'archived' };
 
 export async function listGroups(search: string) {
   return (await db.query<Group>(
@@ -187,8 +188,10 @@ export async function getGroup(id: string) {
   const { rows: [group] } = await db.query<Group>('SELECT * FROM groups WHERE id=$1', [id]);
   if (!group) return null;
   const [assignments, members] = await Promise.all([
-    db.query<{ id: string; course_id: string; title: string; status: 'draft' | 'active' | 'archived' }>(
-      `SELECT a.id,a.course_id,c.title,a.status FROM course_assignments a JOIN courses c ON c.id=a.course_id
+    db.query<{ id: string; course_id: string; title: string; status: 'draft' | 'active' | 'archived';
+      homework_enabled:boolean|null; homework_active:boolean; course_archived:boolean }>(
+      `SELECT a.id,a.course_id,c.title,a.status,a.homework_enabled,${homeworkAccess} AS homework_active,c.status='archived' AS course_archived
+       FROM course_assignments a JOIN courses c ON c.id=a.course_id
        WHERE a.group_id=$1 ORDER BY a.created_at,a.id`, [id],
     ),
     groupMembers(id),

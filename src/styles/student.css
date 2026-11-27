@@ -452,3 +452,7 @@
   .booking-actions { display: grid; }
   .booking-actions .button { width: 100%; }
 }
+
+.study-link.study-homework-link { margin-inline-start: 12px; padding-inline-start: 10px; font-size: .845rem; }
+.nav-materials a.study-homework-task { grid-template-columns: minmax(0,1fr); }
+.study-homework-task .resource-name, .program-homework-item > a { min-width: 0; overflow-wrap: anywhere; }

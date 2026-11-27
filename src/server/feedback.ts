@@ -1,5 +1,6 @@
 import { db, transaction } from './db.ts';
 import { studentAssignment } from './student.ts';
+import { homeworkAccess } from './homework-access.ts';
 import { teachingCourse } from './teaching.ts';
 import { field, isUuid, FieldError, readText } from './validation.ts';
 
@@ -29,7 +30,8 @@ export async function studentFeedback(assignment: string,student: string) {
      UNION ALL
      SELECT s.id,t.title,s.feedback,s.reviewed_at,u.name,t.id
      FROM homework_tasks t JOIN homework_submissions s ON s.task_id=t.id LEFT JOIN "user" u ON u.id=s.reviewer_id
-     WHERE t.assignment_id=$1 AND s.student_id=$2 AND s.feedback<>'' AND s.reviewed_at IS NOT NULL
+     JOIN course_assignments a ON a.id=s.assignment_id JOIN courses c ON c.id=a.course_id
+     WHERE s.assignment_id=$1 AND ${homeworkAccess} AND s.student_id=$2 AND s.feedback<>'' AND s.reviewed_at IS NOT NULL
      ORDER BY created_at DESC,id DESC`,[assignment,student],
   )).rows;
 }

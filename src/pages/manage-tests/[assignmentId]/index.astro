@@ -21,7 +21,7 @@ const tests = await testList(course.id);
       {teacher ? 'Мои группы' : 'Тесты по группам'}
     </a>
     <header class="page-heading"><h1>{course.group_name}</h1><p>{course.title}</p></header>
-    {teacher && <TeacherCourseNav assignment={course.id} active="tests" />}
+    {teacher && <TeacherCourseNav assignment={course.id} homeworkEnabled={course.homework_enabled} active="tests" />}
     <section class="panel reading stack">
       <div class="toolbar"><h2>Тесты</h2><a class="button secondary" href={path+'/new'}><Plus size={16} aria-hidden="true"/> Создать тест</a></div>
       {tests.length ? <ul class="list">

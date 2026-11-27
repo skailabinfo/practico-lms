@@ -1,12 +1,14 @@
 ---
-import { ArrowRight, CalendarDays } from 'lucide-react';
+import { ArrowRight, CalendarDays, ClipboardList } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
+import HomeworkLinks from '@/components/HomeworkLinks.astro';
 import Progress from '@/components/Progress.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import Timeline from '@/components/Timeline.astro';
 import Notice from '@/components/Notice.astro';
 import { inaccessible, seeOther } from '@/server/http.ts';
 import { courseMeetings, program, setMaterialDone, visitLesson } from '@/server/student.ts';
+import { homeworkList } from '@/server/homework.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.assignmentId;
@@ -40,9 +42,11 @@ const [data,meetings] = await Promise.all([program(userId,id),courseMeetings(use
 if (!data) return inaccessible();
 const { assignment, lessons, next, completed } = data;
 const meeting = meetings.find(item => !item.has_ended);
+const homework = assignment.homework_enabled ? await homeworkList(id,userId) : [];
+const courseTasks = homework.filter(task => !task.lesson_id);
 const calendarPath = `/courses/${id}/calendar`;
 ---
-<StudentLayout course={assignment} {lessons} {meetings} section="Программа курса" title={assignment.title}>
+<StudentLayout course={assignment} {lessons} {meetings} {homework} section="Программа курса" title={assignment.title}>
   <div class="container page">
     <div class="stack">
       <section class="course-summary" aria-label="Обзор курса">
@@ -66,13 +70,21 @@ const calendarPath = `/courses/${id}/calendar`;
           <h2>Программа курса</h2>
           <Notice message={notice} error />
           {lessons.length
-            ? <Timeline {lessons} {meetings} assignmentId={id} {expandedId} />
+            ? <Timeline {lessons} {meetings} {homework} assignmentId={id} {expandedId} />
             : <p class="empty">Опубликованных уроков пока нет.</p>}
         </section>
         {meeting && <aside class="program-side">
           <UpcomingMeeting {meeting} workshop={lessons.some(lesson => lesson.id === meeting?.lesson_id)} />
         </aside>}
       </div>
+      {assignment.homework_enabled && <section class="panel stack" aria-labelledby="course-homework">
+        <div class="toolbar">
+          <div class="panel-header"><ClipboardList size={21} aria-hidden="true" /><h2 id="course-homework">Домашние задания</h2></div>
+          <a class="crumb" href={`/courses/${id}/homework`}>Все задания <ArrowRight size={16} aria-hidden="true" /></a>
+        </div>
+        {courseTasks.length ? <HomeworkLinks assignmentId={id} tasks={courseTasks} /> :
+          <p class="muted">{homework.length ? 'Задания доступны в соответствующих уроках.' : 'Заданий пока нет.'}</p>}
+      </section>}
     </div>
   </div>
 </StudentLayout>
