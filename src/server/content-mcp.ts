@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { auth, contentScope, mailScope, mcpResource } from './auth.ts';
+import { toolResult } from './mcp-result.ts';
 import { createCourse, getCourse, listCourses } from './admin.ts';
 import { getTemplate, listTemplates, saveTemplate } from './mail-templates.ts';
 import { origin } from './config.ts';
@@ -40,16 +41,6 @@ function mergeLesson(previous: LessonDraft, patch: Changes): LessonDraft {
 }
 const previewUrl = (course:string, lesson:string) => origin + '/admin/courses/' + course + '/lessons/' + lesson + '/preview';
 
-async function toolResult(run: () => Promise<unknown>) {
-  try {
-    const data = await run();
-    return { content:[{ type:'text' as const, text:JSON.stringify(data) }] };
-  } catch (error) {
-    if (!(error instanceof FieldError)) console.error('mcp_content_operation_failed', error instanceof Error ? error.name : 'unknown');
-    const message = error instanceof FieldError ? error.message : 'Не удалось выполнить операцию. Проверьте состояние курса перед повтором.';
-    return { isError:true, content:[{ type:'text' as const, text:message }] };
-  }
-}
 const authMetadata = { securitySchemes:[{type:'oauth2',scopes:[contentScope]}] };
 const read = { readOnlyHint:true, destructiveHint:false, openWorldHint:false };
 const write = { readOnlyHint:false, destructiveHint:false, openWorldHint:false };

@@ -1,5 +1,6 @@
 ---
 import AccessCard from '@/layouts/AccessCard.astro';
+import { studyScope } from '@/server/auth.ts';
 import Notice from '@/components/Notice.astro';
 import { connectionRequest, submitConnection } from '@/server/oauth-form.ts';
 import { inaccessible } from '@/server/http.ts';
@@ -8,13 +9,15 @@ const connection = await connectionRequest(Astro.url);
 if (!connection) return inaccessible();
 const user = Astro.locals.user;
 const admin = user?.role === 'admin' || user?.role === 'editor';
+const allowed=connection.learner ? user?.role==='student' && connection.canRead : admin;
 let error = '';
-if (!admin) Astro.response.status = 403;
-if (admin && Astro.request.method === 'POST') {
+if (!allowed) Astro.response.status = 403;
+if (allowed && Astro.request.method === 'POST') {
   const decision = (await Astro.request.formData()).get('decision');
   if (decision === 'allow' || decision === 'deny') {
     const result = await submitConnection('oauth2/consent', Astro.request, {
       accept:decision === 'allow', oauth_query:connection.signedQuery,
+      ...(connection.learner ? {scope:[studyScope,...(connection.offline ? ['offline_access'] : [])].join(' ')} : {}),
     });
     if (result) return result;
   }
@@ -23,13 +26,14 @@ if (admin && Astro.request.method === 'POST') {
 }
 ---
 <AccessCard title="Доступ к материалам" description={connection.name}>
-  {admin ? <form method="post" class="form access-form">
-    <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>
+  {allowed ? <form method="post" class="form access-form">
+    {connection.learner ? <p>Приложение получит доступ на чтение к программе, опубликованным материалам, вашему прогрессу и расписанию аккаунта {user!.email}, включая ссылки Zoom на занятия группы и ваши консультации.</p> :
+    <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>}
     {connection.mail && user?.role==='admin' && <p>Приложение также сможет читать, создавать и изменять шаблоны писем, включая автоматические приглашения. Получателей и отправку вы выбираете в админке.</p>}
     <p>Адрес возврата: <strong>{connection.destination}</strong></p>
     {connection.offline && <p>Доступ сохранится после закрытия приложения.</p>}
     <Notice message={error} error />
     <button class="button access-submit" name="decision" value="allow">Разрешить доступ</button>
     <button class="button secondary" name="decision" value="deny">Отказать</button>
-  </form> : <Notice message="Для подключения нужен аккаунт редактора или администратора." error />}
+  </form> : <Notice message={connection.learner ? 'Для учебного подключения войдите с аккаунтом участника и запросите разрешение study:read.' : 'Для этой интеграции нужен аккаунт редактора или администратора. Учебное подключение доступно в профиле участника.'} error />}
 </AccessCard>

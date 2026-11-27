@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { auth, isStaff, type Identity } from './server/auth.ts';
+import { auth, isStaff, contentScope, mailScope, mcpResource, studentMcpResource, studyScope, type Identity } from './server/auth.ts';
 import { origin } from './server/config.ts';
 import { db } from './server/db.ts';
 import { inaccessible } from './server/http.ts';
@@ -10,12 +10,21 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const admin = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
   const editorRoute = /^\/admin(?:\/(?:profile|notes-preview|courses(?:\/[a-f0-9-]+(?:\/lessons\/(?:new|[a-f0-9-]+)(?:\/preview)?)?)?))?\/?$/.test(url.pathname);
   const student = url.pathname === '/courses' || url.pathname.startsWith('/courses/');
-  const discovery = [
-    '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource',
-    '/.well-known/oauth-authorization-server/api/auth',
-  ].includes(url.pathname);
-  if (discovery && ['GET', 'HEAD'].includes(request.method)) return auth.handler(request);
-  const machineEndpoint = ['/mcp', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
+  if (['GET','HEAD'].includes(request.method)) {
+    if (url.pathname==='/.well-known/oauth-authorization-server/api/auth') return auth.handler(request);
+    const metadata='/.well-known/oauth-protected-resource';
+    const learner=url.pathname===metadata+'/mcp/student';
+    if (learner || url.pathname===metadata || url.pathname===metadata+'/mcp') {
+      const response=await auth.handler(new Request(origin+metadata+'/mcp'));
+      if (!response.ok) return response;
+      const document={...await response.json(),resource:learner?studentMcpResource:mcpResource,
+        scopes_supported:learner?[studyScope]:[contentScope,mailScope]};
+      return new Response(request.method==='HEAD'?null:JSON.stringify(document),{
+        headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},
+      });
+    }
+  }
+  const machineEndpoint = ['/mcp', '/mcp/student', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
   const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
   const needsSession = admin || student || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
   const allowedOrigin = request.headers.get('origin') === origin;

@@ -9,7 +9,8 @@ import Notice from '@/components/Notice.astro';
 import { changeOwnPassword } from '@/server/change-password.ts';
 import McpSettings from '@/components/McpSettings.astro';
 import SettingsNav from '@/components/SettingsNav.astro';
-import { db } from '@/server/db.ts';
+import { mcpConnections } from '@/server/oauth-form.ts';
+import { contentScope } from '@/server/auth.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 
 const user=Astro.locals.user!;
@@ -43,9 +44,7 @@ if (Astro.request.method === 'POST') {
   Astro.response.status=400;
 }
 const integrations=calendarAction || Astro.url.searchParams.has('calendar') || Astro.url.searchParams.get('tab')==='integrations';
-const {rows:connections}=integrations ? await db.query<{name:string}>(
-  `SELECT DISTINCT COALESCE(c.name,'MCP-клиент') AS name FROM "oauthConsent" s JOIN "oauthClient" c ON c."clientId"=s."clientId"
-   WHERE s."userId"=$1 AND c.disabled IS NOT TRUE AND s.scopes ? 'content:write' ORDER BY name`,[user.id]) : {rows:[]};
+const connections=integrations ? await mcpConnections(user.id,contentScope) : [];
 ---
 <Shell title={integrations?'Интеграции':'Профиль'}><div class="container page settings-page">
   <SettingsNav active={integrations?'integrations':'profile'}/>

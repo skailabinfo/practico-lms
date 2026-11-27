@@ -40,7 +40,7 @@ const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.le
     ${authorized} JOIN consultation_bookings b ON b.group_id=g.id AND b.user_id=m.user_id
     JOIN consultation_slots s ON s.id=b.slot_id WHERE ${active} AND b.cancelled_at IS NULL AND s.closed_at IS NULL`;
 
-export type StudentMeeting = Meeting & { in_progress:boolean; has_ended:boolean; assignment_id:string };
+export type StudentMeeting = Meeting & { in_progress:boolean; has_ended:boolean; assignment_id:string; personal:boolean };
 
 export async function courseMeetings(userId: string, assignmentId: string, options: { lessonId?: string } = {}) {
   return (await db.query<StudentMeeting>(
@@ -199,4 +199,23 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
     correctText: question.options.find(option => option.id === question.correctId)?.text,
     explanation: question.explanation,
   })) };
+}
+
+export async function searchPublishedLessons(userId:string, assignmentId:string, query:string) {
+  return (await db.query<{id:string;position:number;title:string;notes:string;notes_format:NotesFormat}>(
+    `WITH visible AS MATERIALIZED (
+      SELECT l.id,l.position,r.title,r.notes,r.notes_format,
+        CASE WHEN r.notes_format='html' THEN
+          regexp_replace(regexp_replace(r.notes,'<(style|script|head)([[:space:]][^>]*)?>.*?</\\1>','','gis'),'<[^>]*>',' ','g')
+        ELSE r.notes END AS body
+      ${authorized} JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id
+      WHERE ${active} AND a.id=$2
+    ), ranked AS (
+      SELECT v.*,setweight(to_tsvector('russian',title),'A') || to_tsvector('russian',body) AS document FROM visible v
+    )
+    SELECT id,position,title,notes,notes_format FROM ranked,websearch_to_tsquery('russian',$3) term
+    WHERE document @@ term OR strpos(lower(title),lower($3))>0 OR strpos(lower(body),lower($3))>0
+    ORDER BY ts_rank(document,term) DESC,position,id LIMIT 12`,
+    [userId,assignmentId,query],
+  )).rows;
 }

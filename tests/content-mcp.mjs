@@ -59,15 +59,15 @@ try {
     await setCredential(connection,id,await passwordHash(password));
   });
 
-  async function authorize(decision, login, scope='content:write offline_access') {
+  async function authorize(decision, login, scope='content:write offline_access', {target=resource,clientId=registration.client_id,account=email}={}) {
     const verifier = randomBytes(32).toString('base64url');
     const state = randomUUID();
-    const params = new URLSearchParams({client_id:registration.client_id, redirect_uri:redirect, resource,
+    const params = new URLSearchParams({client_id:clientId, redirect_uri:redirect, resource:target,
       response_type:'code',scope,prompt:'consent',state,code_challenge_method:'S256',
       code_challenge:createHash('sha256').update(verifier).digest('base64url')});
     await page.goto(server.authorization_endpoint + '?' + params);
     if (login) {
-      await page.getByLabel('Email',{exact:true}).fill(email);
+      await page.getByLabel('Email',{exact:true}).fill(account);
       await page.getByLabel('Пароль',{exact:true}).fill(password);
       await page.getByRole('button',{name:'Войти',exact:true}).click();
     }
@@ -197,7 +197,98 @@ try {
   await db.query('UPDATE "user" SET role=$2 WHERE id=$1',[id,'student']);
   assert.equal((await fetch(resource,{headers:{Authorization:'Bearer ' + refreshed.access_token}})).status,403);
   await authorize('forbidden',false);
-  console.log('Student consent and access with previously issued administrator token denied');
+  console.log('Staff resource denied after role change');
+  const study=resource+'/student';
+  const studyChallenge=await fetch(study,{method:'POST'});
+  assert.equal(studyChallenge.status,401);
+  const studyMetadata=await read(await fetch(studyChallenge.headers.get('www-authenticate').match(/resource_metadata="([^"]+)"/)[1]));
+  assert.equal(studyMetadata.resource,study);
+  assert.deepEqual(studyMetadata.scopes_supported,['study:read']);
+  assert.deepEqual(metadata.scopes_supported,['content:write','mail:write']);
+  const studyRegistration=await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({client_name:'Учебный чат',redirect_uris:[redirect],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'})}));
+  const studentGrant=async(login=false,account=email)=>{
+    const allowed=await authorize('allow',login,'study:read offline_access',{target:study,clientId:studyRegistration.client_id,account});
+    return read(await fetch(server.token_endpoint,{method:'POST',body:new URLSearchParams({grant_type:'authorization_code',redirect_uri:redirect,
+      code:allowed.code,code_verifier:allowed.verifier,resource:study,client_id:studyRegistration.client_id})}));
+  };
+  const tokensA=await studentGrant();
+  assert.ok(tokensA.refresh_token);
+  assert.deepEqual(tokensA.scope.split(' ').sort(),['offline_access','study:read']);
+  assert.ok([401,403].includes((await fetch(resource,{headers:{Authorization:'Bearer '+tokensA.access_token}})).status));
+  assert.ok([401,403].includes((await fetch(study,{headers:{Authorization:'Bearer '+refreshed.access_token}})).status));
+  const groupA=randomUUID(), groupB=randomUUID(), assignmentA=randomUUID(), assignmentB=randomUUID(), studentB=randomUUID(), peer=randomUUID();
+  const secondEmail=studentB+'@practico.test';
+  await transaction(async c=>{
+    await c.query(`INSERT INTO "user"(id,name,email,role,activated_at,"emailVerified") VALUES($1,'Другой участник',$2,'student',now(),true),($3,'Одногруппник',$4,'student',now(),true)`,[studentB,secondEmail,peer,peer+'@practico.test']);
+    await setCredential(c,studentB,await passwordHash(password));
+    await c.query("UPDATE courses SET status='published' WHERE id=$1",[courseId]);
+    await c.query("INSERT INTO groups(id,name,timezone) VALUES($1,'Первая','Europe/Moscow'),($2,'Вторая','Europe/Moscow')",[groupA,groupB]);
+    await c.query('INSERT INTO group_memberships(group_id,user_id) VALUES($1,$2),($3,$4),($1,$5)',[groupA,id,groupB,studentB,peer]);
+    await c.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES($1,$3,$4,'active'),($2,$3,$5,'active')",[assignmentA,assignmentB,courseId,groupA,groupB]);
+    await c.query(`INSERT INTO course_meetings(assignment_id,lesson_id,lesson_course_id,title,starts_at,ends_at,zoom_url,cancelled_at)
+       VALUES($1,$3,$4,'Воркшоп А',now()+interval '2 days',now()+interval '2 days 1 hour','https://zoom.us/j/12345678901',null),
+             ($2,$3,$4,'Воркшоп Б',now()+interval '1 day',now()+interval '1 day 1 hour','https://zoom.us/j/12345678902',null),
+             ($1,null,null,'Прошедшая встреча',now()-interval '2 days',now()-interval '2 days -1 hour','https://zoom.us/j/12345678903',null),
+             ($1,null,null,'Отменено',now(),now()+interval '1 hour','https://zoom.us/j/12345678904',now())`,[assignmentA,assignmentB,lessonId,courseId]);
+    const slots=await c.query(`INSERT INTO consultation_slots(group_id,host_id,starts_at,ends_at,zoom_url)
+      VALUES ($1,$2,now()+interval '1 day',now()+interval '1 day 1 hour','https://zoom.us/j/12345678905'),
+             ($1,$2,now()+interval '4 days',now()+interval '4 days 1 hour','https://zoom.us/j/12345678906') RETURNING id,zoom_url`,[groupA,id]);
+    for (const slot of slots.rows) await c.query('INSERT INTO consultation_bookings(slot_id,group_id,user_id,request_id) VALUES($1,$2,$3,$4)',[slot.id,groupA,slot.zoom_url.endsWith('5')?id:peer,randomUUID()]);
+  });
+  const connectStudent=async token=>{
+    const connection=new Client({name:'student-chat',version:'1'});
+    await connection.connect(new StreamableHTTPClientTransport(new URL(study),{requestInit:{headers:{Authorization:'Bearer '+token}}}));
+    return connection;
+  };
+  const studentClient=await connectStudent(tokensA.access_token);
+  const studentData=async(connection,name,args={})=>{
+    const result=await connection.callTool({name,arguments:args});
+    assert.ok(!result.isError,result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  try {
+    const {tools}=await studentClient.listTools();
+    assert.equal(tools.length,5);
+    assert.ok(tools.every(t=>t.annotations.readOnlyHint));
+    assert.deepEqual((await studentData(studentClient,'list_my_courses')).map(x=>x.assignmentId),[assignmentA]);
+    const params={assignmentId:assignmentA};
+    const outline=await studentData(studentClient,'get_course_outline',params);
+    assert.deepEqual(outline.lessons.map(x=>x.lessonId),[lessonId]);
+    const matches=await studentData(studentClient,'search_course_materials',{...params,query:'эксперимент'});
+    assert.equal(matches[0].lessonId,lessonId);
+    const material=await studentData(studentClient,'read_lesson_material',{...params,lessonId});
+    assert.match(material.notes,/План эксперимента/);
+    assert.doesNotMatch(JSON.stringify(material),/correctId|correctIndex|<style|\.practice\s*\{/);
+    assert.equal(material.quizUrl,origin+'/courses/'+assignmentA+'/lessons/'+lessonId+'?view=quiz');
+    assert.equal((await page.goto(material.url)).status(),200);
+    const schedule=await studentData(studentClient,'list_course_meetings',params);
+    assert.deepEqual(schedule.meetings.map(m=>m.zoomUrl),['https://zoom.us/j/12345678905','https://zoom.us/j/12345678901']);
+    assert.match(schedule.meetings[1].startsAt,/МСК/);
+    assert.equal((await page.goto(schedule.meetings[1].url)).status(),200);
+    const past=await studentData(studentClient,'list_course_meetings',{...params,when:'past'});
+    assert.deepEqual(past.meetings.map(m=>m.zoomUrl),[null]);
+    assert.equal((await studentClient.callTool({name:'get_course_outline',arguments:{assignmentId:assignmentB}})).isError,true);
+    assert.equal((await studentClient.callTool({name:'read_lesson_material',arguments:{assignmentId:assignmentB,lessonId}})).isError,true);
+    await page.getByRole('button',{name:'Меню профиля'}).click();
+    await page.getByRole('link',{name:'Подключить AI-помощника'}).click();
+    await page.getByRole('heading',{name:'AI-помощник',exact:true}).waitFor();
+    assert.equal(await page.getByLabel('Адрес MCP-сервера').inputValue(),study);
+    await page.getByRole('link',{name:'Codex',exact:true}).click();
+    assert.match(await page.getByLabel('Команды подключения').inputValue(),/study:read,offline_access/);
+    await page.context().clearCookies();
+    const tokensB=await studentGrant(true,secondEmail);
+    const secondClient=await connectStudent(tokensB.access_token);
+    try {
+      assert.deepEqual((await studentData(secondClient,'list_my_courses')).map(x=>x.assignmentId),[assignmentB]);
+      const theirs=await studentData(secondClient,'list_course_meetings',{assignmentId:assignmentB});
+      assert.deepEqual(theirs.meetings.map(m=>m.zoomUrl),['https://zoom.us/j/12345678902']);
+    } finally { await secondClient.close(); }
+    await db.query('UPDATE group_memberships SET revoked_at=now() WHERE group_id=$1 AND user_id=$2',[groupA,id]);
+    assert.deepEqual(await studentData(studentClient,'list_my_courses'),[]);
+    assert.ok((await studentClient.callTool({name:'list_course_meetings',arguments:params})).isError);
+  } finally { await studentClient.close(); }
+  console.log('Student OAuth, client setup, published lesson search, schedule, personal Zoom links, isolation and revocation passed');
 } finally {
   await client.close();
   await browser.close();
