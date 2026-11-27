@@ -1,10 +1,11 @@
 ---
 import { CalendarClock, CalendarX, Check, Video } from 'lucide-react';
 import { randomUUID } from 'node:crypto';
+import ConsultationPicker from '@/components/ConsultationPicker';
 import DateTile from '@/components/DateTile.astro';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import Notice from '@/components/Notice.astro';
-import { calendarDay, dayKey, meetingTime } from '@/server/calendar.ts';
+import { calendarDay, calendarTime, dayKey, meetingTime } from '@/server/calendar.ts';
 import { bookingStatus, changeBooking, consultationCalendar } from '@/server/consultations.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { studentAssignment } from '@/server/student.ts';
@@ -79,20 +80,15 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
       {(remaining > 0 || !history.length) && <section class="panel stack-small consultation-section">
         <h2>Запись на консультацию</h2>
         {calendarUnavailable && <p class="hint" role="status">Часть расписания временно недоступна. <a href={path+'?choose=1#choose-time'}>Проверить еще раз</a></p>}
-        {remaining > 0 && available.length > 0 ? choosing ? <form method="post" action={path} id="choose-time" class="slot-picker">
-          <input type="hidden" name="action" value="book" /><input type="hidden" name="request_id" value={randomUUID()} />
-          <fieldset>
-            <legend>Выберите дату и время</legend>
-            {[...days].map(([day,slots]) => <div class="slot-day" role="group" aria-labelledby={`slots-${day}`}>
-              <h3 id={`slots-${day}`}>{calendarDay(slots[0].starts_at)}</h3>
-              <div class="slot-options">{slots.map(slot => <label class="slot-option">
-                <input type="radio" name="slot_id" value={slot.id} required />
-                <span>{meetingTime(slot.starts_at,slot.ends_at)}</span>
-              </label>)}</div>
-            </div>)}
-          </fieldset>
-          <div class="actions"><button type="submit" class="button">Подтвердить запись</button><a class="button quiet" href={path}>Отмена</a></div>
-        </form> : <div class="actions"><a class="button" href={`${path}?choose=1#choose-time`}>Записаться</a></div>
+        {remaining > 0 && available.length > 0 ? choosing ? <ConsultationPicker client:load
+          path={path} requestId={randomUUID()} requestedDay={Astro.url.searchParams.get('day')} today={dayKey(new Date(now))}
+          days={Array.from(days, ([key, slots]) => ({
+            key, label: calendarDay(slots[0].starts_at), slots: slots.map(slot => ({
+              id: slot.id, start: calendarTime(slot.starts_at), range: meetingTime(slot.starts_at,slot.ends_at).replace(/ МСК$/, ''),
+              minutes: (slot.ends_at.getTime()-slot.starts_at.getTime())/60000,
+            })),
+          }))}
+        /> : <div class="actions"><a class="button" href={`${path}?choose=1#choose-time`}>Записаться</a></div>
         : !calendarUnavailable && <p class="muted">{remaining ? 'Свободного времени для записи пока нет.' : 'Доступных консультаций для новой записи нет.'}</p>}
       </section>}
       {!history.length && <section class="panel stack-small" id="my-bookings" tabindex="-1"><h2>Мои записи</h2><p class="muted">Записей пока нет.</p></section>}

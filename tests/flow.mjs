@@ -488,12 +488,50 @@ try {
   const book = student.getByRole('link',{name:'Записаться',exact:true});
   const confirmBooking = student.getByRole('button',{name:'Подтвердить запись',exact:true});
   const afternoon = student.getByRole('radio',{name:/14:15.*14:45/});
+  const {rows:extraDays} = await db.query(
+    `SELECT to_char(day,'YYYY-MM-DD') AS day FROM generate_series(
+       date_trunc('month',$1::date)+interval '1 month',date_trunc('month',$1::date)+interval '2 months - 1 day',interval '1 day') day
+     WHERE NOT EXISTS (SELECT FROM consultation_slots WHERE closed_at IS NULL
+       AND starts_at < ((day::date+1)::timestamp AT TIME ZONE 'Europe/Moscow')
+       AND ends_at > (day::date::timestamp AT TIME ZONE 'Europe/Moscow')) ORDER BY day LIMIT 2`,[meetingDay]);
+  assert.equal(extraDays.length,2);
+  const [shortDay, denseDay] = extraDays.map(row => row.day);
+  assert.equal((await replay(admin,calendarAdminPath,{action:'add-slot',assignment_id:assignmentA,
+    slot_start:shortDay+'T11:00',slot_end:shortDay+'T11:20'})).status(),303);
+  assert.equal((await replay(admin,calendarAdminPath,{action:'add-availability',assignment_id:assignmentA,
+    window_date:denseDay,window_from:'10:40',window_until:'18:40',duration:'10'})).status(),303);
   await book.click();
   assert.equal(await student.getByRole('radio').count(),3);
   assert.equal(await afternoon.isChecked(),false);
   await confirmBooking.click();
   assert.equal(await afternoon.evaluate(el => el.validity.valueMissing),true);
   await afternoon.check();
+  const calendar = student.locator('.picker-calendar');
+  await calendar.getByRole('link',{name:'Следующий месяц со слотами'}).press('Enter');
+  assert.equal(await student.getByRole('radio').count(),1);
+  assert.equal(await student.getByRole('radio').isChecked(),false);
+  await student.getByRole('radio',{name:'11:00 – 11:20 МСК'}).check();
+  await calendar.locator(`a.picker-day[href*="day=${denseDay}"]`).press('Enter');
+  assert.equal(await student.getByRole('radio',{checked:true}).count(),0);
+  await student.reload();
+  assert.match(await calendar.locator('[aria-current=true]').getAttribute('href'),new RegExp(denseDay));
+  assert.equal(await student.getByRole('radio').count(),48);
+  await student.getByRole('radio',{name:'11:10 – 11:20 МСК'}).check();
+  await shot(student,'13a-consultation-calendar');
+  await student.setViewportSize({width:320,height:800});
+  const times = student.locator('.slot-options');
+  assert.ok(await times.evaluate(el=>el.scrollHeight>el.clientHeight));
+  await student.getByRole('radio',{name:'18:30 – 18:40 МСК'}).check();
+  await student.getByRole('status').filter({hasText:'18:30 – 18:40 МСК'}).waitFor();
+  assert.equal(await student.evaluate(()=>document.documentElement.scrollWidth),320);
+  await shot(student,'13b-consultation-calendar-mobile');
+  await student.setViewportSize({width:1440,height:950});
+  await calendar.getByRole('link',{name:'Предыдущий месяц со слотами'}).click();
+  assert.equal(await afternoon.isChecked(),false);
+  await afternoon.check();
+  await db.query(`UPDATE consultation_slots s SET closed_at=now() FROM course_assignments a
+    WHERE a.id=$1 AND s.group_id=a.group_id AND (s.starts_at AT TIME ZONE 'Europe/Moscow')::date=ANY($2::date[])`,
+  [assignmentA,[shortDay,denseDay]]);
   await student.getByRole('link',{name:'Отмена',exact:true}).click();
   await shown(student,'Доступно 1 из 1',{exact:true});
   await book.click();
