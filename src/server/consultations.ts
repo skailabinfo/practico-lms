@@ -4,11 +4,10 @@ import { studentAssignment, type Assignment } from './student.ts';
 import { FieldError, field, isUuid, localDate } from './validation.ts';
 
 type Slot = { id:string; starts_at:Date; ends_at:Date };
-type History = Slot & { booking_id:string; booked_at:Date; cancelled_at:Date|null; zoom_url:string|null };
+type History = Slot & { booking_id:string; zoom_url:string|null };
 type AdminSlot = Slot & { closed_at:Date|null; participant:string|null };
 
-export function bookingStatus(booking: Pick<History,'cancelled_at'|'starts_at'|'ends_at'>, now=Date.now()) {
-  if (booking.cancelled_at) return 'Отменена';
+export function bookingStatus(booking: Pick<Slot,'starts_at'|'ends_at'>, now=Date.now()) {
   if (booking.ends_at.getTime() <= now) return 'Завершена';
   return booking.starts_at.getTime() <= now ? 'Идет' : 'Запланирована';
 }
@@ -24,13 +23,13 @@ export async function consultationCalendar(userId:string, assignment:Assignment)
        ORDER BY s.starts_at,s.id`, [assignment.group_id,userId],
     ),
     db.query<History>(
-      `SELECT s.id,s.starts_at,s.ends_at,s.zoom_url,b.id AS booking_id,b.cancelled_at,b.booked_at
+      `SELECT s.id,s.starts_at,s.ends_at,s.zoom_url,b.id AS booking_id
        FROM consultation_bookings b JOIN consultation_slots s ON s.id=b.slot_id
-       WHERE b.user_id=$1 AND b.group_id=$2 ORDER BY s.starts_at DESC,b.booked_at DESC`, [userId,assignment.group_id],
+       WHERE b.user_id=$1 AND b.group_id=$2 AND b.cancelled_at IS NULL
+       ORDER BY s.starts_at DESC,b.booked_at DESC`, [userId,assignment.group_id],
     ),
   ]);
-  const used = history.rows.filter(item => !item.cancelled_at).length;
-  return { available:available.rows, history:history.rows, remaining:Math.max(0,assignment.consultation_limit-used) };
+  return { available:available.rows, history:history.rows, remaining:Math.max(0,assignment.consultation_limit-history.rows.length) };
 }
 
 export async function changeBooking(userId:string, assignmentId:string, form:FormData) {
@@ -77,10 +76,10 @@ export async function changeBooking(userId:string, assignmentId:string, form:For
 }
 
 export async function groupBookingHistory(groupId:string) {
-  return (await db.query<History & { user_id:string }>(
-    `SELECT b.user_id,b.id AS booking_id,b.booked_at,b.cancelled_at,s.id,s.starts_at,s.ends_at
+  return (await db.query<Pick<Slot,'starts_at'|'ends_at'> & { user_id:string }>(
+    `SELECT b.user_id,s.starts_at,s.ends_at
      FROM consultation_bookings b JOIN consultation_slots s ON s.id=b.slot_id
-     WHERE b.group_id=$1 ORDER BY s.starts_at DESC,b.booked_at DESC`, [groupId],
+     WHERE b.group_id=$1 AND b.cancelled_at IS NULL ORDER BY s.starts_at DESC,b.booked_at DESC`, [groupId],
   )).rows;
 }
 

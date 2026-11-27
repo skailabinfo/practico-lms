@@ -19,7 +19,7 @@ if (Astro.request.method === 'POST') {
   const booking = form.get('action') === 'book';
   choosing = booking;
   const response = await runForm(async () => await changeBooking(userId,id,form)
-    ? seeOther(`${path}?saved=${booking ? 'book' : 'cancel'}#my-bookings`) : inaccessible(), error => { issue=error; });
+    ? seeOther(booking ? path+'?saved=book#my-bookings' : path+'#my-bookings') : inaccessible(), error => { issue=error; });
   if (response) return response;
   Astro.response.status=400;
 }
@@ -55,16 +55,16 @@ const date = (start:Date,end:Date) => calendarDay(start,assignment.timezone)+' �
         : <p class="muted">{remaining ? 'Свободного времени для записи пока нет.' : 'Доступных консультаций для новой записи нет.'}</p>}
       </section>
       <section class="panel stack-small" id="my-bookings" tabindex="-1"><h2>Мои записи</h2>
-        <Notice message={saved === 'book' ? 'Вы записаны на консультацию.' : saved === 'cancel' ? 'Запись отменена.' : undefined} />
+        <Notice message={saved === 'book' ? 'Вы записаны на консультацию.' : undefined} />
         {history.length ? <ul class="list">{history.map(item => <li class="stack-small">
           <div class="toolbar"><strong>{date(item.starts_at,item.ends_at)} <small>{utcOffset(item.starts_at,assignment.timezone)}</small></strong>
             <span class="status">{bookingStatus(item,now)}</span></div>
-          {!item.cancelled_at && item.ends_at.getTime()>now && <div class="actions">
+          {item.ends_at.getTime()>now && <div class="actions">
             {item.zoom_url && <a class="button secondary" href={item.zoom_url} target="_blank" rel="noopener noreferrer">Открыть Zoom</a>}
             {item.starts_at.getTime()>now && <form method="post"><input type="hidden" name="action" value="cancel" />
               <input type="hidden" name="booking_id" value={item.booking_id} /><button type="submit" class="button quiet">Отменить запись</button></form>}
           </div>}
-        </li>)}</ul> : <p class="muted">Вы еще не записывались на консультации.</p>}
+        </li>)}</ul> : <p class="muted">Записей пока нет.</p>}
       </section>
     </div>
   </div>
