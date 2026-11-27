@@ -1,0 +1,40 @@
+---
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import Field from '@/components/Field.astro';
+import { db } from '@/server/db.ts';
+import { inviteEditor, resendEditor } from '@/server/team.ts';
+import { field } from '@/server/validation.ts';
+import { inaccessible, seeOther, runForm, type FormIssue } from '@/server/http.ts';
+
+let issue:FormIssue|undefined;
+let form = new FormData();
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const result = await runForm(async () => {
+    const action = field(form,'action');
+    if (action === 'invite') await inviteEditor(form);
+    else if (action === 'resend') await resendEditor(field(form,'id'));
+    else return inaccessible();
+    return seeOther('/admin/team?saved=1');
+  }, error => { issue=error; });
+  if (result) return result;
+  Astro.response.status=400;
+}
+const {rows} = await db.query<{id:string;email:string;name:string;role:string;activated_at:Date|null}>(
+  `SELECT id,email,name,role,activated_at FROM "user" WHERE role IN ('admin','editor') ORDER BY lower(name),email`);
+---
+<Shell title="Команда"><div class="container page">
+  <a class="crumb" href="/admin/profile">← Профиль</a><header class="page-heading"><h1>Команда</h1></header>
+  <Notice message={Astro.url.searchParams.has('saved') ? 'Приглашение редактору поставлено в очередь.' : undefined} />
+  <div class="grid-main"><section class="panel stack"><h2>Сотрудники</h2>
+    <ul class="list">{rows.map(person => <li class="toolbar"><div><strong>{person.name}</strong><p class="meta">{person.email}</p></div>
+      <div class="actions"><span class="status">{person.role === 'admin' ? 'Администратор' : 'Редактор'}</span>
+      {!person.activated_at && <form method="post"><input type="hidden" name="id" value={person.id} /><button class="button quiet" name="action" value="resend">Повторить приглашение</button></form>}</div></li>)}</ul>
+  </section><form class="panel form" method="post"><h2>Пригласить редактора</h2>
+    <p class="muted">Редактор создает курсы и готовит черновики уроков в кабинете или через MCP. Материалы публикует администратор.</p>
+    <Notice message={issue?.message} error />
+    <Field name="name" label="Имя редактора" max={160} required value={field(form,'name')} issue={issue} />
+    <Field name="email" label="Email редактора" type="email" max={254} required value={field(form,'email')} issue={issue} />
+    <button class="button" name="action" value="invite">Отправить приглашение</button>
+  </form></div></div></Shell>

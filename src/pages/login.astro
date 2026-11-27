@@ -3,15 +3,15 @@ import AccessCard from '@/layouts/AccessCard.astro';
 import Field from '@/components/Field.astro';
 import { SignInPassword } from '@/components/ui/sign-in';
 import Notice from '@/components/Notice.astro';
-import { signIn } from '@/server/auth.ts';
+import { signIn, isStaff, homeFor } from '@/server/auth.ts';
 import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
 import { field, normalizeEmail, readEmail } from '@/server/validation.ts';
 
 let target = safeTarget(Astro.url.searchParams.get('next'));
 if (Astro.locals.user) {
   const adminTarget = target.startsWith('/admin/');
-  const admin = Astro.locals.user.role === 'admin';
-  return Astro.redirect(admin ? adminTarget ? target : '/admin/groups' : adminTarget ? '/courses' : target);
+  const admin = isStaff(Astro.locals.user);
+  return Astro.redirect(admin ? adminTarget ? target : homeFor(Astro.locals.user) : adminTarget ? '/courses' : target);
 }
 let issue: FormIssue | undefined;
 let email = '';

@@ -4,14 +4,16 @@ import '@/styles/global.css';
 import '@/styles/learning.css';
 import '@/styles/interactions.css';
 import '@/styles/admin.css';
-import { BookOpen, ContactRound, LogOut, Users } from 'lucide-react';
+import { BookOpen, ContactRound, LogOut, Users, CircleUserRound } from 'lucide-react';
+import { homeFor, isStaff } from '@/server/auth.ts';
 import { supportEmail } from '@/server/config.ts';
 
 interface Props { title: string; access?: boolean }
 const { title, access = false } = Astro.props;
 const user = Astro.locals.user;
 const admin = user?.role === 'admin';
-const home = admin ? '/admin/groups' : user ? '/courses' : '/login';
+const staff = isStaff(user);
+const home = homeFor(user);
 const pathname = Astro.url.pathname;
 const workspace = Astro.slots.has('workspace');
 ---
@@ -23,27 +25,28 @@ const workspace = Astro.slots.has('workspace');
     <title>{title} | Practico</title>
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
   </head>
-  <body class:list={[{'admin-shell': admin && pathname.startsWith('/admin')}]}>
+  <body class:list={[{'admin-shell': staff && pathname.startsWith('/admin')}]}>
     <a class="skip" href="#main">К содержимому</a>
     {!access && !workspace && <header class="header">
       <div class="container header-inner">
         <a class="brand" href={home}>
           <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
-          <span>{admin ? 'Администрирование' : 'Кабинет обучения'}</span>
+          <span>{staff ? 'Администрирование' : 'Кабинет обучения'}</span>
         </a>
         {user && (
           <div class="header-actions">
             <nav aria-label="Основная навигация">
-              {admin ? <>
-                <a class="nav-link" href="/admin/groups" aria-current={pathname.startsWith('/admin/groups') ? 'page' : undefined}>
+              {staff ? <>
+                {admin && <a class="nav-link" href="/admin/groups" aria-current={pathname.startsWith('/admin/groups') ? 'page' : undefined}>
                   <Users size={16} aria-hidden="true" /> Группы
-                </a>
+                </a>}
                 <a class="nav-link" href="/admin/courses" aria-current={pathname.startsWith('/admin/courses') ? 'page' : undefined}>
                   <BookOpen size={16} aria-hidden="true" /> Курсы
                 </a>
-                <a class="nav-link" href="/admin/participants" aria-current={pathname === '/admin/participants' ? 'page' : undefined}>
+                {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname === '/admin/participants' ? 'page' : undefined}>
                   <ContactRound size={16} aria-hidden="true" /> Участники
-                </a>
+                </a>}
+                <a class="nav-link" href="/admin/profile" aria-current={pathname === '/admin/profile' ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
                 <BookOpen size={16} aria-hidden="true" /> Программа
               </a>}

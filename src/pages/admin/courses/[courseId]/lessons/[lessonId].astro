@@ -29,6 +29,7 @@ let html = renderNotes(content.notes,content.notesFormat);
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const action = field(form,'action');
+  if (action === 'publish' && Astro.locals.user?.role !== 'admin') return inaccessible();
   if (!['draft','publish','preview'].includes(action)) return inaccessible();
   content = readEditorForm(form);
   editToken = field(form,'edit_token');
@@ -79,7 +80,7 @@ const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchPara
         <div class="actions">
           {hasDraft && <a class="button quiet" href={`${editorPath}/${route}/preview`}><Eye size={16} aria-hidden="true" /> Предпросмотр черновика</a>}
           <button class="button secondary" type="submit" name="action" value="draft" formnovalidate>Сохранить черновик</button>
-          <button class="button" type="submit" name="action" value="publish">{version ? 'Опубликовать редакцию' : 'Опубликовать урок'}</button>
+          {Astro.locals.user?.role === 'admin' && <button class="button" type="submit" name="action" value="publish">{version ? 'Опубликовать редакцию' : 'Опубликовать урок'}</button>}
         </div>
       </div>
     </form>

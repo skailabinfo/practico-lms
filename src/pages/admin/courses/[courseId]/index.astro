@@ -12,6 +12,7 @@ if (!isUuid(id)) return inaccessible();
 let issue: FormIssue | undefined;
 if (Astro.request.method === 'POST') {
   const result = await runForm(async () => {
+    if (Astro.locals.user?.role !== 'admin') return inaccessible();
     await publishCourse(id);
     return seeOther(`/admin/courses/${id}?published=course`);
   }, error => { issue = error; });
@@ -38,7 +39,7 @@ const published = Astro.url.searchParams.get('published');
         <div class="toolbar">
           <h2>Программа</h2>
           {course.status !== 'archived' && <div class="actions">
-            <a class="button quiet" href={`/admin/courses/${id}/calendar`}><CalendarDays size={16} aria-hidden="true" /> Календарь</a>
+            {Astro.locals.user?.role === 'admin' && <a class="button quiet" href={`/admin/courses/${id}/calendar`}><CalendarDays size={16} aria-hidden="true" /> Календарь</a>}
             <a class="button secondary" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" /> Добавить урок</a>
           </div>}
         </div>
@@ -60,7 +61,7 @@ const published = Astro.url.searchParams.get('published');
           </li>)}
         </ol> : <p class="empty">Уроков пока нет. Добавьте первый урок с материалами.</p>}
       </section>
-      <section class="panel stack">
+      {Astro.locals.user?.role === 'admin' && <section class="panel stack">
         <h2>Публикация курса</h2>
         <Notice message={issue?.message} error />
         <Notice message={published === 'course' ? 'Курс опубликован.' : undefined} />
@@ -69,7 +70,7 @@ const published = Astro.url.searchParams.get('published');
           <form method="post"><button class="button" type="submit">Опубликовать курс</button></form>
         </> : <a class="button secondary" href="/admin/groups">Перейти к группам</a>}
         <DeleteLink kind="course" id={id} />
-      </section>
+      </section>}
     </div>
   </div>
 </Shell>

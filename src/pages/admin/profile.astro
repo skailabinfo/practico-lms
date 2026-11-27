@@ -1,0 +1,58 @@
+---
+import { Cable, Copy, KeyRound, Mail, Users } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { changeOwnPassword } from '@/server/change-password.ts';
+import { mcpResource } from '@/server/auth.ts';
+import { db } from '@/server/db.ts';
+import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+
+const user=Astro.locals.user!;
+const admin=user.role==='admin';
+let issue:FormIssue|undefined;
+if (Astro.request.method === 'POST') {
+  const form=await Astro.request.formData();
+  const response=await runForm(async () => {
+    const changed=await changeOwnPassword(form,Astro.request.headers,Astro.clientAddress,user.id);
+    if (changed.expired) return seeOther('/login?next=/admin/profile');
+    return seeOther('/admin/profile?saved=password',changed.cookies);
+  },error => {issue=error;});
+  if (response) return response;
+  Astro.response.status=400;
+}
+const {rows:connections}=await db.query<{name:string}>(
+  `SELECT DISTINCT COALESCE(c.name,'MCP-клиент') AS name FROM "oauthConsent" s JOIN "oauthClient" c ON c."clientId"=s."clientId"
+   WHERE s."userId"=$1 AND c.disabled IS NOT TRUE AND s.scopes ? 'content:write' ORDER BY name`,[user.id]);
+---
+<Shell title="Профиль"><div class="container page">
+  <header class="page-heading"><h1>Профиль</h1><p>{user.name} · {user.email} · {admin ? 'Администратор' : 'Редактор'}</p></header>
+  <div class="grid-main"><div class="stack">
+    <section class="panel stack" id="integrations"><div class="panel-header"><Cable aria-hidden="true" /><h2>Интеграции</h2></div>
+      <p>Подключите Practico к своему AI-клиенту, чтобы создавать курсы и редактировать материалы из чата.</p>
+      <div class="field"><label for="mcp-url">Адрес MCP-сервера</label><div class="actions"><input id="mcp-url" readonly value={mcpResource} /><button id="copy-mcp" class="button quiet" type="button"><Copy size={16} /> Скопировать</button></div><small role="status" id="copy-status"></small></div>
+      <details class="settings-disclosure" open><summary>ChatGPT</summary><p>Откройте настройки приложений ChatGPT, добавьте пользовательский MCP-сервер, вставьте адрес выше и выберите OAuth. Войдите со своим email Practico и подтвердите доступ.</p><a class="crumb" href="https://chatgpt.com/settings/plugins-settings" target="_blank" rel="noopener noreferrer">Открыть настройки ChatGPT ↗</a></details>
+      <details class="settings-disclosure"><summary>Codex</summary><p>Выполните команды, затем подтвердите подключение в браузере.</p><pre><code>{`codex mcp add practico --url ${mcpResource}\ncodex mcp login practico`}</code></pre></details>
+      <details class="settings-disclosure"><summary>Claude Code</summary><pre><code>{`claude mcp add --transport http practico ${mcpResource}`}</code></pre><p>Выполните <code>/mcp</code>, выберите Practico и войдите в свой аккаунт.</p></details>
+      <p class="hint">Выданные разрешения: {connections.map(row=>row.name).join(', ') || 'пока нет'}.</p>
+    </section>
+    {admin && <section class="panel stack"><h2>Управление платформой</h2><div class="actions"><a class="button secondary" href="/admin/team"><Users size={16}/> Команда</a><a class="button secondary" href="/admin/mail"><Mail size={16}/> Письма и шаблоны</a></div></section>}
+  </div><section class="panel stack"><div class="panel-header"><KeyRound aria-hidden="true" /><h2>Смена пароля</h2></div>
+    <Notice message={Astro.url.searchParams.get('saved') === 'password' ? 'Пароль изменен.' : undefined} />
+    <form class="form" method="post"><Notice message={issue?.message} error />
+      <input type="text" name="username" autocomplete="username" value={user.email} readonly hidden />
+      <Field name="current_password" label="Текущий пароль" type="password" autocomplete="current-password" max={128} required issue={issue}/>
+      <Field name="password" label="Новый пароль" type="password" autocomplete="new-password" min={10} max={128} hint="От 10 до 128 символов." required issue={issue}/>
+      <Field name="confirmation" label="Повторите новый пароль" type="password" autocomplete="new-password" min={10} max={128} required issue={issue}/>
+      <button class="button" type="submit">Сохранить пароль</button>
+    </form></section>
+  </div></div></Shell>
+<script>
+  const input=document.querySelector<HTMLInputElement>('#mcp-url');
+  const status=document.querySelector<HTMLElement>('#copy-status');
+  document.querySelector('#copy-mcp')?.addEventListener('click',async () => {
+    if (!input || !status) return;
+    try { await navigator.clipboard.writeText(input.value); status.textContent='Адрес скопирован.'; }
+    catch { input.select(); status.textContent='Адрес выделен для копирования.'; }
+  });
+</script>

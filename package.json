@@ -21,6 +21,7 @@
     "test:mail-retry": "node --env-file-if-exists=.env tests/mail-retry.mjs",
     "lesson": "node --env-file-if-exists=.env scripts/lesson.ts",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "test:team-mail": "node --env-file-if-exists=.env tests/team-mail.mjs",
     "test:mcp": "node --env-file-if-exists=.env tests/content-mcp.mjs"
   },
   "dependencies": {
@@ -33,6 +34,7 @@
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.4.11",
     "better-auth": "1.7.28",
+    "csv-parse": "^7.0.3",
     "drizzle-orm": "0.45.2",
     "lucide-react": "1.72.0",
     "markdown-it": "14.3.3",

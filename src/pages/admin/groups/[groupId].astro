@@ -5,11 +5,12 @@ import Field from '@/components/Field.astro';
 import Progress from '@/components/Progress.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
-import { activateAssignment, addMember, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember } from '@/server/admin.ts';
+import { activateAssignment, addMember, addMembers, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember } from '@/server/admin.ts';
 import { bookingStatus, groupBookingHistory } from '@/server/consultations.ts';
 import { displayDate } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { field, isUuid } from '@/server/validation.ts';
+import { parseMembers } from '@/server/member-csv.ts';
+import { FieldError, field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.groupId;
 if (!isUuid(id)) return inaccessible();
@@ -21,7 +22,7 @@ const messages: Record<string,string> = {
   activate:'Доступ к курсу открыт.',
   add:'Участник сохранен.',
   allowance:'Количество консультаций сохранено.',
-  resend:'Новое приглашение поставлено в очередь.',
+  resend:'Письмо с доступом поставлено в очередь.',
   revoke:'Доступ участника отозван.',
 };
 if (Astro.request.method === 'POST') {
@@ -32,6 +33,13 @@ if (Astro.request.method === 'POST') {
     switch (action) {
       case 'assign': await assignCourse(id,field(form,'course_id')); break;
       case 'activate': await activateAssignment(id,field(form,'assignment_id')); break;
+      case 'import': {
+        const file = form.get('file');
+        if (!(file instanceof File) || !file.size || file.size > 512000) throw new FieldError('Выберите CSV-файл до 500 КБ.');
+        const rows = parseMembers(await file.text());
+        const added = await addMembers(id,rows);
+        return seeOther(`${path}?added=${added}&skipped=${rows.length-added}`);
+      }
       case 'add': await addMember(id,form); break;
       case 'allowance': await changeConsultationLimit(id,userId,form); break;
       case 'resend': await resendInvite(id,userId); break;
@@ -62,6 +70,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
       <p>Расписание по московскому времени</p>
     </header>
     <div class="stack">
+      {/^[0-9]{1,4}$/.test(Astro.url.searchParams.get('added') ?? '') && <Notice message={`Добавлено участников: ${Astro.url.searchParams.get('added')}. Уже в группе: ${Number(Astro.url.searchParams.get('skipped')) || 0}.`} />}
       <Notice message={issue?.message} error />
       <Notice message={Object.hasOwn(messages,saved) ? messages[saved] : undefined} />
       <div class="grid-main">
@@ -90,6 +99,16 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
           </section>
           <section class="panel stack">
             <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Участники и результаты</h2></div>
+            <div class="actions"><a class="button quiet" href={path+'/members.csv'}>Скачать CSV</a>{group.status === 'active' && <a class="button quiet" href={'/admin/mail?group='+id+'#send'}>Написать группе</a>}</div>
+            {group.status === 'active' && <details class="settings-disclosure"><summary>Импорт участников из CSV</summary>
+              <form method="post" enctype="multipart/form-data" class="form">
+                <input type="hidden" name="action" value="import" />
+                <label class="field">Файл участников <input type="file" name="file" accept=".csv,text/csv" required /></label>
+                <p class="hint">Столбцы по порядку: Имя, Email, Количество консультаций. Пустой лимит равен 0. Уже добавленные участники сохраняют свой лимит. Для образца скачайте CSV.</p>
+                <p class="hint">{hasActive ? 'Новым участникам отправятся письма о доступе.' : 'Приглашения отправятся после открытия доступа к курсу.'}</p>
+                <button type="submit" class="button secondary">Импортировать участников</button>
+              </form>
+            </details>}
             {members.length ? <ul class="list">
               {members.map(member => {
                 const history = attempts.filter(attempt => attempt.user_id === member.id);
@@ -133,9 +152,9 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                     </ul>
                   </details>}
                   {!member.revoked_at && group.status === 'active' && <div class="actions">
-                    {!member.activated_at && hasActive && <form method="post" action={path}>
+                    {hasActive && <form method="post" action={path}>
                       <input type="hidden" name="action" value="resend" /><input type="hidden" name="user_id" value={member.id} />
-                      <button type="submit" class="button secondary">Отправить приглашение еще раз</button>
+                      <button type="submit" class="button secondary">{member.activated_at ? 'Отправить ссылку на курс' : 'Отправить приглашение еще раз'}</button>
                     </form>}
                     <form method="post" action={path}>
                       <input type="hidden" name="action" value="revoke" /><input type="hidden" name="user_id" value={member.id} />

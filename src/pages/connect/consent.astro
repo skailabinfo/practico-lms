@@ -7,7 +7,7 @@ import { inaccessible } from '@/server/http.ts';
 const connection = await connectionRequest(Astro.url);
 if (!connection) return inaccessible();
 const user = Astro.locals.user;
-const admin = user?.role === 'admin';
+const admin = user?.role === 'admin' || user?.role === 'editor';
 let error = '';
 if (!admin) Astro.response.status = 403;
 if (admin && Astro.request.method === 'POST') {
@@ -24,11 +24,11 @@ if (admin && Astro.request.method === 'POST') {
 ---
 <AccessCard title="Доступ к материалам" description={connection.name}>
   {admin ? <form method="post" class="form access-form">
-    <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user.email}. Публикацию подтверждаете вы в админке.</p>
+    <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>
     <p>Адрес возврата: <strong>{connection.destination}</strong></p>
     {connection.offline && <p>Доступ сохранится после закрытия приложения.</p>}
     <Notice message={error} error />
     <button class="button access-submit" name="decision" value="allow">Разрешить доступ</button>
     <button class="button secondary" name="decision" value="deny">Отказать</button>
-  </form> : <Notice message="Подключение доступно только администратору. Войдите под учетной записью администратора и повторите подключение." error />}
+  </form> : <Notice message="Для подключения нужен аккаунт редактора или администратора." error />}
 </AccessCard>

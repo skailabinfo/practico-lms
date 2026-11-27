@@ -1,4 +1,4 @@
 ---
-const user = Astro.locals.user;
-return Astro.redirect(user?.role === 'admin' ? '/admin/groups' : user ? '/courses' : '/login');
+import { homeFor } from '@/server/auth.ts';
+return Astro.redirect(homeFor(Astro.locals.user));
 ---

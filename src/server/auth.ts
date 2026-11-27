@@ -38,7 +38,17 @@ export const auth = betterAuth({
   rateLimit: { enabled: true },
 });
 
-export type Identity = { id: string; name: string; email: string; role: 'admin' | 'student' };
+export type Identity = { id: string; name: string; email: string; role: 'admin' | 'editor' | 'student' };
+
+export function isStaff(user: Identity | null) {
+  return user?.role === 'admin' || user?.role === 'editor';
+}
+
+export function homeFor(user: Identity | null) {
+  if (user?.role === 'admin') return '/admin/groups';
+  if (user?.role === 'editor') return '/admin/courses';
+  return user ? '/courses' : '/login';
+}
 
 export async function setCredential(connection: PoolClient, userId: string, passwordHash: string) {
   await connection.query(

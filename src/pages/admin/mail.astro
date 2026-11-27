@@ -1,0 +1,73 @@
+---
+import { randomUUID } from 'node:crypto';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import Field from '@/components/Field.astro';
+import { db } from '@/server/db.ts';
+import { saveTemplate, sendTemplate } from '@/server/mail-templates.ts';
+import { personalize, validateCopy } from '@/server/mail-copy.ts';
+import { field, FieldError } from '@/server/validation.ts';
+import { runForm, seeOther, inaccessible, type FormIssue } from '@/server/http.ts';
+
+let form=new FormData();
+let issue:FormIssue|undefined;
+let preview=false;
+if (Astro.request.method==='POST') {
+  form=await Astro.request.formData();
+  const action=field(form,'action');
+  const result=await runForm(async () => {
+    if (action==='send') {
+      if (!form.has('confirm')) throw new FieldError('Подтвердите отправку группе.');
+      await sendTemplate(field(form,'group_id'),field(form,'template_id'),field(form,'request_id'));
+      return seeOther('/admin/mail?sent=1');
+    }
+    if (action==='preview') {
+      validateCopy(field(form,'subject').trim(),field(form,'body').trim(),field(form,'kind')==='invite');
+      preview=true;
+      return new Response(null);
+    }
+    if (action!=='save') return inaccessible();
+    await saveTemplate(form);
+    return seeOther('/admin/mail?saved=1');
+  },error=>{issue=error;});
+  if (result && !preview) return result;
+  if (issue) Astro.response.status=400;
+}
+const [{rows:templates},{rows:groups}]=await Promise.all([
+  db.query<{id:string; subject:string; body:string; invitation:boolean}>('SELECT * FROM mail_templates ORDER BY invitation DESC,subject'),
+  db.query<{id:string;name:string;count:number}>(`SELECT g.id,g.name,count(m.user_id)::int AS count FROM groups g LEFT JOIN group_memberships m
+    ON m.group_id=g.id AND m.revoked_at IS NULL WHERE g.status='active' GROUP BY g.id ORDER BY g.name`),
+]);
+const edit = Astro.url.searchParams.get('edit');
+const editing=templates.find(t=>t.id===edit || edit==='invite' && t.invitation);
+const invitation=edit==='invite' || editing?.invitation;
+const isInput=form.has('subject');
+const subject=isInput ? field(form,'subject') : editing?.subject ?? (invitation ? 'Приглашение в Practico' : '');
+const body=isInput ? field(form,'body') : editing?.body ?? (invitation ? 'Здравствуйте, {{имя}}! Вам открыт курс «{{курс}}» в группе «{{группа}}».' : '');
+const demo={name:'Анна',group_name:'Практикум',title:'Первый курс'};
+const custom=templates.filter(t=>!t.invitation);
+const smtpHost=process.env.SMTP_HOST ?? '';
+const testMail=process.env.STAGING_MAILPIT==='true' || ['localhost','127.0.0.1','mailpit'].includes(smtpHost);
+---
+<Shell title="Письма и шаблоны"><div class="container page"><a class="crumb" href="/admin/profile">← Профиль</a>
+<header class="page-heading"><h1>Письма и шаблоны</h1>
+  <p>{testMail ? 'Тестовая доставка. Все письма поступают в Mailpit.' : 'Отправитель: '+(process.env.MAIL_FROM ?? 'не настроен')}</p>
+</header>
+<Notice message={issue?.message} error/><Notice message={Astro.url.searchParams.has('saved') ? 'Шаблон сохранен.' : Astro.url.searchParams.has('sent') ? 'Письма поставлены в очередь.' : undefined}/>
+<div class="grid-main"><section class="panel stack" id="template"><h2>{invitation ? 'Приглашение на курс' : editing ? 'Редактор шаблона' : 'Новый шаблон'}</h2>
+  <form method="post" class="form"><input type="hidden" name="template_id" value={editing?.id ?? ''}/><input type="hidden" name="kind" value={invitation ? 'invite' : 'message'}/>
+    <Field name="subject" label="Тема письма" value={subject} max={160} required issue={issue}/>
+    <Field name="body" label="Текст письма" value={body} max={12000} rows={7} required issue={issue}/>
+    <p class="hint">Подстановки: <code>{'{{имя}}'}</code>, <code>{'{{группа}}'}</code>{invitation && <>, <code>{'{{курс}}'}</code></>}. {invitation ? 'Ссылка активации и срок действия добавятся автоматически.' : 'В конце письма будет ссылка на кабинет.'}</p>
+    <div class="actions"><button class="button" name="action" value="save">Сохранить шаблон</button><button class="button quiet" name="action" value="preview">Предпросмотр</button></div>
+  </form>
+  {preview && <section class="empty" aria-label="Предпросмотр письма"><h3>{personalize(subject,demo)}</h3><p class="mail-body">{personalize(body,demo)}</p><strong>{invitation ? 'Активировать аккаунт' : 'Открыть кабинет'}</strong>{invitation && <p>Ссылка действует 72 часа с момента создания.</p>}</section>}
+</section><aside class="stack"><section class="panel stack"><h2>Шаблоны</h2><a class="crumb" href="/admin/mail?edit=invite#template">Приглашение на курс</a>{custom.map(t=><a href={'/admin/mail?edit='+t.id+'#template'}>{t.subject}</a>)}<a class="button quiet" href="/admin/mail#template">Новый шаблон</a></section>
+<section class="panel stack" id="send"><h2>Отправка группе</h2>
+{custom.length && groups.some(g=>g.count) ? <form method="post" class="form">
+  <input type="hidden" name="request_id" value={randomUUID()}/>
+  <label class="field">Шаблон письма<select name="template_id" required><option value="">Выберите шаблон</option>{custom.map(t=><option value={t.id}>{t.subject}</option>)}</select></label>
+  <label class="field">Получатели<select name="group_id" required><option value="">Выберите группу</option>{groups.filter(g=>g.count).map(g=><option value={g.id} selected={Astro.url.searchParams.get('group') === g.id}>{g.name} · {g.count} чел.</option>)}</select></label>
+  <label><input type="checkbox" name="confirm" required/> Подтверждаю отправку участникам выбранной группы</label><button class="button" name="action" value="send">Отправить группе</button>
+</form> : <p class="hint">Для отправки нужны сохраненный шаблон письма и группа с участниками.</p>}
+</section></aside></div></div></Shell>

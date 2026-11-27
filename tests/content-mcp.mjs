@@ -163,6 +163,22 @@ try {
   assert.equal(revision.rows[0].quiz.length,1);
   assert.equal((await data('get_lesson',key)).quiz.length,0);
   console.log('Human approval created revision 1; subsequent MCP quiz edit preserved the published revision');
+  await db.query('UPDATE "user" SET role=$2 WHERE id=$1',[id,'editor']);
+  const editorGrant = await authorize('allow',false);
+  const editorTokens = await read(await exchange({...codeRequest,code:editorGrant.code,code_verifier:editorGrant.verifier}));
+  const editorClient = new Client({name:'practico-editor',version:'1.0.0'});
+  try {
+    await editorClient.connect(new StreamableHTTPClientTransport(new URL(resource),{
+      requestInit:{headers:{Authorization:'Bearer '+editorTokens.access_token}},
+    }));
+    const reply=await editorClient.callTool({name:'create_lesson',arguments:{courseId,title:'Черновик редактора'}});
+    assert.ok(!reply.isError);
+    const created=JSON.parse(reply.content[0].text);
+    assert.equal((await page.goto(created.previewUrl)).status(),200);
+    assert.equal(await page.getByRole('button',{name:'Одобрить и опубликовать'}).count(),0);
+    assert.equal((await page.request.post(created.previewUrl,{headers:{origin},form:{action:'approve',edit_token:created.editToken}})).status(),404);
+  } finally { await editorClient.close(); }
+  console.log('Personal editor OAuth grant, MCP draft, preview and administrator-only approval passed');
   await db.query('UPDATE "user" SET role=$2 WHERE id=$1',[id,'student']);
   assert.equal((await fetch(resource,{headers:{Authorization:'Bearer ' + refreshed.access_token}})).status,403);
   await authorize('forbidden',false);

@@ -148,3 +148,10 @@
 .deletion-counts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .admin-shell .delete-confirm { color: var(--color-white); background: var(--delete-ink); border-color: var(--delete-ink); }
 .admin-shell .delete-confirm:hover { background: color-mix(in srgb, var(--delete-ink) 80%, var(--color-ink)); }
+
+.admin-shell .settings-disclosure { border-top: 1px solid var(--surface-edge); padding-block: 8px; }
+.settings-disclosure summary { padding-block: 8px; cursor: pointer; font-weight: 650; }
+.settings-disclosure :is(p, pre, form) { margin-top: 10px; }
+.settings-disclosure pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--color-canvas); border-radius: var(--radius-input); }
+.admin-shell .mail-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 12px; }
+#mcp-url { min-width: 0; flex: 1 1 16rem; }

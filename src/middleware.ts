@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { auth, type Identity } from './server/auth.ts';
+import { auth, isStaff, type Identity } from './server/auth.ts';
 import { origin } from './server/config.ts';
 import { db } from './server/db.ts';
 import { inaccessible } from './server/http.ts';
@@ -8,6 +8,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const { request, url, locals } = context;
   locals.user = null;
   const admin = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
+  const editorRoute = /^\/admin(?:\/(?:profile|notes-preview|courses(?:\/[a-f0-9-]+(?:\/lessons\/(?:new|[a-f0-9-]+)(?:\/preview)?)?)?))?\/?$/.test(url.pathname);
   const student = url.pathname === '/courses' || url.pathname.startsWith('/courses/');
   const discovery = [
     '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource',
@@ -32,7 +33,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
     if ((admin || student) && !locals.user) {
       response = context.redirect(`/login?next=${encodeURIComponent(url.pathname)}`);
-    } else if ((admin && locals.user?.role !== 'admin') || (student && locals.user?.role !== 'student')) {
+    } else if ((admin && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student')) {
       response = inaccessible();
     } else {
       response = await next();

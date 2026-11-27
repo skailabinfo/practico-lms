@@ -1,3 +1,4 @@
 ---
-return Astro.redirect('/admin/groups');
+import { homeFor } from '@/server/auth.ts';
+return Astro.redirect(homeFor(Astro.locals.user));
 ---

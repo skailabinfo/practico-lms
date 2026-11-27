@@ -5,6 +5,6 @@ interface Props { kind: DeletionKind; id: string }
 const { kind, id } = Astro.props;
 const labels = { course: 'Удалить курс', group: 'Удалить группу', lesson: 'Удалить урок', participant: 'Удалить аккаунт' };
 ---
-<a class="delete-link" href={'/admin/delete/'+kind+'/'+encodeURIComponent(id)}>
+{Astro.locals.user?.role === 'admin' && <a class="delete-link" href={'/admin/delete/'+kind+'/'+encodeURIComponent(id)}>
   <Trash2 size={16} aria-hidden="true" /> {labels[kind]}
-</a>
+</a>}

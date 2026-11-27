@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
+import { readLimit, type MemberInput } from './member-csv.ts';
 import { enqueueAccess } from './mail.ts';
 import { MOSCOW_TIME_ZONE } from './display.ts';
 import { FieldError, field, isUuid, readEmail, readText } from './validation.ts';
@@ -107,9 +108,7 @@ export async function activateAssignment(groupId: string, assignmentId: string) 
 }
 
 function consultationLimit(form: FormData) {
-  const value = field(form,'consultation_limit') || '0';
-  if (!/^\d{1,6}$/.test(value)) throw new FieldError('Введите целое количество консультаций от 0 до 999999.', 'consultation_limit');
-  return Number(value);
+  return readLimit(field(form,'consultation_limit'));
 }
 
 export async function changeConsultationLimit(groupId: string, userId: string, form: FormData) {
@@ -124,27 +123,40 @@ export async function changeConsultationLimit(groupId: string, userId: string, f
 export async function addMember(groupId: string, form: FormData) {
   const name = readText(form, 'name', 'Имя участника');
   const email = readEmail(field(form, 'email'));
-  await transaction(async connection => {
-    await lockGroup(connection, groupId);
-    await connection.query(
-      `INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING`, [randomUUID(),name,email],
-    );
-    const { rows: [user] } = await connection.query<{ id: string; role: string }>(
-      'SELECT id,role FROM "user" WHERE email=$1 FOR UPDATE', [email],
-    );
-    if (user.role !== 'student') throw new FieldError('Этот email используется администратором.', 'email');
-    const { rows: [membership] } = await connection.query<{ grant_id: string }>(
-      `INSERT INTO group_memberships (group_id,user_id,consultation_limit) VALUES ($1,$2,$3)
-       ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now(),consultation_limit=EXCLUDED.consultation_limit
-       WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,user.id,consultationLimit(form)],
-    );
-    if (!membership) return;
-    const { rows: assignments } = await connection.query<{ id: string }>(
-      `SELECT a.id FROM course_assignments a JOIN courses c ON c.id=a.course_id
-       WHERE a.group_id=$1 AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id`, [groupId],
-    );
-    for (const assignment of assignments) await enqueueAccess(connection,user.id,assignment.id,membership.grant_id);
+  return addMembers(groupId,[{name,email,limit:consultationLimit(form)}]);
+}
+
+export async function addMembers(groupId:string, members:MemberInput[]) {
+  return transaction(async connection => {
+    await lockGroup(connection,groupId);
+    let added = 0;
+    for (const member of [...members].sort((a,b) => a.email.localeCompare(b.email))) {
+      if (await addToGroup(connection,groupId,member)) added++;
+    }
+    return added;
   });
+}
+
+async function addToGroup(connection:PoolClient, groupId:string, {name,email,limit}:MemberInput) {
+  await connection.query(
+    `INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING`, [randomUUID(),name,email],
+  );
+  const { rows: [user] } = await connection.query<{ id: string; role: string }>(
+    'SELECT id,role FROM "user" WHERE email=$1 FOR UPDATE', [email],
+  );
+  if (user.role !== 'student') throw new FieldError('Этот email используется сотрудником.', 'email');
+  const { rows: [membership] } = await connection.query<{ grant_id: string }>(
+    `INSERT INTO group_memberships (group_id,user_id,consultation_limit) VALUES ($1,$2,$3)
+     ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now(),consultation_limit=EXCLUDED.consultation_limit
+     WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,user.id,limit],
+  );
+  if (!membership) return false;
+  const { rows: assignments } = await connection.query<{ id: string }>(
+    `SELECT a.id FROM course_assignments a JOIN courses c ON c.id=a.course_id
+     WHERE a.group_id=$1 AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id`, [groupId],
+  );
+  for (const assignment of assignments) await enqueueAccess(connection,user.id,assignment.id,membership.grant_id);
+  return true;
 }
 
 export async function revokeMember(groupId: string, userId: string) {
@@ -171,7 +183,7 @@ export async function resendInvite(groupId: string, userId: string) {
        ORDER BY a.created_at,a.id LIMIT 1`, [groupId,userId],
     );
     if (!target || !await enqueueAccess(connection,userId,target.id,target.grant_id,true)) {
-      throw new FieldError('Новое приглашение доступно участнику с активным курсом до активации аккаунта.');
+      throw new FieldError('Для отправки нужен активный участник группы с открытым курсом.');
     }
   });
 }

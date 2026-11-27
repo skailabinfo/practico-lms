@@ -114,7 +114,7 @@ const transport = createMcpHandler(() => {
 
 export const handleContentMcp = requireMcpAuth(auth, async (request, claims) => {
   if (typeof claims.sub !== 'string') return new Response(null,{status:403});
-  const admin = await db.query('SELECT 1 FROM "user" WHERE id=$1 AND role=\'admin\' AND activated_at IS NOT NULL', [claims.sub]);
+  const admin = await db.query('SELECT 1 FROM "user" WHERE id=$1 AND role IN (\'admin\',\'editor\') AND activated_at IS NOT NULL', [claims.sub]);
   if (!admin.rowCount) return new Response(null,{status:403});
   return transport.fetch(request);
 }, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,'offline_access']});

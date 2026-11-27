@@ -60,6 +60,7 @@ jobs:
           npm run test:e2e
           npm run test:deletion
           npm run test:mcp
+          npm run test:team-mail
           docker stop practico-ci
           trap - EXIT
           npm run test:mail-retry

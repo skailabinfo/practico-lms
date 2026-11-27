@@ -10,7 +10,7 @@ const { rows } = await db.query<{id:string; name:string; email:string}>(
 ---
 <Shell title="Участники">
   <div class="container page">
-    <header class="page-heading"><h1>Участники</h1></header>
+    <header class="page-heading"><h1>Участники</h1><div class="actions"><a class="button quiet" href="/admin/team">Команда платформы</a><a class="button quiet" href="/admin/mail">Письма и шаблоны</a></div></header>
     <Notice message={Astro.url.searchParams.get('deleted') === 'participant' ? 'Аккаунт участника удален.' : undefined} />
     <section class="panel" aria-label="Аккаунты участников">
       {rows.length ? <ul class="list">
