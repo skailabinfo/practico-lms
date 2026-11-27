@@ -4,7 +4,7 @@ import type { Assignment, CourseOption, LessonRow, StudentMeeting } from '@/serv
 import WorkshopLink from './WorkshopLink.astro';
 import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
 
-type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
+type Course = Pick<Assignment,'id'|'title'|'has_consultation_access'>;
 interface Props {
   course?: Course;
   courses: CourseOption[];
@@ -32,7 +32,7 @@ const base = course && `/courses/${course.id}`;
     <li><a class="study-link" href={base+'/calendar'} aria-current={path === base+'/calendar' ? 'page' : undefined}>
       <CalendarDays size={19} aria-hidden="true" /> Календарь
     </a></li>
-    {(course.consultation_limit > 0 || course.has_bookings) && <li>
+    {course.has_consultation_access && <li>
       <a class="study-link" href={base+'/consultations'} aria-current={path === base+'/consultations' ? 'page' : undefined}>
         <MessagesSquare size={19} aria-hidden="true" /> Консультации
       </a>

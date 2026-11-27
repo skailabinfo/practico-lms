@@ -13,6 +13,8 @@ import { isUuid } from '@/server/validation.ts';
 const id = Astro.params.assignmentId;
 if (!isUuid(id)) return inaccessible();
 const userId = Astro.locals.user!.id;
+const assignment = await studentAssignment(userId,id);
+if (!assignment?.has_consultation_access) return inaccessible();
 const path = `/courses/${id}/consultations`;
 let issue:FormIssue|undefined;
 let choosing = Astro.url.searchParams.get('choose') === '1';
@@ -31,8 +33,6 @@ if (Astro.request.method === 'POST') {
   if (response) return response;
   Astro.response.status=400;
 }
-const assignment = await studentAssignment(userId,id);
-if (!assignment || (!assignment.consultation_limit && !assignment.has_bookings)) return inaccessible();
 const {available,history,remaining,calendarUnavailable} = await consultationCalendar(userId,assignment);
 const days = Map.groupBy(available,slot => dayKey(slot.starts_at));
 const now = Date.now();

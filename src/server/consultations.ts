@@ -44,7 +44,7 @@ export async function consultationCalendar(userId:string, assignment:Assignment)
 export async function changeBooking(userId:string, assignmentId:string, form:FormData) {
   return transaction(async connection => {
     const assignment = await studentAssignment(userId,assignmentId,connection);
-    if (!assignment || (!assignment.consultation_limit && !assignment.has_bookings)) return false;
+    if (!assignment?.has_consultation_access) return false;
     const action = field(form,'action');
     if (action === 'confirm-cancel') {
       const id = field(form,'booking_id');
@@ -58,7 +58,7 @@ export async function changeBooking(userId:string, assignmentId:string, form:For
     }
     const slotId = field(form,'slot_id');
     const requestId = field(form,'request_id');
-    if (action !== 'book' || !isUuid(slotId) || !isUuid(requestId) || !assignment.consultation_limit) return false;
+    if (action !== 'book' || !isUuid(slotId) || !isUuid(requestId)) return false;
     // Serialize bookings for the same person, including across their different groups.
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,1))',[userId]);
     const prior = await connection.query<{id:string;slot_id:string;group_id:string}>(

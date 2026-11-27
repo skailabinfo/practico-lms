@@ -224,7 +224,7 @@ try {
     await setCredential(c,studentB,await passwordHash(password));
     await c.query("UPDATE courses SET status='published' WHERE id=$1",[courseId]);
     await c.query("INSERT INTO groups(id,name,timezone) VALUES($1,'Первая','Europe/Moscow'),($2,'Вторая','Europe/Moscow')",[groupA,groupB]);
-    await c.query('INSERT INTO group_memberships(group_id,user_id) VALUES($1,$2),($3,$4),($1,$5)',[groupA,id,groupB,studentB,peer]);
+    await c.query('INSERT INTO group_memberships(group_id,user_id,consultation_limit) VALUES($1,$2,1),($3,$4,0),($1,$5,1)',[groupA,id,groupB,studentB,peer]);
     await c.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES($1,$3,$4,'active'),($2,$3,$5,'active')",[assignmentA,assignmentB,courseId,groupA,groupB]);
     await c.query(`INSERT INTO course_meetings(assignment_id,lesson_id,lesson_course_id,title,starts_at,ends_at,zoom_url,cancelled_at)
        VALUES($1,$3,$4,'Воркшоп А',now()+interval '2 days',now()+interval '2 days 1 hour','https://zoom.us/j/12345678901',null),
@@ -266,6 +266,9 @@ try {
     assert.deepEqual(schedule.meetings.map(m=>m.zoomUrl),['https://zoom.us/j/12345678905','https://zoom.us/j/12345678901']);
     assert.match(schedule.meetings[1].startsAt,/МСК/);
     assert.equal((await page.goto(schedule.meetings[1].url)).status(),200);
+    await db.query('UPDATE group_memberships SET consultation_limit=0 WHERE group_id=$1 AND user_id=$2',[groupA,id]);
+    const withoutConsultations=await studentData(studentClient,'list_course_meetings',params);
+    assert.deepEqual(withoutConsultations.meetings.map(m=>m.kind),['workshop']);
     const past=await studentData(studentClient,'list_course_meetings',{...params,when:'past'});
     assert.deepEqual(past.meetings.map(m=>m.zoomUrl),[null]);
     assert.equal((await studentClient.callTool({name:'get_course_outline',arguments:{assignmentId:assignmentB}})).isError,true);

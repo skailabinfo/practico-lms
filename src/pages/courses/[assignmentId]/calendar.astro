@@ -48,8 +48,8 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
           <a href={viewUrl('calendar')} aria-current={view === 'calendar' ? 'page' : undefined}><CalendarDays size={17} aria-hidden="true" />Календарь</a>
           <a href={viewUrl('list')} aria-current={view === 'list' ? 'page' : undefined}><List size={17} aria-hidden="true" />Список</a>
         </nav>
-        {(assignment.consultation_limit > 0 || assignment.has_bookings) && <a class="button secondary" href={`/courses/${id}/consultations`}>
-        {assignment.consultation_limit > 0 ? 'Запись на консультацию' : 'Мои консультации'}
+        {assignment.has_consultation_access && <a class="button secondary" href={`/courses/${id}/consultations`}>
+        Запись на консультацию
         </a>}
       </div>
     </header>
