@@ -32,7 +32,7 @@ if (Astro.request.method === 'POST') {
 }
 const assignment = await studentAssignment(userId,id);
 if (!assignment || (!assignment.consultation_limit && !assignment.has_bookings)) return inaccessible();
-const {available,history,remaining} = await consultationCalendar(userId,assignment);
+const {available,history,remaining,calendarUnavailable} = await consultationCalendar(userId,assignment);
 const days = Map.groupBy(available,slot => dayKey(slot.starts_at));
 const now = Date.now();
 const bookedId = Astro.url.searchParams.get('booked');
@@ -78,6 +78,7 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
       </section>}
       {(remaining > 0 || !history.length) && <section class="panel stack-small consultation-section">
         <h2>Запись на консультацию</h2>
+        {calendarUnavailable && <p class="hint" role="status">Часть расписания временно недоступна. <a href={path+'?choose=1#choose-time'}>Проверить еще раз</a></p>}
         {remaining > 0 && available.length > 0 ? choosing ? <form method="post" action={path} id="choose-time" class="slot-picker">
           <input type="hidden" name="action" value="book" /><input type="hidden" name="request_id" value={randomUUID()} />
           <fieldset>
@@ -92,7 +93,7 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
           </fieldset>
           <div class="actions"><button type="submit" class="button">Подтвердить запись</button><a class="button quiet" href={path}>Отмена</a></div>
         </form> : <div class="actions"><a class="button" href={`${path}?choose=1#choose-time`}>Записаться</a></div>
-        : <p class="muted">{remaining ? 'Свободного времени для записи пока нет.' : 'Доступных консультаций для новой записи нет.'}</p>}
+        : !calendarUnavailable && <p class="muted">{remaining ? 'Свободного времени для записи пока нет.' : 'Доступных консультаций для новой записи нет.'}</p>}
       </section>}
       {!history.length && <section class="panel stack-small" id="my-bookings" tabindex="-1"><h2>Мои записи</h2><p class="muted">Записей пока нет.</p></section>}
     </div>

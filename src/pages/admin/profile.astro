@@ -1,19 +1,39 @@
 ---
 import { Cable, Copy, KeyRound, Mail, Users } from 'lucide-react';
+import GoogleCalendarSettings from '@/components/GoogleCalendarSettings.astro';
+import { beginCalendarConsent, calendarCookie, calendarCookieOptions, configureCalendarClient, disconnectCalendar } from '@/server/google-calendar.ts';
+import { field } from '@/server/validation.ts';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import { changeOwnPassword } from '@/server/change-password.ts';
 import { mcpResource } from '@/server/auth.ts';
 import { db } from '@/server/db.ts';
-import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 
 const user=Astro.locals.user!;
 const admin=user.role==='admin';
 let issue:FormIssue|undefined;
+let calendarAction=false;
 if (Astro.request.method === 'POST') {
   const form=await Astro.request.formData();
+  const action=field(form,'action');
+  calendarAction=['configure-calendar','connect-calendar','disconnect-calendar'].includes(action);
   const response=await runForm(async () => {
+    if (calendarAction) {
+      if (!admin) return inaccessible();
+      if (action==='connect-calendar') {
+        const consent=await beginCalendarConsent(user.id);
+        Astro.cookies.set(calendarCookie,consent.cookie,{...calendarCookieOptions,maxAge:600});
+        return seeOther(consent.url);
+      }
+      if (action==='disconnect-calendar') {
+        await disconnectCalendar(user.id);
+        return seeOther('/admin/profile?calendar=disconnected#google-calendar');
+      }
+      await configureCalendarClient(field(form,'client_id').trim(),field(form,'client_secret').trim());
+      return seeOther('/admin/profile?calendar=configured#google-calendar');
+    }
     const changed=await changeOwnPassword(form,Astro.request.headers,Astro.clientAddress,user.id);
     if (changed.expired) return seeOther('/login?next=/admin/profile');
     return seeOther('/admin/profile?saved=password',changed.cookies);
@@ -36,10 +56,11 @@ const {rows:connections}=await db.query<{name:string}>(
       <details class="settings-disclosure"><summary>Claude Code</summary><pre><code>{`claude mcp add --transport http practico ${mcpResource}`}</code></pre><p>Выполните <code>/mcp</code>, выберите Practico и войдите в свой аккаунт.</p></details>
       <p class="hint">Выданные разрешения: {connections.map(row=>row.name).join(', ') || 'пока нет'}.</p>
     </section>
+    {admin && <GoogleCalendarSettings hostId={user.id} issue={calendarAction ? issue?.message : undefined} />}
     {admin && <section class="panel stack"><h2>Управление платформой</h2><div class="actions"><a class="button secondary" href="/admin/team"><Users size={16}/> Команда</a><a class="button secondary" href="/admin/mail"><Mail size={16}/> Письма и шаблоны</a></div></section>}
   </div><section class="panel stack"><div class="panel-header"><KeyRound aria-hidden="true" /><h2>Смена пароля</h2></div>
     <Notice message={Astro.url.searchParams.get('saved') === 'password' ? 'Пароль изменен.' : undefined} />
-    <form class="form" method="post"><Notice message={issue?.message} error />
+    <form class="form" method="post"><Notice message={calendarAction ? undefined : issue?.message} error />
       <input type="text" name="username" autocomplete="username" value={user.email} readonly hidden />
       <Field name="current_password" label="Текущий пароль" type="password" autocomplete="current-password" max={128} required issue={issue}/>
       <Field name="password" label="Новый пароль" type="password" autocomplete="new-password" min={10} max={128} hint="От 10 до 128 символов." required issue={issue}/>

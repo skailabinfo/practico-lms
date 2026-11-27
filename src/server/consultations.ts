@@ -1,12 +1,15 @@
+import type { PoolClient } from 'pg';
 import { availabilityWindows, splitAvailability } from '../lib/availability.ts';
+import { calendarBlocks, requireCalendarCheck } from './google-calendar.ts';
 import { db, transaction } from './db.ts';
 import { zoomJoinLink } from './meetings.ts';
 import { studentAssignment, type Assignment } from './student.ts';
 import { FieldError, field, isUuid, localDate, readText } from './validation.ts';
 
 type Slot = { id:string; starts_at:Date; ends_at:Date };
+type HostedSlot = Slot & {host_id:string};
 type History = Slot & { booking_id:string; zoom_url:string|null };
-type AdminSlot = Slot & { closed_at:Date|null; participant:string|null; booking_id:string|null };
+type AdminSlot = HostedSlot & { closed_at:Date|null; participant:string|null; booking_id:string|null };
 
 export function bookingStatus(booking: Pick<Slot,'starts_at'|'ends_at'>, now=Date.now()) {
   if (booking.ends_at.getTime() <= now) return 'Завершена';
@@ -15,8 +18,8 @@ export function bookingStatus(booking: Pick<Slot,'starts_at'|'ends_at'>, now=Dat
 
 export async function consultationCalendar(userId:string, assignment:Assignment) {
   const [available, history] = await Promise.all([
-    db.query<Slot>(
-      `SELECT s.id,s.starts_at,s.ends_at FROM consultation_slots s
+    db.query<HostedSlot>(
+      `SELECT s.id,s.host_id,s.starts_at,s.ends_at FROM consultation_slots s
        WHERE s.group_id=$1 AND s.closed_at IS NULL AND s.starts_at>now()
        AND NOT EXISTS (SELECT 1 FROM consultation_bookings b WHERE b.slot_id=s.id AND b.cancelled_at IS NULL)
        AND NOT EXISTS (SELECT 1 FROM consultation_bookings b JOIN consultation_slots booked ON booked.id=b.slot_id
@@ -31,7 +34,11 @@ export async function consultationCalendar(userId:string, assignment:Assignment)
        ORDER BY (s.ends_at>now()) DESC,CASE WHEN s.ends_at>now() THEN s.starts_at END,s.starts_at DESC,b.booked_at DESC`, [userId,assignment.group_id],
     ),
   ]);
-  return { available:available.rows, history:history.rows, remaining:Math.max(0,assignment.consultation_limit-history.rows.length) };
+  const remaining = Math.max(0,assignment.consultation_limit-history.rows.length);
+  const candidates = remaining ? available.rows : [];
+  const blocked = await calendarBlocks(candidates);
+  return {available:candidates.filter(slot=>!blocked.has(slot)), history:history.rows, remaining,
+    calendarUnavailable:[...blocked.values()].includes('unavailable')};
 }
 
 export async function changeBooking(userId:string, assignmentId:string, form:FormData) {
@@ -60,8 +67,8 @@ export async function changeBooking(userId:string, assignmentId:string, form:For
       const booking = prior.rows[0];
       return booking.slot_id === slotId && booking.group_id === assignment.group_id ? booking.id : false;
     }
-    const slot = (await connection.query<Slot>(
-      'SELECT id,starts_at,ends_at FROM consultation_slots WHERE id=$1 AND group_id=$2 AND closed_at IS NULL AND starts_at>now() FOR UPDATE',
+    const slot = (await connection.query<HostedSlot>(
+      'SELECT id,host_id,starts_at,ends_at FROM consultation_slots WHERE id=$1 AND group_id=$2 AND closed_at IS NULL AND starts_at>now() FOR UPDATE',
       [slotId,assignment.group_id],
     )).rows[0];
     if (!slot) throw new FieldError('Это время уже недоступно.');
@@ -75,6 +82,8 @@ export async function changeBooking(userId:string, assignmentId:string, form:For
       [slotId,userId,slot.starts_at,slot.ends_at],
     );
     if (conflict.rowCount) throw new FieldError('Это время уже занято. Выберите другое.');
+    requireCalendarCheck((await calendarBlocks([slot],connection)).get(slot));
+    if (+slot.starts_at<=Date.now()) throw new FieldError('Это время уже недоступно.');
     const booked = await connection.query<{id:string}>(
       'INSERT INTO consultation_bookings (slot_id,group_id,user_id,request_id) VALUES ($1,$2,$3,$4) RETURNING id',
       [slotId,assignment.group_id,userId,requestId]);
@@ -98,11 +107,13 @@ export async function setConsultationRoom(groupId:string, form:FormData) {
 }
 
 export async function adminSlots(groupId:string) {
-  return (await db.query<AdminSlot>(
-    `SELECT s.id,s.starts_at,s.ends_at,s.closed_at,b.id AS booking_id,u.name AS participant FROM consultation_slots s
+  const slots = (await db.query<AdminSlot>(
+    `SELECT s.id,s.host_id,s.starts_at,s.ends_at,s.closed_at,b.id AS booking_id,u.name AS participant FROM consultation_slots s
      LEFT JOIN consultation_bookings b ON b.slot_id=s.id AND b.cancelled_at IS NULL
      LEFT JOIN "user" u ON u.id=b.user_id WHERE s.group_id=$1 ORDER BY s.starts_at,s.id`, [groupId],
   )).rows;
+  const blocked = await calendarBlocks(slots.filter(slot=>!slot.closed_at && !slot.booking_id && +slot.starts_at>Date.now()));
+  return slots.map(slot=>({...slot,calendarBlock:blocked.get(slot)}));
 }
 
 export async function writeSlot(hostId:string, groupId:string, form:FormData) {
@@ -123,24 +134,38 @@ export async function writeSlot(hostId:string, groupId:string, form:FormData) {
       await connection.query('UPDATE consultation_bookings SET cancelled_at=now() WHERE slot_id=$1 AND cancelled_at IS NULL',[slotId]);
       return;
     }
-    const slots = action === 'add-availability'
-      ? splitAvailability(availabilityWindows(form), field(form,'duration')).slots
-      : [singleSlot(form)];
-    const zoom = zoomJoinLink(field(form,'slot_zoom'));
-    const starts = slots.map(slot => slot.start);
-    const ends = slots.map(slot => slot.end);
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,2))',[hostId]);
-    const overlaps = await connection.query(
-      `SELECT 1 FROM consultation_slots s JOIN unnest($2::timestamptz[], $3::timestamptz[]) AS new_slot(start_at,end_at)
-       ON s.starts_at < new_slot.end_at AND s.ends_at > new_slot.start_at
-       WHERE s.host_id=$1 AND s.closed_at IS NULL LIMIT 1`, [hostId,starts,ends]);
-    if (overlaps.rowCount) throw new FieldError('Часть времени уже занята консультацией. Измените интервалы и попробуйте снова.');
+    const {slots} = await availableIntervals(hostId,form,connection);
+    if (!slots.length) throw new FieldError('В выбранное время календарь занят. Укажите другой интервал.');
+    const zoom = zoomJoinLink(field(form,'slot_zoom'));
+    const starts = slots.map(slot => slot.starts_at);
+    const ends = slots.map(slot => slot.ends_at);
     await connection.query(
       `INSERT INTO consultation_slots (host_id,group_id,starts_at,ends_at,zoom_url)
        SELECT $1,$2,start_at,end_at,$5 FROM unnest($3::timestamptz[], $4::timestamptz[]) AS new_slot(start_at,end_at)`,
       [hostId,groupId,starts,ends,zoom]);
     return slots.length;
   });
+}
+
+export async function availableIntervals(hostId:string,form:FormData,connection:typeof db | PoolClient=db) {
+  const plan = field(form,'action')==='add-slot'
+    ? {slots:[singleSlot(form)],remainder:0}
+    : splitAvailability(availabilityWindows(form),field(form,'duration'));
+  const proposed = plan.slots.map(slot=>({host_id:hostId,starts_at:slot.start,ends_at:slot.end}));
+  const blocks = await calendarBlocks(proposed,connection);
+  if ([...blocks.values()].includes('unavailable')) requireCalendarCheck('unavailable');
+  const slots = proposed.filter(slot=>!blocks.has(slot));
+  if (slots.length) {
+    const starts = slots.map(slot=>slot.starts_at);
+    const ends = slots.map(slot=>slot.ends_at);
+    const overlaps = await connection.query(
+      `SELECT 1 FROM consultation_slots s JOIN unnest($2::timestamptz[], $3::timestamptz[]) AS new_slot(start_at,end_at)
+       ON s.starts_at < new_slot.end_at AND s.ends_at > new_slot.start_at
+       WHERE s.host_id=$1 AND s.closed_at IS NULL LIMIT 1`, [hostId,starts,ends]);
+    if (overlaps.rowCount) throw new FieldError('Часть времени уже занята консультацией. Измените интервалы и попробуйте снова.');
+  }
+  return {slots,remainder:plan.remainder};
 }
 
 // Also accept the original single-slot form from an already open calendar.

@@ -47,6 +47,8 @@ try {
   await admin.getByLabel('Пароль',{exact:true}).fill(password);
   await admin.getByRole('button',{name:'Войти'}).click();
   await admin.getByRole('link',{name:'Профиль',exact:true}).click();
+  const calendar=admin.locator('#google-calendar');
+  assert.equal(await calendar.getByLabel('Адрес возврата').inputValue(),base+'/admin/google-calendar/callback');
   await admin.getByRole('link',{name:'Команда',exact:true}).click();
   await admin.getByLabel('Имя редактора').fill('Редактор QA');
   await admin.getByLabel('Email редактора').fill(editorEmail);
@@ -57,6 +59,8 @@ try {
   await editor.getByRole('button',{name:'Активировать аккаунт'}).click();
   await editor.getByRole('heading',{name:'Интеграции'}).waitFor();
   assert.equal(await editor.getByLabel('Адрес MCP-сервера').inputValue(),base+'/mcp');
+  assert.equal(await editor.locator('#google-calendar').count(),0);
+  assert.equal((await editor.request.post('/admin/profile',{form:{action:'connect-calendar'},headers:{origin:base},maxRedirects:0})).status(),404);
   await editor.getByLabel('Текущий пароль').fill(password);
   await editor.getByLabel('Новый пароль',{exact:true}).fill(password+'2');
   await editor.getByLabel('Повторите новый пароль').fill(password+'2');

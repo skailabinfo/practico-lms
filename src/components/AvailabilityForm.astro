@@ -35,7 +35,8 @@ const ends = form?.getAll('window_until') ?? [];
       <button class="button secondary" type="button" data-add hidden><Plus size={16} aria-hidden="true" />Еще интервал</button>
     </div>
     <div class="availability-preview" hidden data-preview>
-      <h3>Предпросмотр записи</h3>
+      <h3>Предпросмотр интервалов</h3>
+      <p class="hint">При подключенном Google Календаре запись откроется только на свободное время.</p>
       <p class="hint" data-summary aria-live="polite"></p>
       <ul data-times aria-label="Время начала и окончания по Москве"></ul>
       <small class="hint" data-remainder></small>
@@ -44,7 +45,6 @@ const ends = form?.getAll('window_until') ?? [];
   </form>
 </section>
 <script>
-  import { availabilityWindows, splitAvailability } from '@/lib/availability.ts';
   import { calendarTime, dayKey } from '@/server/calendar.ts';
   const form = document.querySelector<HTMLFormElement>('[data-availability]');
   if (form) {
@@ -54,7 +54,11 @@ const ends = form?.getAll('window_until') ?? [];
     const summary = preview.querySelector<HTMLElement>('[data-summary]')!;
     const times = preview.querySelector('ul')!;
     const remainder = preview.querySelector<HTMLElement>('[data-remainder]')!;
+    let pending:AbortController|undefined;
+    let timer:ReturnType<typeof setTimeout>;
     const refresh = () => {
+      pending?.abort();
+      clearTimeout(timer);
       const data = new FormData(form);
       times.replaceChildren();
       remainder.textContent = '';
@@ -63,20 +67,33 @@ const ends = form?.getAll('window_until') ?? [];
         summary.textContent = 'Заполните интервалы, чтобы увидеть доступное участникам время.';
         return;
       }
-      try {
-        const plan = splitAvailability(availabilityWindows(data),String(data.get('duration')));
-        summary.textContent = 'Слотов для записи: ' + plan.slots.length;
-        const multipleDays = new Set(plan.slots.map(slot => dayKey(slot.start))).size > 1;
-        for (const slot of plan.slots) {
-          const li = document.createElement('li');
-          const date = multipleDays ? slot.start.toLocaleDateString('ru', { timeZone:'Europe/Moscow',day:'numeric',month:'short' }) + ' · ' : '';
-          li.textContent = date + calendarTime(slot.start) + ' – ' + calendarTime(slot.end);
-          times.append(li);
+      summary.textContent = 'Проверяем свободное время…';
+      const controller = new AbortController();
+      pending = controller;
+      timer = setTimeout(async () => {
+        try {
+          data.set('action','preview-availability');
+          const response = await fetch(form.action,{method:'POST',body:data,signal:controller.signal});
+          const plan = await response.json();
+          if (controller.signal.aborted) return;
+          if (!response.ok) {
+            summary.textContent = plan.error || 'Не удалось проверить расписание.';
+            return;
+          }
+          const slots = (plan.slots as {start:string;end:string}[]).map(slot=>({start:new Date(slot.start),end:new Date(slot.end)}));
+          summary.textContent = 'Слотов для записи: ' + slots.length;
+          const multipleDays = new Set(slots.map(slot => dayKey(slot.start))).size > 1;
+          for (const slot of slots) {
+            const li = document.createElement('li');
+            const date = multipleDays ? slot.start.toLocaleDateString('ru', { timeZone:'Europe/Moscow',day:'numeric',month:'short' }) + ' · ' : '';
+            li.textContent = date + calendarTime(slot.start) + ' – ' + calendarTime(slot.end);
+            times.append(li);
+          }
+          if (plan.remainder) remainder.textContent = 'Вне записи останется ' + plan.remainder + ' мин.';
+        } catch {
+          if (!controller.signal.aborted) summary.textContent = 'Не удалось проверить расписание. Попробуйте еще раз.';
         }
-        if (plan.remainder) remainder.textContent = 'Вне записи останется ' + plan.remainder + ' мин.';
-      } catch (error) {
-        summary.textContent = error instanceof Error ? error.message : 'Проверьте интервалы.';
-      }
+      },300);
     };
     const renumber = () => {
       const rows = windows.querySelectorAll('fieldset');
