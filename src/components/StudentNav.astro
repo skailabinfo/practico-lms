@@ -1,45 +1,54 @@
 ---
-import { CalendarDays, CalendarClock, Check, ChevronDown, ListTree } from 'lucide-react';
-import type { Assignment, CourseOption, LessonRow } from '@/server/student.ts';
+import { CalendarDays, CalendarClock, Check, ChevronDown, ListTree, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
+import type { Assignment, CourseOption, LessonRow, StudentMeeting } from '@/server/student.ts';
+import WorkshopLink from './WorkshopLink.astro';
 import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
 
-type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
+type Course = Pick<Assignment,'id'|'title'|'timezone'|'consultation_limit'|'has_bookings'>;
 interface Props {
   course?: Course;
   courses: CourseOption[];
   lessons?: LessonRow[];
   currentLessonId?: string;
   selected?: LessonView;
+  meetings?: StudentMeeting[];
+  workshopId?: string;
 }
-const { course, courses, lessons = [], currentLessonId, selected } = Astro.props;
+const { course, courses, lessons = [], currentLessonId, selected, meetings = [], workshopId } = Astro.props;
+const icons = {video:CirclePlay, notes:BookOpenText, quiz:ListChecks};
+const byLesson = Map.groupBy(meetings, meeting => meeting.lesson_id);
 const path = Astro.url.pathname.replace(/\/$/, '');
 const base = course && `/courses/${course.id}`;
 ---
 {course && <nav class="study-nav" aria-label="Основная навигация">
   <div class="study-nav-section">
-    {courses.length > 1 ? <details class="course-switcher">
+    {courses.length > 1 && <details class="course-switcher">
       <summary class="study-context" aria-label={`Сменить курс. Текущий курс: ${course.title}`}>{course.title}<ChevronDown size={15} aria-hidden="true" /></summary>
       <ul>{courses.map(option => <li><a class="study-link" href={`/courses/${option.id}`}>
         <span>{option.title}{courses.some(other => other.id !== option.id && other.title === option.title) && <small>{option.group_name}</small>}</span>
         {course.id === option.id && <Check size={14} aria-label="Текущий курс" />}
       </a></li>)}</ul>
-    </details> : <p class="study-context">{course.title}</p>}
+    </details>}
     <a class="study-link" href={base} aria-current={path === base ? 'page' : undefined}><ListTree size={18} aria-hidden="true" /> Программа</a>
     {lessons.length > 0 && <ol class="nav-outline" aria-label="Содержание курса">
       {lessons.map(lesson => {
         const href = `${base}/lessons/${lesson.id}`;
         const current = lesson.id === currentLessonId;
-        return <li class="outline-item">
+        return <li class:list={['outline-item',{'current-lesson':current}]}>
           <a class="outline-lesson" href={href} aria-current={current ? 'location' : undefined}>
             <small>Урок {lesson.position}</small><span>{lesson.title}</span>
           </a>
           <details open data-outline-key={`practico:outline:${course.id}:${lesson.id}`}>
             <summary aria-label={`Разделы урока ${lesson.position}`}><ChevronDown className="outline-chevron" size={14} aria-hidden="true" /></summary>
             <ul class="nav-materials">
-              {lessonSections.map(material => <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
-                <span>{materialLabels[material]}</span>
-                {!lesson.materials.includes(material) ? <small>Будет позже</small> : lesson.done_materials.includes(material) && <Check size={14} aria-label="Пройдено" />}
-              </a></li>)}
+              {byLesson.get(lesson.id)?.map(meeting => <li><WorkshopLink {meeting} timezone={course.timezone} compact current={meeting.id === workshopId} /></li>)}
+              {lessonSections.map(material => {
+                const Icon = icons[material];
+                return <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
+                  <span class="resource-name"><Icon size={14} aria-hidden="true" />{materialLabels[material]}</span>
+                  {!lesson.materials.includes(material) ? <small>Будет позже</small> : lesson.done_materials.includes(material) && <Check size={14} aria-label="Пройдено" />}
+                </a></li>;
+              })}
             </ul>
           </details>
         </li>;

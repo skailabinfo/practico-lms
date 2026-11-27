@@ -40,7 +40,7 @@ const { assignment, lessons, next, completed } = data;
 const meeting = meetings.find(item => !item.has_ended);
 const calendarPath = `/courses/${id}/calendar`;
 ---
-<StudentLayout course={assignment} {lessons} section="Программа курса" title={assignment.title}>
+<StudentLayout course={assignment} {lessons} {meetings} section="Программа курса" title={assignment.title}>
   <div class="container page">
     <div class="stack">
       <header class="panel course-overview">
@@ -70,7 +70,7 @@ const calendarPath = `/courses/${id}/calendar`;
           <p class="completion-value">{lessons.length ? Math.round(100 * completed / lessons.length) : 0}<small>%</small></p>
           <Progress completed={completed} total={lessons.length} />
         </section>
-        <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} />
+        <UpcomingMeeting {meeting} workshop={lessons.some(lesson => lesson.id === meeting?.lesson_id)} timezone={assignment.timezone} />
       </aside>
       </div>
     </div>

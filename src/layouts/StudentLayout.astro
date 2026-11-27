@@ -1,14 +1,14 @@
 ---
-import { ChevronDown, GraduationCap, LogOut, Menu, UserRound } from 'lucide-react';
+import { ChevronDown, GraduationCap, LogOut, Menu } from 'lucide-react';
 import Shell from './Shell.astro';
 import StudentNav from '@/components/StudentNav.astro';
 import type { LessonView } from '@/server/lesson-views.ts';
-import { myCourses, type Assignment, type LessonRow } from '@/server/student.ts';
+import { myCourses, type Assignment, type LessonRow, type StudentMeeting } from '@/server/student.ts';
 import { supportEmail } from '@/server/config.ts';
 import '@/styles/student.css';
-type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
-interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[]; currentLessonId?:string; selected?:LessonView }
-const { title, section, course, lessons, currentLessonId, selected } = Astro.props;
+type Course = Pick<Assignment,'id'|'title'|'timezone'|'consultation_limit'|'has_bookings'>;
+interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[]; currentLessonId?:string; selected?:LessonView; meetings?:StudentMeeting[]; workshopId?:string }
+const { title, section, course, lessons, currentLessonId, selected, meetings, workshopId } = Astro.props;
 const user = Astro.locals.user!;
 const courses = course ? await myCourses(user.id) : [];
 const coursePath = course ? `/courses/${course.id}` : '/courses';
@@ -19,7 +19,7 @@ const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).
   <div slot="workspace" class="study-shell">
     <aside class="study-sidebar">
       <a class="study-brand" href={coursePath}><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
-      <StudentNav {course} {courses} {lessons} {currentLessonId} {selected} />
+      <StudentNav {course} {courses} {lessons} {currentLessonId} {selected} {meetings} {workshopId} />
       {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
     </aside>
     <div class="study-body">
@@ -30,12 +30,12 @@ const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).
           <span class="study-avatar" aria-hidden="true">{initials}</span><span>{name}</span><ChevronDown size={15} aria-hidden="true" />
         </button>
         <div id="study-account" class="study-account-panel" popover="auto">
-          <div class="study-identity"><UserRound size={20} aria-hidden="true" /><div><strong>{name}</strong><p>{user.email}</p></div></div>
-          <form method="post" action="/logout"><button type="submit"><LogOut size={16} aria-hidden="true" /> Выйти</button></form>
+          <div class="study-identity"><span class="study-avatar" aria-hidden="true">{initials}</span><div><strong>{name}</strong><p>{user.email}</p></div></div>
+          <form method="post" action="/logout"><button type="submit"><LogOut size={16} aria-hidden="true" /> Выйти из кабинета</button></form>
         </div>
         <div id="study-menu" class="study-menu-panel" popover="auto">
           <a class="study-brand" href={coursePath}><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
-          <StudentNav {course} {courses} {lessons} {currentLessonId} {selected} />
+          <StudentNav {course} {courses} {lessons} {currentLessonId} {selected} {meetings} {workshopId} />
           {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
         </div>
       </header>

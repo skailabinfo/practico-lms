@@ -57,6 +57,13 @@
       "when": 1795737600007,
       "tag": "0007_consultations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795737600008,
+      "tag": "0008_consultation_room",
+      "breakpoints": true
     }
   ]
 }

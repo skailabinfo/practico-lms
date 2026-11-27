@@ -5,7 +5,7 @@ import Notice from '@/components/Notice.astro';
 import LessonMaterials from '@/components/LessonMaterials.astro';
 import MaterialMark from '@/components/MaterialMark.astro';
 import QuizQuestions from '@/components/QuizQuestions.astro';
-import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
+import WorkshopLink from '@/components/WorkshopLink.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { lessonViews } from '@/server/lesson-views.ts';
 import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
@@ -43,7 +43,7 @@ if (Astro.request.method === 'POST') {
   if (!isUuid(submissionId)) submissionId = randomUUID();
 }
 const [content,data,meetings] = await Promise.all([
-  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId,{ lessonId }),
+  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId),
 ]);
 if (!data || !content) return inaccessible();
 const { assignment, lessons } = data;
@@ -52,7 +52,7 @@ if (index < 0) return inaccessible();
 const current = lessons[index];
 const previous = lessons[index-1];
 const next = lessons[index+1];
-const meeting = meetings.find(item => !item.has_ended) ?? meetings.at(-1);
+const workshops = meetings.filter(item => item.lesson_id === lessonId);
 const attemptId = Astro.url.searchParams.get('result');
 const result = attemptId ? await getResult(userId,assignmentId,lessonId,attemptId) : null;
 if (attemptId && !result) return inaccessible();
@@ -62,7 +62,7 @@ const { views, selected } = lessonViews({ videoId:content.video_id, notes:conten
 const following = views.includes(selected) ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
-<StudentLayout course={assignment} {lessons} currentLessonId={lessonId} {selected} section={`Урок ${current.position}`} title={content.title}>
+<StudentLayout course={assignment} {lessons} {meetings} currentLessonId={lessonId} {selected} section={`Урок ${current.position}`} title={content.title}>
   <div class="container page lesson-page">
     <nav class="lesson-crumbs" aria-label="Путь к уроку">
       <a href={base}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
@@ -78,7 +78,9 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         </div>
         <h1>{content.title}</h1>
       </header>
-      <UpcomingMeeting meeting={meeting} timezone={assignment.timezone} inLesson />
+      {workshops.length > 0 && <nav class="lesson-workshops" aria-label="Воркшопы урока">
+        {workshops.map(meeting => <WorkshopLink {meeting} timezone={assignment.timezone} />)}
+      </nav>}
       <LessonMaterials title={content.title} path={path} videoId={content.video_id} notes={content.notes}
         format={content.notes_format} views={views} selected={selected}>
         <Fragment slot="quiz">

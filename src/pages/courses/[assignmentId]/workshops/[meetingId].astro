@@ -1,0 +1,26 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
+import { inaccessible } from '@/server/http.ts';
+import { courseMeetings, program } from '@/server/student.ts';
+import { isUuid } from '@/server/validation.ts';
+
+const {assignmentId,meetingId} = Astro.params;
+if (!isUuid(assignmentId) || !isUuid(meetingId)) return inaccessible();
+const userId = Astro.locals.user!.id;
+const [data,meetings] = await Promise.all([program(userId,assignmentId),courseMeetings(userId,assignmentId)]);
+const meeting = meetings.find(item => item.id === meetingId);
+const lesson = data?.lessons.find(item => item.id === meeting?.lesson_id);
+if (!data || !meeting || !lesson) return inaccessible();
+const {assignment,lessons} = data;
+const lessonPath = `/courses/${assignmentId}/lessons/${lesson.id}`;
+---
+<StudentLayout course={assignment} {lessons} {meetings} currentLessonId={lesson.id} workshopId={meeting.id} section="Воркшоп" title={meeting.title}>
+  <div class="container page workshop-page">
+    <nav class="lesson-crumbs" aria-label="Путь к воркшопу"><a href={lessonPath}><ArrowLeft size={16} aria-hidden="true" /> К уроку {lesson.position}</a></nav>
+    <UpcomingMeeting {meeting} timezone={assignment.timezone} standalone>
+      <p class="workshop-context">Урок {lesson.position} · <a href={lessonPath}>{lesson.title}</a></p>
+    </UpcomingMeeting>
+  </div>
+</StudentLayout>

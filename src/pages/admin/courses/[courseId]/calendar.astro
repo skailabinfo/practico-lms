@@ -3,7 +3,7 @@ import { ArrowLeft, CalendarDays, BookOpen, Plus, Video } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
-import { adminSlots, writeSlot } from '@/server/consultations.ts';
+import { adminSlots, setConsultationRoom, writeSlot } from '@/server/consultations.ts';
 import { getCourse } from '@/server/admin.ts';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
 import { dateInput } from '@/server/display.ts';
@@ -25,10 +25,11 @@ if (Astro.request.method === 'POST') {
   form = input;
   const result = await runForm(async () => {
     const action = field(input,'action');
-    if (action === 'add-slot' || action === 'close-slot') {
+    if (['add-slot','close-slot','cancel-slot-booking','save-room'].includes(action)) {
       const target = schedules.find(item => item.id === field(input,'assignment_id'));
       if (!target) return inaccessible();
-      await writeSlot(Astro.locals.user!.id,target.group_id,target.timezone,input);
+      if (action === 'save-room') await setConsultationRoom(target.group_id,input);
+      else await writeSlot(Astro.locals.user!.id,target.group_id,target.timezone,input);
       return seeOther(`${path}?assignment=${target.id}&saved=${action}#consultations`);
     }
     const assignmentId = await writeMeeting(id,input);
@@ -49,6 +50,7 @@ const meeting = meetings.find(item => item.id === edit && !item.cancelled_at);
 const requestedLesson = Astro.url.searchParams.get('lesson') ?? '';
 const preselectedLesson = lessons.get(requestedLesson);
 const saved = Astro.url.searchParams.get('saved');
+const closingSlot = Astro.url.searchParams.get('cancel_slot');
 const values = (name: string, fallback: string) => form && action === 'save' ? field(form,name) : fallback;
 ---
 <Shell title={`Календарь · ${data.course.title}`}>
@@ -141,22 +143,40 @@ const values = (name: string, fallback: string) => form && action === 'save' ? f
         <section class="panel stack" id="consultations">
           <h2>Индивидуальные консультации</h2>
           <p class="hint">Участники с доступом к консультациям могут занять свободное время. Часовой пояс {schedule.timezone}.</p>
-          <Notice message={action.endsWith('-slot') ? issue?.message : undefined} error />
-          <Notice message={saved === 'add-slot' ? 'Время открыто для записи.' : saved === 'close-slot' ? 'Время закрыто.' : undefined} />
+          <form method="post" class="form" action={path}>
+            <input type="hidden" name="assignment_id" value={schedule.id} />
+            <Field name="room_url" type="url" label="Постоянная ссылка Zoom" max={1000}
+              hint="Одна комната для всех консультаций этой группы. Ссылка появится у участника после записи."
+              value={form && action === 'save-room' ? field(form,'room_url') : schedule.consultation_zoom_url ?? ''} issue={issue} />
+            <Notice message={action === 'save-room' ? issue?.message : undefined} error />
+            <Notice message={saved === 'save-room' ? 'Настройки Zoom сохранены.' : undefined} />
+            <button class="button secondary" type="submit" name="action" value="save-room">Сохранить ссылку</button>
+          </form>
+          <h3>Свободное время</h3>
+          <Notice message={(action.endsWith('-slot') || action === 'cancel-slot-booking') ? issue?.message : undefined} error />
+          <Notice message={saved === 'add-slot' ? 'Время открыто для записи.' : ['close-slot','cancel-slot-booking'].includes(saved ?? '') ? 'Время закрыто.' : undefined} />
           <form method="post" class="form" action={path}>
             <input type="hidden" name="assignment_id" value={schedule.id} />
             <Field name="slot_start" type="datetime-local" label="Начало консультации" required value={form && action === 'add-slot' ? field(form,'slot_start') : ''} />
             <Field name="slot_end" type="datetime-local" label="Конец консультации" required value={form && action === 'add-slot' ? field(form,'slot_end') : ''} />
-            <Field name="slot_zoom" type="url" label="Zoom консультации" value={form && action === 'add-slot' ? field(form,'slot_zoom') : ''} />
             <button class="button secondary" type="submit" name="action" value="add-slot">Открыть время для записи</button>
           </form>
-          {slots.length > 0 && <ul class="list">{slots.map(slot => <li class="stack-small">
+          {slots.length > 0 && <ul class="list">{slots.map(slot => <li class="stack-small" id={'slot-'+slot.id}>
             <strong>{calendarDay(slot.starts_at,schedule.timezone)} · {meetingTime(slot.starts_at,slot.ends_at,schedule.timezone)}</strong>
             <p>{slot.closed_at ? 'Закрыто' : slot.participant ?? (slot.starts_at.getTime() > Date.now() ? 'Свободно' : 'Записей нет')}</p>
-            {!slot.closed_at && slot.starts_at.getTime()>Date.now() && <form method="post" action={path}>
-              <input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="slot_id" value={slot.id} />
-              <button class="button quiet" type="submit" name="action" value="close-slot">{slot.participant ? 'Отменить консультацию' : 'Закрыть время'}</button>
-            </form>}
+            {!slot.closed_at && slot.starts_at.getTime()>Date.now() && (slot.booking_id && closingSlot !== slot.booking_id
+              ? <form method="get" action={path+'#slot-'+slot.id}>
+                <input type="hidden" name="assignment" value={schedule.id} />
+                <button class="button quiet" type="submit" name="cancel_slot" value={slot.booking_id}>Отменить консультацию</button>
+              </form>
+              : <form method="post" action={path} class="stack-small">
+                <input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="slot_id" value={slot.id} />
+                {slot.booking_id && <><input type="hidden" name="booking_id" value={slot.booking_id} /><strong>Отменить консультацию участника {slot.participant}?</strong></>}
+                <div class="actions">
+                  {slot.booking_id && <a class="button secondary" href={`${path}?assignment=${schedule.id}#slot-${slot.id}`}>Оставить запись</a>}
+                  <button class="button quiet" type="submit" name="action" value={slot.booking_id ? 'cancel-slot-booking' : 'close-slot'}>{slot.booking_id ? 'Да, отменить' : 'Закрыть время'}</button>
+                </div>
+              </form>)}
           </li>)}</ul>}
         </section>
       </div>

@@ -4,11 +4,11 @@ import { FieldError, field, isUuid, localDate, readText } from './validation.ts'
 export type Meeting = {
   id: string; title: string; starts_at: Date; ends_at: Date; zoom_url: string | null; cancelled_at: Date | null; lesson_id: string | null;
 };
-type Schedule = { id: string; group_id: string; name: string; timezone: string; status: string };
+type Schedule = { id: string; group_id: string; name: string; timezone: string; status: string; consultation_zoom_url: string | null };
 
 export async function courseSchedules(courseId: string) {
   return (await db.query<Schedule>(
-    `SELECT a.id,a.group_id,g.name,g.timezone,a.status FROM course_assignments a JOIN groups g ON g.id=a.group_id
+    `SELECT a.id,a.group_id,g.name,g.timezone,g.consultation_zoom_url,a.status FROM course_assignments a JOIN groups g ON g.id=a.group_id
      WHERE a.course_id=$1 AND a.status<>'archived' AND g.status='active' ORDER BY g.name,a.id`, [courseId],
   )).rows;
 }
@@ -20,7 +20,7 @@ export async function scheduledMeetings(assignmentId: string) {
   )).rows;
 }
 
-export function zoomJoinLink(value: string) {
+export function zoomJoinLink(value: string, fieldName = 'zoom_url') {
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -30,7 +30,7 @@ export function zoomJoinLink(value: string) {
       return url.href;
     }
   } catch { /* The same field feedback covers malformed and unsupported links. */ }
-  throw new FieldError('Вставьте ссылку для участника из приглашения Zoom.', 'zoom_url');
+  throw new FieldError('Вставьте ссылку для участника из приглашения Zoom.', fieldName);
 }
 
 export async function writeMeeting(courseId: string, form: FormData) {

@@ -35,7 +35,7 @@ const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.le
     a.id AS assignment_id,g.timezone,c.title AS course_title,false AS personal
     ${authorized} JOIN course_meetings e ON e.assignment_id=a.id WHERE ${active} AND e.cancelled_at IS NULL
   UNION ALL
-  SELECT b.id,'Индивидуальная консультация',s.starts_at,s.ends_at,s.zoom_url,NULL,NULL,
+  SELECT b.id,'Индивидуальная консультация',s.starts_at,s.ends_at,COALESCE(g.consultation_zoom_url,s.zoom_url),NULL,NULL,
     a.id,g.timezone,c.title,true
     ${authorized} JOIN consultation_bookings b ON b.group_id=g.id AND b.user_id=m.user_id
     JOIN consultation_slots s ON s.id=b.slot_id WHERE ${active} AND b.cancelled_at IS NULL AND s.closed_at IS NULL`;

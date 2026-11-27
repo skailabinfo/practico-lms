@@ -1,7 +1,7 @@
 ---
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Video, ArrowUpRight } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
-import { calendarDay, calendarMonth, dayKey, eventDetailsPath, meetingTime } from '@/server/calendar.ts';
+import { calendarDay, calendarMonth, dayKey, eventDetailsPath, meetingTime, workshopPath } from '@/server/calendar.ts';
 import { utcOffset } from '@/server/display.ts';
 import { inaccessible } from '@/server/http.ts';
 import { courseMeetings, program } from '@/server/student.ts';
@@ -30,7 +30,8 @@ const events = allEvents.filter(event => event.day.startsWith(month.month));
 const selectedKey = Astro.url.searchParams.get('event');
 const selected = events.find(event => event.key === selectedKey);
 if (selectedKey && !selected) return inaccessible();
-const eventUrl = (event:typeof allEvents[number]) => eventDetailsPath(id,event.day.slice(0,7),event.key);
+if (selected?.lesson) return Astro.redirect(workshopPath(id,selected.id));
+const eventUrl = (event:typeof allEvents[number]) => event.lesson ? workshopPath(id,event.id) : eventDetailsPath(id,event.day.slice(0,7),event.key);
 const days = Map.groupBy(events,event => event.day);
 const nearest = allEvents.find(event => !event.has_ended);
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
@@ -104,7 +105,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
                 {entries.map(event => <li class="agenda-item">
                   <span class="event-icon is-meeting" aria-hidden="true"><Video size={19} /></span>
                   <div class="stack-small">
-                    <p class="hint">{event.label}</p>
+                    <p class="hint">{event.lesson ? 'Воркшоп' : event.label}</p>
                     <h4><a class="agenda-event-link" href={eventUrl(event)} aria-current={event.key === selectedKey ? 'true' : undefined}>{event.title}</a></h4>
                     <p class="meta">{event.time}</p>
                   </div>

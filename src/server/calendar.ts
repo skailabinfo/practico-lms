@@ -33,3 +33,7 @@ export function eventDetailsPath(assignmentId: string, month: string, key: strin
   const query = new URLSearchParams({month,event:key});
   return `/courses/${assignmentId}/calendar?${query}#event-details`;
 }
+
+export function workshopPath(assignmentId: string, meetingId: string) {
+  return `/courses/${assignmentId}/workshops/${meetingId}`;
+}

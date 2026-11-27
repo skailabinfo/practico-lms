@@ -1,0 +1,15 @@
+---
+import { Video } from 'lucide-react';
+import { calendarDay, meetingTime, workshopPath } from '@/server/calendar.ts';
+import { utcOffset } from '@/server/display.ts';
+import type { StudentMeeting } from '@/server/student.ts';
+interface Props { meeting: StudentMeeting; timezone: string; compact?: boolean; current?: boolean }
+const { meeting, timezone, compact, current } = Astro.props;
+const shortDate = new Intl.DateTimeFormat('ru',{timeZone:timezone,day:'numeric',month:'short'}).format(meeting.starts_at);
+---
+<a class:list={['workshop-link',{'is-compact':compact}]} href={workshopPath(meeting.assignment_id,meeting.id)}
+   aria-current={current ? 'page' : undefined} title={meeting.title}>
+  <span class="workshop-name"><Video size={compact ? 14 : 16} aria-hidden="true" />Воркшоп</span>
+  <time datetime={meeting.starts_at.toISOString()}>{compact ? shortDate :
+    `${calendarDay(meeting.starts_at,timezone)} · ${meetingTime(meeting.starts_at,meeting.ends_at,timezone)} ${utcOffset(meeting.starts_at,timezone)}`}</time>
+</a>

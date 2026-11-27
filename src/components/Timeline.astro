@@ -2,8 +2,7 @@
 import { ArrowRight, CalendarDays, Check, BookOpenText, CirclePlay, ListChecks } from 'lucide-react';
 import MaterialMark from './MaterialMark.astro';
 import { materialLabels, lessonSections } from '@/server/lesson-views.ts';
-import { calendarDay, dayKey, eventDetailsPath, meetingTime } from '@/server/calendar.ts';
-import { utcOffset } from '@/server/display.ts';
+import WorkshopLink from './WorkshopLink.astro';
 import type { LessonRow, StudentMeeting } from '@/server/student.ts';
 
 interface Props { lessons: LessonRow[]; assignmentId: string; nextId?: string; meetings: StudentMeeting[]; timezone: string }
@@ -30,13 +29,8 @@ const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
           <span class:list={['status row-state', { good: lesson.completed_at, pending:highlighted }]}>{status}</span>
         </a>
         <div class="lesson-schedule">
-          <CalendarDays size={16} aria-hidden="true" />
-          <div>{sessions.length ? sessions.map(session => <a
-            href={eventDetailsPath(assignmentId,dayKey(session.starts_at,timezone).slice(0,7),'meeting-'+session.id)}
-            title={session.title}>
-            <time datetime={session.starts_at.toISOString()}>{calendarDay(session.starts_at,timezone)} · {meetingTime(session.starts_at,session.ends_at,timezone)}</time>
-            <small>{utcOffset(session.starts_at,timezone)}</small>
-          </a>) : <span>Дата занятия пока не назначена</span>}</div>
+          {sessions.length ? sessions.map(meeting => <WorkshopLink {meeting} {timezone} />)
+            : <span class="workshop-pending"><CalendarDays size={16} aria-hidden="true" />Дата занятия пока не назначена</span>}
         </div>
         <ul class="program-materials" aria-label={`Разделы урока ${lesson.position}`}>
           {lessonSections.map(material => {
