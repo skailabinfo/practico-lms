@@ -16,7 +16,7 @@ for (const url of [base,mailpit,process.env.DATABASE_URL]) assert.ok(['127.0.0.1
 async function capture(page,name) {
   if (!process.env.DEMO_DIR) return;
   await mkdir(process.env.DEMO_DIR,{recursive:true});
-  await page.evaluate(()=>document.fonts.ready);
+  await page.locator('html').evaluate(root=>root.ownerDocument.fonts.ready.then(()=>true));
   await page.screenshot({path:join(process.env.DEMO_DIR,name+'.png'),animations:'disabled'});
 }
 const uid=randomUUID();
@@ -76,7 +76,7 @@ try {
   await editor.getByRole('link',{name:'Codex',exact:true}).click();
   assert.match(await editor.getByLabel('Команды подключения').inputValue(),/codex mcp login practico/);
   await editor.setViewportSize({width:320,height:810});
-  assert.ok(await editor.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  assert.ok(await editor.locator('html').evaluate(root=>root.scrollWidth<=root.clientWidth));
   await capture(editor,'mcp-mobile');
   await settings.getByRole('link',{name:'Профиль',exact:true}).click();
   await editor.getByLabel('Текущий пароль').fill(password);
