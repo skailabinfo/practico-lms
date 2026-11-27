@@ -106,6 +106,23 @@ input:not([type="radio"]), select, textarea { border: 1px solid var(--color-inpu
 select { appearance: auto; }
 textarea { resize: vertical; }
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--color-ink); background: var(--color-orange-soft); }
+.access-password { position: relative; }
+.access-password input { padding-inline-end: 50px; }
+.access-password input::-ms-reveal { display: none; }
+.access-reveal {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 3px;
+  margin-block: auto;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
+  border-radius: 8px;
+}
+.access-reveal:hover { color: var(--color-action); background: var(--color-blue-soft); }
+astro-island[ssr] .access-reveal { visibility: hidden; }
 .hint { color: var(--color-muted); font-size: .8125rem; }
 .notice { padding: 12px 16px; border-radius: var(--radius-input); background: var(--color-blue-soft); overflow-wrap: anywhere; }
 .notice.error { background: var(--color-orange-soft); color: var(--color-ink); }

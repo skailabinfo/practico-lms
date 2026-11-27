@@ -1033,6 +1033,7 @@ try {
   await recovery.getByRole('link',{name:'Сменить пароль'}).press('Enter');
   await recovery.getByRole('heading',{name:'Смена пароля'}).waitFor();
   assert.equal(await recovery.getByRole('link',{name:'Отмена',exact:true}).getAttribute('href'),programA);
+  await recovery.evaluate(() => document.fonts.ready);
   assert.ok(await recovery.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   const updatedPassword = 'Changed-in-profile-'+unique;
   const currentField = recovery.getByLabel('Текущий пароль',{exact:true});
@@ -1042,6 +1043,22 @@ try {
   await currentField.fill(newPassword);
   await nextField.fill(updatedPassword);
   await confirmField.fill(newPassword);
+  const passwordFields = [currentField,nextField,confirmField];
+  for (const field of passwordFields) {
+    const id = await field.getAttribute('id');
+    const value = await field.inputValue();
+    const toggle = recovery.locator(`button[aria-controls="${id}"]`);
+    await toggle.and(recovery.getByRole('button',{name:'Показать пароль',exact:true})).waitFor();
+    await toggle.press('Enter');
+    await toggle.and(recovery.getByRole('button',{name:'Скрыть пароль',exact:true})).waitFor();
+    for (const input of passwordFields) {
+      assert.equal(await input.getAttribute('type'),input === field ? 'text' : 'password');
+    }
+    await toggle.click();
+    await toggle.and(recovery.getByRole('button',{name:'Показать пароль',exact:true})).waitFor();
+    assert.equal(await field.getAttribute('type'),'password');
+    assert.equal(await field.inputValue(),value);
+  }
   await save.click();
   await shown(recovery,'Пароли должны совпадать.',{exact:true});
   await currentField.fill('Incorrect-local-password');

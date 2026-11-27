@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import type { ReactNode } from 'react';
+import PasswordInput from './password-input';
 
 interface SignInPageProps {
   title: string;
@@ -28,21 +28,12 @@ export function SignInPage({ title, description, children }: SignInPageProps) {
 }
 
 export function SignInPassword({ invalid }: { invalid: boolean }) {
-  const [visible, setVisible] = useState(false);
-  const Icon = visible ? EyeOff : Eye;
   return (
     <div className="field">
       <label htmlFor="password">Пароль</label>
-      <div className="access-password">
-        <input id="password" name="password" type={visible ? 'text' : 'password'}
-          autoComplete="current-password" maxLength={128} placeholder="Введите пароль" required
-          aria-invalid={invalid || undefined} aria-describedby={invalid ? 'form-error' : undefined} />
-        <button type="button" className="access-reveal" aria-controls="password"
-          aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
-          onClick={() => setVisible(current => !current)}>
-          <Icon aria-hidden="true" size={19} strokeWidth={1.6} />
-        </button>
-      </div>
+      <PasswordInput id="password" name="password" autoComplete="current-password" maxLength={128}
+        placeholder="Введите пароль" required aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? 'form-error' : undefined} />
     </div>
   );
 }

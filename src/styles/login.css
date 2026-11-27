@@ -88,20 +88,7 @@
   border-color: var(--color-input);
 }
 .access-form .field input::placeholder { color: var(--color-muted); opacity: 1; }
-.access-password { position: relative; }
 .access-form .access-password input { padding-inline-end: 50px; }
-
-.access-reveal {
-  position: absolute;
-  inset: 4px 4px 4px auto;
-  width: 44px;
-  display: grid;
-  place-items: center;
-  color: var(--color-muted);
-  border-radius: 8px;
-}
-.access-reveal:hover { color: var(--color-action); background: var(--color-blue-soft); }
-astro-island[ssr] .access-reveal { visibility: hidden; }
 
 .access-options {
   display: flex;

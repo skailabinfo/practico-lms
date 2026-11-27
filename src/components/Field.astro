@@ -1,5 +1,6 @@
 ---
 import type { FormIssue } from '@/server/http.ts';
+import PasswordInput from './ui/password-input';
 
 interface Props {
   name: string; id?: string; label: string; type?: 'text' | 'email' | 'password' | 'url' | 'datetime-local'; value?: string; hint?: string;
@@ -9,11 +10,15 @@ const { name, id = name, label, type = 'text', value, hint, autocomplete, placeh
 const invalid = issue?.field === name;
 const hintId = hint ? `${id}-hint` : undefined;
 const describedBy = [hintId, invalid && 'form-error'].filter(Boolean).join(' ') || undefined;
+const labelId = type === 'password' ? `${id}-label` : undefined;
 ---
 <div class="field">
-  <label for={id}>{label}</label>
+  <label id={labelId} for={id}>{label}</label>
   {rows
     ? <textarea id={id} name={name} required={required} maxlength={max} rows={rows} aria-invalid={invalid || undefined} aria-describedby={describedBy}>{value}</textarea>
+    : type === 'password' ? <PasswordInput client:load id={id} name={name} labelId={labelId} autoComplete={autocomplete}
+        placeholder={placeholder} required={required} minLength={min} maxLength={max}
+        aria-invalid={invalid || undefined} aria-describedby={describedBy} />
     : <input id={id} name={name} type={type} value={value} autocomplete={autocomplete} placeholder={placeholder} required={required}
         minlength={min} maxlength={max} aria-invalid={invalid || undefined} aria-describedby={describedBy} />}
   {hint && <small id={hintId} class="hint">{hint}</small>}
