@@ -3,14 +3,18 @@ import { ChevronDown, GraduationCap, MessagesSquare, KeyRound, LogOut, Menu, X }
 import Shell from './Shell.astro';
 import StudentNav from '@/components/StudentNav.astro';
 import type { LessonView } from '@/server/lesson-views.ts';
-import { myCourses, type Assignment, type LessonRow, type StudentMeeting } from '@/server/student.ts';
+import { courseLessons, courseMeetings, myCourses, type Assignment, type LessonRow, type StudentMeeting } from '@/server/student.ts';
 import { supportEmail } from '@/server/config.ts';
 import '@/styles/student.css';
 type Course = Pick<Assignment,'id'|'title'|'consultation_limit'|'has_bookings'>;
 interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[]; currentLessonId?:string; selected?:LessonView; meetings?:StudentMeeting[]; workshopId?:string }
-const { title, section, course, lessons, currentLessonId, selected, meetings, workshopId } = Astro.props;
+const { title, section, course, currentLessonId, selected, workshopId } = Astro.props;
 const user = Astro.locals.user!;
-const courses = course ? await myCourses(user.id) : [];
+const [courses, lessons, meetings] = course ? await Promise.all([
+  myCourses(user.id),
+  Astro.props.lessons ?? courseLessons(user.id,course.id),
+  Astro.props.meetings ?? courseMeetings(user.id,course.id),
+]) : [[], [], []];
 const coursePath = course ? `/courses/${course.id}` : '/courses';
 const name = user.name.trim() || user.email;
 const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('ru');

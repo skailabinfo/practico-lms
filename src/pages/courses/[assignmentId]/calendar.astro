@@ -38,7 +38,7 @@ const nearest = allEvents.find(event => !event.has_ended);
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
 ---
-<StudentLayout course={assignment} section="Календарь" title={`Календарь · ${assignment.title}`}>
+<StudentLayout course={assignment} {lessons} {meetings} section="Календарь" title={`Календарь · ${assignment.title}`}>
   <div class="container page calendar-page">
     <a class="crumb" href={`/courses/${id}`}><ArrowLeft size={16} aria-hidden="true" /> {assignment.title}</a>
     <header class="page-heading">

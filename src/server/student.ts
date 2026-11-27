@@ -65,10 +65,8 @@ export async function studentAssignment(userId: string, assignmentId: string, co
   return assignment;
 }
 
-export async function program(userId: string, assignmentId: string) {
-  const assignment = await studentAssignment(userId,assignmentId);
-  if (!assignment) return null;
-  const lessons = (await db.query<LessonRow>(
+export async function courseLessons(userId: string, assignmentId: string) {
+  return (await db.query<LessonRow>(
     `SELECT l.id,l.position,r.title,
         r.id AS revision_id, p.completed_at,p.visited_at,
         array_remove(ARRAY[CASE WHEN r.video_id IS NOT NULL THEN 'video' END,
@@ -80,6 +78,12 @@ export async function program(userId: string, assignmentId: string) {
      LEFT JOIN lesson_progress p ON p.assignment_id=a.id AND p.lesson_id=l.id AND p.user_id=$1
      WHERE ${active} AND a.id=$2 ORDER BY l.position`, [userId,assignmentId],
   )).rows;
+}
+
+export async function program(userId: string, assignmentId: string) {
+  const assignment = await studentAssignment(userId,assignmentId);
+  if (!assignment) return null;
+  const lessons = await courseLessons(userId,assignmentId);
   const available = lessons.filter(lesson => !lesson.completed_at && lesson.materials.length > 0);
   const next = available.filter(lesson => lesson.visited_at)
     .sort((a,b) => b.visited_at!.getTime() - a.visited_at!.getTime())[0] ?? available[0];
