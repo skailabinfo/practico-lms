@@ -65,13 +65,36 @@ try {
   assert.ok(await editor.locator('html').evaluate(root=>root.scrollWidth<=root.clientWidth));
   assert.equal((await editor.goto('/admin/team')).status(),404);
   assert.equal((await editor.goto('/admin/mail')).status(),404);
-  assert.equal((await editor.goto('/admin/courses')).status(),200);
   console.log('Editor email activation, mobile profile, personal MCP URL, password change and restricted access passed');
 
   const group=await createGroup(form({name:'Группа '+uid}));
-  const course=await createCourse(form({title:'Курс '+uid}));
+  const course=await createCourse(form({
+    title:'Практическое применение и внедрение ИИ в компании',
+    description:'От работы с моделями и агентами до создания приложений и корпоративной архитектуры.',
+  }));
   await writeLesson(course.id,null,lessonForm({title:'Урок',video:'',notes:'Материал',notesFormat:'markdown',quiz:[]},''),true);
   await publishCourse(course.id);
+  assert.equal((await editor.goto('/admin/courses')).status(),200);
+  const coursePath='/admin/courses/'+course.id;
+  const row=editor.locator(`a[href="${coursePath}"]`);
+  await row.evaluate(link => link.ownerDocument.fonts.ready.then(() => true));
+  for (const width of [320,820,1440]) {
+    await editor.setViewportSize({width,height:900});
+    const layout=await row.evaluate(link => {
+      const copy=link.querySelector('.directory-copy').getBoundingClientRect();
+      const badge=link.querySelector('.status').getBoundingClientRect();
+      const title=link.querySelector('strong').firstChild;
+      const word=link.ownerDocument.createRange();
+      word.setStart(title,0);
+      word.setEnd(title,title.textContent.indexOf(' '));
+      return {wordLines:word.getClientRects().length, stacked:badge.top>=copy.bottom, inline:badge.left>=copy.right};
+    });
+    assert.equal(layout.wordLines,1,`Course name breaks within a word at ${width}px`);
+    assert.ok(width===1440 ? layout.inline : layout.stacked,`Misplaced publication status at ${width}px`);
+  }
+  await row.press('Enter');
+  await editor.waitForURL(url => url.pathname===coursePath);
+  console.log('Published course row fits phone, narrow panel and desktop widths and opens by keyboard');
   const assignment=await assignCourse(group.id,course.id);
   await activateAssignment(group.id,assignment.id);
   await admin.goto('/admin/mail?edit=invite');
