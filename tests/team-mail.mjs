@@ -129,7 +129,7 @@ try {
   await admin.goto(path);
   const csv='Имя,Email\nАнна,'+studentEmail;
   const upload=async content => {
-    await admin.getByText('Импорт участников из CSV',{exact:true}).click();
+    await admin.getByText('Импорт из CSV',{exact:true}).click();
     await admin.getByLabel('Файл участников').setInputFiles({name:'members.csv',mimeType:'text/csv',buffer:Buffer.from(content)});
     await admin.getByRole('button',{name:'Импортировать участников'}).click();
   };
@@ -142,6 +142,34 @@ try {
   await admin.getByText(/Уже в группе: 1/).waitFor();
   const original=await emailTo(studentEmail,subject);
   assert.ok(original.Text.includes('Добро пожаловать, Анна. Ваш курс — '+course.title));
+  const rosterRow=admin.locator('[data-participant]').filter({hasText:studentEmail});
+  assert.equal(await rosterRow.locator('details').getAttribute('open'),null);
+  await rosterRow.locator('summary').press('Enter');
+  await rosterRow.getByRole('link',{name:/Открыть карточку/}).click();
+  const participantUrl=new URL(admin.url());
+  assert.equal(participantUrl.searchParams.get('group'),group.id);
+  assert.equal((await editor.request.get(participantUrl.href)).status(),404);
+  assert.equal((await admin.request.get(participantUrl.pathname+'?group='+randomUUID())).status(),404);
+  await admin.getByText('Изменить лимит',{exact:true}).click();
+  await admin.getByLabel('Лимит консультаций',{exact:true}).fill('3');
+  await admin.getByRole('button',{name:'Сохранить лимит'}).click();
+  await admin.getByText('Количество консультаций сохранено.',{exact:true}).waitFor();
+  await admin.getByRole('link',{name:/К группе/}).click();
+  assert.notEqual(await rosterRow.locator('details').getAttribute('open'),null);
+  await admin.setViewportSize({width:320,height:800});
+  assert.ok(await rosterRow.locator('summary').evaluate(el=>el.getBoundingClientRect().right<=el.ownerDocument.documentElement.clientWidth));
+  await rosterRow.evaluate(el=>el.scrollIntoView({block:'center'}));
+  const rowLayout=await rosterRow.locator('summary').evaluate(el=>{
+    const name=el.querySelector('strong').getBoundingClientRect();
+    const status=el.querySelector('.status').getBoundingClientRect();
+    const arrow=el.querySelector('.roster-chevron').getBoundingClientRect();
+    return {aligned:Math.abs(name.x-status.x)<2,below:status.top>=name.bottom,arrowRight:arrow.left>=status.right};
+  });
+  assert.deepEqual(rowLayout,{aligned:true,below:true,arrowRight:true});
+  await capture(admin,'participant-roster-mobile');
+  await admin.setViewportSize({width:1280,height:840});
+  await rosterRow.getByRole('link',{name:/Открыть карточку/}).click();
+  await capture(admin,'participant-card');
   await admin.getByRole('button',{name:'Отправить приглашение еще раз'}).click();
   const repeatSubject=(await db.query('SELECT subject FROM mail_templates WHERE repeat_access')).rows[0].subject;
   const resent=await emailTo(studentEmail,repeatSubject);

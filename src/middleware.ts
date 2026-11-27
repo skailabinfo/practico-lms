@@ -32,7 +32,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
       }
     }
     if ((admin || student) && !locals.user) {
-      const destination=url.pathname==='/admin/profile' && url.searchParams.get('tab')==='integrations' ? '/admin/profile?tab=integrations' : url.pathname;
+      let destination=url.pathname==='/admin/profile' && url.searchParams.get('tab')==='integrations' ? '/admin/profile?tab=integrations' : url.pathname;
+      if (url.pathname.startsWith('/admin/participants/')) {
+        const key=url.searchParams.has('group')?'group':'selected';
+        const groupId=url.searchParams.get(key);
+        if (groupId && /^[a-f0-9-]{36}$/i.test(groupId)) destination=url.pathname+'?'+key+'='+groupId;
+      }
       response = context.redirect(`/login?next=${encodeURIComponent(destination)}`);
     } else if ((admin && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student')) {
       response = inaccessible();

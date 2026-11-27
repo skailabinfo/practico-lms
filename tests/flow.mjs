@@ -85,6 +85,13 @@ async function addMember(admin,name,email,consultations=0) {
   await shown(admin,email,{ exact:true });
 }
 
+async function openParticipant(admin,email) {
+  const row=admin.locator('[data-participant]').filter({hasText:email});
+  await row.locator('summary').click();
+  await row.getByRole('link',{name:/Открыть карточку/}).click();
+  await admin.getByRole('heading',{name:'Прогресс по курсам'}).waitFor();
+}
+
 async function assign(admin,id) {
   await admin.getByLabel('Опубликованный курс').selectOption(id);
   await admin.getByRole('button',{ name:'Назначить курс',exact:true }).click();
@@ -347,6 +354,7 @@ try {
   assert.equal((await replay(admin,groupA,{ action:'assign',course_id:courseId })).status(),303);
   const linkA = await mailFor(emailA,1);
   await open(admin,groupA);
+  await admin.locator('[data-participant]').filter({hasText:emailA}).locator('summary').press('Enter');
   await shown(admin,'Передано почтовому серверу',{ exact:true });
   await shot(admin,'01-admin-invitation');
   console.log('PASS admin: two groups, course, lesson validation, publication, assignment and one Mailpit invitation');
@@ -754,6 +762,7 @@ try {
   assert.equal(retry.headers().location,resultPath+'#result');
   assert.equal((await db.query('SELECT count(*)::int AS n FROM quiz_attempts WHERE assignment_id=$1',[assignmentA])).rows[0].n,1);
   await open(admin,groupA);
+  await openParticipant(admin,emailA);
   await shown(admin,'Последний результат: 2 из 2',{ exact:true });
   await shown(admin,'Аккаунт активирован',{ exact:true });
   await shot(admin,'05-admin-result');
@@ -832,6 +841,7 @@ try {
   await student.locator('#result').getByText('2 из 2',{ exact:true }).waitFor();
   await shown(student,explanation,{ exact:true });
   await open(admin,groupA);
+  await openParticipant(admin,emailA);
   await shown(admin,'1 из 2 уроков пройдено',{ exact:true });
   await admin.getByText('История попыток',{ exact:true }).click();
   await shown(admin,'редакция 1',{ exact:false });
@@ -889,6 +899,7 @@ try {
   await addMember(admin,'Олег Миронов',emailB);
   assert.equal((await replay(admin,groupB,{ action:'add',name:'Олег Миронов',email:emailB.toUpperCase() })).status(),303);
   const previousLink = await mailFor(emailB,1);
+  await openParticipant(admin,emailB);
   await admin.getByRole('button',{ name:'Отправить приглашение еще раз' }).click();
   const replacement = await mailFor(emailB,2);
   assert.notEqual(previousLink,replacement);
@@ -933,13 +944,25 @@ try {
   const crossOrigin = await student.request.post(lessonPath,{ form,headers:{ origin:'https://example.test' },maxRedirects:0 });
   assert.equal(crossOrigin.status(),403);
 
+  await open(admin,'/admin/participants');
+  const rosterSearch=admin.getByRole('searchbox',{name:'Поиск участников по имени или email'});
+  await rosterSearch.fill(emailB.toUpperCase());
+  assert.equal(await admin.locator('[data-participant]:visible').count(),1);
+  await shown(admin,emailB,{exact:true});
+  await rosterSearch.fill('missing-'+unique);
+  await shown(admin,'По вашему запросу никого не найдено.',{exact:true});
+  await rosterSearch.fill('Анна Соколова');
+  await openParticipant(admin,emailA);
+  await admin.getByRole('link',{name:'К списку участников'}).click();
   await open(admin,groupA);
+  await openParticipant(admin,emailA);
   await admin.getByRole('button',{ name:'Отозвать доступ',exact:true }).click();
   await shown(admin,'Доступ отозван',{ exact:true });
   assert.equal((await student.request.get(lessonPath)).status(),404);
   assert.equal((await replay(student,lessonPath,form)).status(),404);
   await open(student,'/courses');
   await student.getByRole('heading',{name:'Курс пока не назначен'}).waitFor();
+  await admin.getByRole('link',{name:/К группе/}).click();
   await addMember(admin,'Анна Соколова',emailA,1);
   await open(student,programA);
   await shown(student,'1 из 2 уроков пройдено',{ exact:true });

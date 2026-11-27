@@ -1,12 +1,13 @@
 ---
-import { ArrowLeft, BookOpen, CalendarDays, Plus, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, Download, Mail, Plus, Upload, UserPlus, Users } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
-import Progress from '@/components/Progress.astro';
+import ParticipantRoster from '@/components/ParticipantRoster.astro';
+import ParticipantRow from '@/components/ParticipantRow.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
 import { activateAssignment, addMember, addMembers, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember } from '@/server/admin.ts';
-import { bookingStatus, groupBookingHistory } from '@/server/consultations.ts';
+import { deliveryLabels } from '@/server/participants.ts';
 import { displayDate } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { parseMembers } from '@/server/member-csv.ts';
@@ -51,15 +52,11 @@ if (Astro.request.method === 'POST') {
   if (result) return result;
   Astro.response.status = 400;
 }
-const [data,courses,bookings] = await Promise.all([getGroup(id),listCourses(true),groupBookingHistory(id)]);
+const [data,courses] = await Promise.all([getGroup(id),listCourses(true)]);
 if (!data) return inaccessible();
-const { group, assignments, members, attempts, progress } = data;
+const { group, assignments, members } = data;
 const readyCourses = courses.filter(course => !assignments.some(assignment => assignment.course_id === course.id));
 const hasActive = assignments.some(assignment => assignment.status === 'active');
-const statusLabel: Record<string,string> = {
-  queued:'В очереди', sending:'Отправляется', failed:'Ошибка отправки',
-  sent:'Передано почтовому серверу', cancelled:'Отменено',
-};
 const saved = Astro.url.searchParams.get('saved') ?? '';
 ---
 <Shell title={group.name}>
@@ -98,73 +95,29 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
             </ul> : <p class="empty">Назначений пока нет.</p>}
           </section>
           <section class="panel stack">
-            <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Участники и результаты</h2></div>
-            <div class="actions"><a class="button quiet" href={path+'/members.csv'}>Скачать CSV</a>{group.status === 'active' && <a class="button quiet" href={'/admin/mail?view=send&target='+id+'/'}>Написать группе</a>}</div>
-            {group.status === 'active' && <details class="settings-disclosure"><summary>Импорт участников из CSV</summary>
-              <form method="post" enctype="multipart/form-data" class="form">
-                <input type="hidden" name="action" value="import" />
-                <label class="field">Файл участников <input type="file" name="file" accept=".csv,text/csv" required /></label>
-                <p class="hint">Столбцы по порядку: Имя, Email, Количество консультаций. Пустой лимит равен 0. Уже добавленные участники сохраняют свой лимит. Для образца скачайте CSV.</p>
-                <p class="hint">{hasActive ? 'Новым участникам отправятся письма о доступе.' : 'Приглашения отправятся после открытия доступа к курсу.'}</p>
-                <button type="submit" class="button secondary">Импортировать участников</button>
-              </form>
-            </details>}
-            {members.length ? <ul class="list">
-              {members.map(member => {
-                const history = attempts.filter(attempt => attempt.user_id === member.id);
-                const visits = bookings.filter(item => item.user_id === member.id);
-                const latest = history[0];
-                const courses = progress.filter(item => item.user_id === member.id);
-                return <li class="stack-small">
-                  <div class="toolbar">
-                    <div class="member-title"><h3>{member.name}</h3><p class="meta">{member.email}</p></div>
-                    <div class="actions">
-                      <span class:list={['status', { good:member.activated_at && !member.revoked_at }]}>
-                        {member.revoked_at ? 'Доступ отозван' : member.activated_at ? 'Аккаунт активирован' : 'Ожидает активации'}
-                      </span>
-                      {member.mail_status && <span class:list={['status',{ good:member.mail_status === 'sent',problem:member.mail_status === 'failed' }]}>{statusLabel[member.mail_status]}</span>}
-                    </div>
-                  </div>
-                  {member.retry_at && <p class="hint">Следующая попытка отправки: {displayDate(member.retry_at)}.</p>}
-                  {courses.length > 0 && <div class="stack-small member-progress">
-                    {courses.map(item => <div class="stack-small">
-                      <strong>{item.course_title}</strong>
-                      <Progress completed={item.completed} total={item.total} />
-                      {item.last_activity && <p class="hint">Последняя активность: {displayDate(item.last_activity)}</p>}
-                    </div>)}
-                  </div>}
-                  {!member.revoked_at && group.status === 'active' && <details>
-                    <summary class="crumb">Консультации · {member.consultation_limit}</summary>
-                    <form method="post" class="form">
-                      <input type="hidden" name="action" value="allowance" /><input type="hidden" name="user_id" value={member.id} />
-                      <label class="field">Лимит консультаций <input name="consultation_limit" type="number" min="0" max="999999" value={member.consultation_limit} required /></label>
-                      <button class="button quiet" type="submit">Сохранить лимит</button>
-                    </form>
-                  </details>}
-                  {visits.length > 0 && <details><summary class="crumb">История консультаций</summary>
-                    <ul class="list">{visits.map(visit => <li>{displayDate(visit.starts_at)} · {bookingStatus(visit)}</li>)}</ul>
-                  </details>}
-                  {latest && <p><strong>Последний результат: {latest.score} из {latest.maximum}</strong> · {latest.title} · редакция {latest.version}</p>}
-                  {history.length > 1 && <details>
-                    <summary class="crumb">История попыток</summary>
-                    <ul class="list">
-                      {history.map(item => <li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · редакция {item.version} · {displayDate(item.submitted_at)}</li>)}
-                    </ul>
-                  </details>}
-                  {!member.revoked_at && group.status === 'active' && <div class="actions">
-                    <a class="button quiet" href={'/admin/mail?view=send&target='+id+'/'+member.id}>Написать участнику</a>
-                    {hasActive && <form method="post" action={path}>
-                      <input type="hidden" name="action" value="resend" /><input type="hidden" name="user_id" value={member.id} />
-                      <button type="submit" class="button secondary">{member.activated_at ? 'Отправить ссылку на курс' : 'Отправить приглашение еще раз'}</button>
-                    </form>}
-                    <form method="post" action={path}>
-                      <input type="hidden" name="action" value="revoke" /><input type="hidden" name="user_id" value={member.id} />
-                      <button type="submit" class="button quiet">Отозвать доступ</button>
-                    </form>
-                  </div>}
-                </li>;
-              })}
-            </ul> : <p class="empty">Участников пока нет.</p>}
+            <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Участники группы</h2><span class="roster-count">{members.length}</span></div>
+            <div class="roster-tools">
+              {group.status === 'active' && <a href={'/admin/mail?view=send&target='+id+'/'}><Mail size={15} aria-hidden="true" /> Написать группе</a>}
+              <a href={path+'/members.csv'}><Download size={15} aria-hidden="true" /> Скачать CSV</a>
+              {group.status === 'active' && <details><summary><Upload size={15} aria-hidden="true" /> Импорт из CSV</summary>
+                <form method="post" enctype="multipart/form-data" class="form">
+                  <input type="hidden" name="action" value="import" />
+                  <label class="field">Файл участников <input type="file" name="file" accept=".csv,text/csv" required /></label>
+                  <p class="hint">Столбцы по порядку: Имя, Email, Количество консультаций. Пустой лимит равен 0. Уже добавленные участники сохраняют свой лимит. Для образца скачайте CSV.</p>
+                  <p class="hint">{hasActive ? 'Новым участникам отправятся письма о доступе.' : 'Приглашения отправятся после открытия доступа к курсу.'}</p>
+                  <button type="submit" class="button secondary">Импортировать участников</button>
+                </form>
+              </details>}
+            </div>
+            {members.length ? <ParticipantRoster count={members.length}>
+              {members.map(member => <ParticipantRow person={member} groupId={id} revoked={member.revoked_at}>
+                <dl class="roster-facts">
+                  <div><dt>Лимит консультаций</dt><dd>{member.consultation_limit}</dd></div>
+                  {member.mail_status && <div><dt>Письмо с доступом</dt><dd>{deliveryLabels[member.mail_status]}</dd></div>}
+                </dl>
+                {member.retry_at && <p>Следующая попытка отправки: {displayDate(member.retry_at)}</p>}
+              </ParticipantRow>)}
+            </ParticipantRoster> : <p class="empty">Участников пока нет.</p>}
           </section>
         </div>
         <aside class="stack" aria-label="Действия с группой">

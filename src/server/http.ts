@@ -5,7 +5,8 @@ import { FieldError } from './validation.ts';
 export function safeTarget(target: string | null | undefined) {
   const student = /^\/courses(?:\/[a-f0-9-]+(?:\/calendar|\/consultations|\/(?:lessons|workshops)\/[a-f0-9-]+)?)?$/i;
   const review = /^\/admin\/courses\/[a-f0-9-]+\/lessons\/[a-f0-9-]+\/preview$/i;
-  return target && (['/admin/profile','/admin/profile?tab=integrations','/admin/team','/admin/mail','/courses/password'].includes(target) || student.test(target) || review.test(target)) ? target : '/courses';
+  const participant = /^\/admin\/participants(?:\/[a-f0-9-]{36}(?:\?(?:group|selected)=[a-f0-9-]{36})?)?$/i;
+  return target && (participant.test(target) || ['/admin/profile','/admin/profile?tab=integrations','/admin/team','/admin/mail','/courses/password'].includes(target) || student.test(target) || review.test(target)) ? target : '/courses';
 }
 
 export function inaccessible() {

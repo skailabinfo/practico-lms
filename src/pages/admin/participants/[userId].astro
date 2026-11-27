@@ -1,0 +1,122 @@
+---
+import { ArrowLeft, BookOpen, CalendarDays, CheckCheck, Mail, ShieldCheck } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import DeleteLink from '@/components/DeleteLink.astro';
+import Progress from '@/components/Progress.astro';
+import Notice from '@/components/Notice.astro';
+import { changeConsultationLimit, resendInvite, revokeMember } from '@/server/admin.ts';
+import { accessLabel, deliveryLabels, getParticipant, groupMembers, participantLearning } from '@/server/participants.ts';
+import { bookingStatus } from '@/server/consultations.ts';
+import { displayDate } from '@/server/display.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const userId=Astro.params.userId;
+if (!isUuid(userId)) return inaccessible();
+const profile=await getParticipant(userId);
+if (!profile) return inaccessible();
+const {person,groups}=profile;
+const fromGroup=Astro.url.searchParams.has('group');
+const key=fromGroup?'group':'selected';
+const selected=Astro.url.searchParams.get(key);
+const group=selected===null ? groups[0] : groups.find(item=>item.id===selected);
+if (selected!==null && !group) return inaccessible();
+const [member]=group ? await groupMembers(group.id,userId) : [];
+if (group && !member) return inaccessible();
+const editable=group?.status==='active' && member && !member.revoked_at;
+const base='/admin/participants/'+userId;
+const path=group ? base+'?'+key+'='+group.id : base;
+const back=(fromGroup && group ? '/admin/groups/'+group.id : '/admin/participants')+'?member='+userId+'#member-'+userId;
+const messages:Record<string,string>={allowance:'Количество консультаций сохранено.',resend:'Письмо с доступом поставлено в очередь.',revoke:'Доступ участника отозван.'};
+let issue:FormIssue|undefined;
+let form=new FormData();
+if (Astro.request.method==='POST') {
+  if (!editable || !group) return inaccessible();
+  form=await Astro.request.formData();
+  const action=field(form,'action');
+  const result=await runForm(async()=>{
+    switch (action) {
+      case 'allowance': await changeConsultationLimit(group.id,userId,form); break;
+      case 'resend': await resendInvite(group.id,userId); break;
+      case 'revoke': await revokeMember(group.id,userId); break;
+      default: return inaccessible();
+    }
+    return seeOther(path+'&saved='+action);
+  },error=>{issue=error;});
+  if (result) return result;
+  Astro.response.status=400;
+}
+const {courses,attempts,visits}=group ? await participantLearning(group.id,userId) : {courses:[],attempts:[],visits:[]};
+const saved=Astro.url.searchParams.get('saved') ?? '';
+const latest=attempts[0];
+---
+<Shell title={person.name}>
+  <div class="container page participant-page">
+    <a class="crumb" href={back}><ArrowLeft size={16} aria-hidden="true" />{fromGroup && group ? 'К группе «'+group.name+'»' : 'К списку участников'}</a>
+    <header class="page-heading">
+      <h1>{person.name}</h1><p>{person.email}</p>
+    </header>
+    <div class="stack">
+      <Notice message={issue?.message} error />
+      <Notice message={Object.hasOwn(messages,saved)?messages[saved]:undefined} />
+      {group && member ? <>
+        <div class="participant-context">
+          <span>Группа</span>
+          {groups.length>1 ? <nav aria-label="Группы участника">{groups.map(item=>
+            <a href={base+'?'+key+'='+item.id} aria-current={item.id===group.id?'page':undefined}>{item.name}</a>)}</nav>
+            : <a href={'/admin/groups/'+group.id}>{group.name}</a>}
+          {group.status==='archived' && <span class="status">В архиве</span>}
+        </div>
+        <div class="grid-main">
+          <div class="stack">
+            <section class="panel stack">
+              <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Прогресс по курсам</h2></div>
+              {courses.length ? <ul class="list">{courses.map(item=><li class="stack-small">
+                <strong>{item.course_title}</strong><Progress completed={item.completed} total={item.total} />
+                {item.last_activity && <p class="hint">Последняя активность: {displayDate(item.last_activity)}</p>}
+              </li>)}</ul> : <p class="muted">В группе пока нет активных курсов.</p>}
+            </section>
+            <section class="panel stack">
+              <div class="panel-header"><CheckCheck size={21} aria-hidden="true" /><h2>Результаты квизов</h2></div>
+              {latest ? <><div class="stack-small"><strong>Последний результат: {latest.score} из {latest.maximum}</strong>
+                <p class="meta">{latest.course_title} / {latest.title} · редакция {latest.version} · {displayDate(latest.submitted_at)}</p></div>
+                {attempts.length>1 && <details class="settings-disclosure"><summary>История попыток</summary>
+                  <ul class="list">{attempts.map(item=><li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · редакция {item.version} · {displayDate(item.submitted_at)}</li>)}</ul>
+                </details>}</> : <p class="muted">Участник еще не проходил квизы в этой группе.</p>}
+            </section>
+          </div>
+          <aside class="stack" aria-label="Консультации и доступ">
+            <section class="panel stack">
+              <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2>Консультации</h2></div>
+              <div class="toolbar"><span>Лимит консультаций</span><strong>{member.consultation_limit}</strong></div>
+              {editable && <details class="settings-disclosure" open={issue && field(form,'action')==='allowance'}><summary>Изменить лимит</summary>
+                <form class="form" method="post" action={path}>
+                  <input type="hidden" name="action" value="allowance"/>
+                  <label class="field">Лимит консультаций <input name="consultation_limit" type="number" min="0" max="999999" required value={issue && field(form,'action')==='allowance' ? field(form,'consultation_limit') : member.consultation_limit}/></label>
+                  <button class="button quiet" type="submit">Сохранить лимит</button>
+                </form>
+              </details>}
+              {visits.length ? <details class="settings-disclosure"><summary>История консультаций</summary>
+                <ul class="list">{visits.map(visit=><li>{displayDate(visit.starts_at)} · {bookingStatus(visit)}</li>)}</ul>
+              </details> : <p class="hint">Записей на консультации пока нет.</p>}
+            </section>
+            <section class="panel stack">
+              <div class="panel-header"><ShieldCheck size={21} aria-hidden="true" /><h2>Доступ и письма</h2></div>
+              <span class:list={['status',{good:person.activated_at && !member.revoked_at}]}>{accessLabel(person.activated_at,member.revoked_at)}</span>
+              {member.mail_status && <p class="hint">Письмо с доступом · {deliveryLabels[member.mail_status]}</p>}
+              {member.retry_at && <p class="hint">Следующая попытка отправки: {displayDate(member.retry_at)}</p>}
+              {editable && <div class="participant-actions">
+                <a class="button secondary" href={'/admin/mail?view=send&target='+group.id+'/'+userId}><Mail size={16} aria-hidden="true"/> Написать участнику</a>
+                {group.has_active && <form method="post" action={path}><input type="hidden" name="action" value="resend"/>
+                  <button type="submit" class="button quiet">{person.activated_at ? 'Отправить ссылку на курс' : 'Отправить приглашение еще раз'}</button></form>}
+                <form method="post" action={path}><input type="hidden" name="action" value="revoke"/>
+                  <button type="submit" class="delete-link">Отозвать доступ</button></form>
+              </div>}
+            </section>
+          </aside>
+        </div>
+      </> : <p class="empty panel">Участник пока не добавлен ни в одну группу.</p>}
+      <footer class="participant-footer"><DeleteLink kind="participant" id={userId} /></footer>
+    </div>
+  </div>
+</Shell>

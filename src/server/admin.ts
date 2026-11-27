@@ -4,6 +4,7 @@ import { db, transaction } from './db.ts';
 import { readLimit, type MemberInput } from './member-csv.ts';
 import { dispatch, prepareDispatch } from './mail-templates.ts';
 import { enqueueAccess } from './mail.ts';
+import { groupMembers } from './participants.ts';
 import { MOSCOW_TIME_ZONE } from './display.ts';
 import { FieldError, field, isUuid, readEmail, readText } from './validation.ts';
 
@@ -185,37 +186,12 @@ export async function resendInvite(groupId: string, userId: string) {
 export async function getGroup(id: string) {
   const { rows: [group] } = await db.query<Group>('SELECT * FROM groups WHERE id=$1', [id]);
   if (!group) return null;
-  const [assignments, members, attempts, progress] = await Promise.all([
+  const [assignments, members] = await Promise.all([
     db.query<{ id: string; course_id: string; title: string; status: 'draft' | 'active' | 'archived' }>(
       `SELECT a.id,a.course_id,c.title,a.status FROM course_assignments a JOIN courses c ON c.id=a.course_id
        WHERE a.group_id=$1 ORDER BY a.created_at,a.id`, [id],
     ),
-    db.query<{ id: string; name: string; email: string; activated_at: Date | null; revoked_at: Date | null; consultation_limit:number; mail_status: string | null; retry_at: Date | null }>(
-      `SELECT u.id,u.name,u.email,u.activated_at,m.revoked_at,m.consultation_limit,o.status AS mail_status,
-              CASE WHEN o.status='failed' AND o.attempts<5 THEN o.due_at END AS retry_at
-       FROM group_memberships m JOIN "user" u ON u.id=m.user_id
-       LEFT JOIN LATERAL (
-         SELECT o.status,o.attempts,o.due_at FROM email_outbox o JOIN course_assignments a ON a.id=o.assignment_id
-         WHERE o.user_id=u.id AND a.group_id=m.group_id ORDER BY o.created_at DESC,o.id LIMIT 1
-       ) o ON true WHERE m.group_id=$1 ORDER BY m.added_at,u.id`, [id],
-    ),
-    db.query<{ user_id: string; title: string; course_title: string; version: number; score: number; maximum: number; submitted_at: Date }>(
-      `SELECT q.user_id,r.title,c.title AS course_title,r.version,q.score,q.maximum,q.submitted_at FROM quiz_attempts q
-        JOIN course_assignments a ON a.id=q.assignment_id JOIN lesson_revisions r ON r.id=q.revision_id
-        JOIN courses c ON c.id=a.course_id WHERE a.group_id=$1 ORDER BY q.submitted_at DESC,q.id`, [id],
-    ),
-    db.query<{ user_id: string; course_title: string; total: number; completed: number; last_activity: Date | null }>(
-      `SELECT m.user_id,c.title AS course_title,count(l.id)::int AS total,count(p.completed_at)::int AS completed,
-              max(GREATEST(p.visited_at,p.completed_at,q.last_attempt)) AS last_activity
-       FROM group_memberships m JOIN course_assignments a ON a.group_id=m.group_id AND a.status='active'
-       JOIN courses c ON c.id=a.course_id
-       LEFT JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL
-       LEFT JOIN lesson_progress p ON p.user_id=m.user_id AND p.assignment_id=a.id AND p.lesson_id=l.id
-       LEFT JOIN LATERAL (
-         SELECT max(submitted_at) AS last_attempt FROM quiz_attempts WHERE assignment_id=a.id AND user_id=m.user_id
-       ) q ON true
-       WHERE m.group_id=$1 GROUP BY m.user_id,a.id,c.title ORDER BY a.created_at,a.id`, [id],
-    ),
+    groupMembers(id),
   ]);
-  return { group, assignments: assignments.rows, members: members.rows, attempts: attempts.rows, progress: progress.rows };
+  return { group, assignments: assignments.rows, members };
 }

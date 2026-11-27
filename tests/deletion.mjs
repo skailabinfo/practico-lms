@@ -116,7 +116,11 @@ try {
   assert.equal((await participant.request.post(accountPath,{form:{confirm:'delete'},headers:{origin}})).status(),404);
   await db.query(`INSERT INTO verification(id,identifier,value,"expiresAt") VALUES($1,$1,$2,now()+interval '1 hour')`,[randomUUID(),student]);
   await page.getByRole('link',{name:'Участники',exact:true}).click();
-  await page.getByRole('listitem').filter({hasText:participantEmail}).getByRole('link',{name:'Удалить аккаунт'}).click();
+  const roster=page.locator('[data-roster]');
+  const participantRow=roster.getByRole('listitem').filter({hasText:participantEmail});
+  await participantRow.locator('summary').click();
+  await participantRow.getByRole('link',{name:/Открыть карточку/}).click();
+  await page.getByRole('link',{name:'Удалить аккаунт'}).click();
   await confirm('/admin/participants');
   assert.equal(await count('SELECT id FROM "user" WHERE id=$1',student),0);
   assert.equal(await count('SELECT user_id FROM group_memberships WHERE user_id=$1',student),0);

@@ -91,11 +91,11 @@ export async function changeBooking(userId:string, assignmentId:string, form:For
   });
 }
 
-export async function groupBookingHistory(groupId:string) {
+export async function groupBookingHistory(groupId:string,userId:string) {
   return (await db.query<Pick<Slot,'starts_at'|'ends_at'> & { user_id:string }>(
     `SELECT b.user_id,s.starts_at,s.ends_at
      FROM consultation_bookings b JOIN consultation_slots s ON s.id=b.slot_id
-     WHERE b.group_id=$1 AND b.cancelled_at IS NULL ORDER BY s.starts_at DESC,b.booked_at DESC`, [groupId],
+     WHERE b.group_id=$1 AND b.user_id=$2 AND b.cancelled_at IS NULL ORDER BY s.starts_at DESC,b.booked_at DESC`, [groupId,userId],
   )).rows;
 }
 
