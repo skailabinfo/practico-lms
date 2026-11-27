@@ -13,26 +13,43 @@
   display: flex; flex-direction: column; position: sticky; inset-block-start: 0;
   height: 100svh; padding: 0 16px 16px; border-right: 1px solid var(--color-line); background: var(--color-white);
 }
-.study-brand { min-height: 72px; padding: 0 12px; display: flex; align-items: center; }
+.study-brand { display: flex; align-items: center; flex: none; min-height: 72px; padding-inline: 12px; }
 .study-brand img { width: 122px; height: auto; }
-.study-nav { display: grid; align-content: start; gap: 8px; overflow: auto; padding: 20px 4px; }
+.study-sidebar > .study-brand { margin-inline: -16px; padding-inline: 28px; border-bottom: 1px solid var(--color-line); }
+.study-nav { display: flex; flex-direction: column; min-width: 0; padding: 16px 4px 6px; }
+.study-sidebar .study-nav { min-height: 0; overflow-y: auto; }
+.study-destinations { display: grid; flex: none; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .study-link {
-  display: flex; align-items: center; gap: 11px; padding: 10px 12px; min-height: 44px;
-  color: var(--color-ink); font-size: .875rem; font-weight: 610; border-radius: var(--radius-input); overflow-wrap: anywhere;
+  position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 9px 14px;
+  border-radius: var(--radius-input); color: var(--color-ink); font-size: .9rem; font-weight: 580;
+  line-height: 1.45; text-decoration: none; overflow-wrap: anywhere;
 }
-.study-link svg { flex: none; color: var(--color-muted); }
-.study-link:hover, .study-link[aria-current] { background: var(--color-blue-soft); color: var(--color-action); text-decoration: none; }
+.study-link svg { flex: none; color: var(--color-muted); stroke-width: 1.75; }
+.study-link:hover { text-decoration: none; }
+@media (hover:hover) and (pointer:fine) {
+  .study-link:not([aria-current]):hover { background: var(--color-canvas); color: var(--ink-blue); }
+}
+.study-link[aria-current] { background: var(--color-blue-soft); color: var(--color-action); font-weight: 680; }
 .study-link[aria-current] svg { color: inherit; }
-.study-context { margin: 0 12px 16px; font-size: .9375rem; font-weight: 690; line-height: 1.42; overflow-wrap: anywhere; }
-.study-tools { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-line); }
-.course-switcher { margin-bottom: 12px; }
-.course-switcher summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-block: 0; cursor: pointer; }
+.study-link[aria-current]::before {
+  content: ""; position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%);
+  width: 3px; height: 18px; border-radius: var(--radius-pill); background: var(--color-action);
+}
+.course-switcher { flex: none; margin-bottom: 10px; }
+.course-switcher summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 9px 12px;
+  border: 1px solid var(--surface-edge); border-radius: var(--radius-input); cursor: pointer;
+  color: var(--ink-blue); font-size: .875rem; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere;
+}
 .course-switcher summary svg { flex: none; }
-.course-switcher ul { list-style: none; padding: 0; }
+.course-switcher[open] summary svg { transform: rotate(180deg); }
+.course-switcher ul { list-style: none; margin-top: 4px; padding: 0; }
 .course-switcher .study-link { justify-content: space-between; }
 .course-switcher small { display: block; color: var(--color-muted); }
-
-.study-help { display: block; padding: 12px; margin-top: auto; font-size: .875rem; }
+.study-outline-panel { min-width: 0; margin-top: 18px; border-top: 1px solid var(--color-line); padding: 14px 4px 5px; }
+.study-sidebar .study-outline-panel { overflow-y: auto; min-height: 0; overscroll-behavior-y: contain; }
+.outline-heading { padding-inline: 8px; color: var(--color-muted); font-size: .75rem; font-weight: 650; }
+.study-help { display: block; flex: none; margin-top: auto; padding: 12px; font-size: .875rem; }
 .study-bar {
   position: sticky; top: 0; z-index: 4; min-height: 72px; display: flex; align-items: center; gap: 12px;
   padding: 6px var(--study-edge); background: var(--color-white); border-bottom: 1px solid var(--color-line);
@@ -56,6 +73,13 @@
 .study-account-panel :is(a,button) { width: 100%; min-height: 44px; display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 8px; font-size: .875rem; font-weight: 600; color: var(--color-muted); }
 .password-settings { max-width: 32rem; }
 .study-menu-panel { inset: 62px auto auto 12px; width: min(310px, calc(100vw - 24px)); max-height: calc(100svh - 78px); overflow: auto; }
+.study-menu-heading { display: flex; align-items: center; justify-content: space-between; padding-bottom: 7px; border-bottom: 1px solid var(--color-line); }
+.study-menu-heading .study-brand { min-height: 44px; padding-inline: 10px; }
+.study-menu-heading .study-brand img { width: 106px; }
+.study-menu-close { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-input); color: var(--color-muted); }
+.study-menu-close:hover { background: var(--color-canvas); color: var(--color-ink); }
+.study-menu-panel .study-nav { padding: 9px 3px 3px; }
+
 .study-shell .container { width: min(calc(100% - 2 * var(--study-edge)), 1300px); }
 .study-shell .page { padding-block: clamp(24px, 3.2vw, 48px); }
 .study-shell .page-heading { margin-bottom: 24px; }
@@ -233,7 +257,6 @@
   .study-shell .agenda-panel .toolbar { align-items: flex-start; }
 }
 
-.study-nav, .study-nav-section { min-width: 0; }
 .nav-outline, .nav-materials, .program-materials { list-style: none; padding: 0; margin: 0; }
 .nav-outline { padding: 0 2px; }
 .outline-item + .outline-item { border-top: 1px solid var(--color-line); }
@@ -380,7 +403,6 @@
 .consultation-count { display: flex; align-items: center; gap: 9px; font-size: .875rem; color: var(--color-muted); }
 .consultation-count svg { color: var(--color-action); }
 .study-shell .consultation-section > .actions { margin-block-start: 8px; }
-.study-shell .study-brand { border-bottom: 1px solid var(--color-line); }
 .study-shell .nav-materials a[aria-current] { box-shadow: inset 2px 0 var(--color-action); }
 .study-shell .program-materials > li > a:hover { color: var(--color-action); }
 .study-shell .lesson-title { font-size: clamp(.96rem,1.15vw,1.06rem); line-height: 1.42; }

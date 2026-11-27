@@ -1,5 +1,5 @@
 ---
-import { ChevronDown, GraduationCap, MessagesSquare, KeyRound, LogOut, Menu } from 'lucide-react';
+import { ChevronDown, GraduationCap, MessagesSquare, KeyRound, LogOut, Menu, X } from 'lucide-react';
 import Shell from './Shell.astro';
 import StudentNav from '@/components/StudentNav.astro';
 import type { LessonView } from '@/server/lesson-views.ts';
@@ -36,7 +36,10 @@ const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).
           <form method="post" action="/logout"><button type="submit"><LogOut size={16} aria-hidden="true" /> Выйти из кабинета</button></form>
         </div>
         <div id="study-menu" class="study-menu-panel" popover="auto">
-          <a class="study-brand" href={coursePath}><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
+          <div class="study-menu-heading">
+            <a class="study-brand" href={coursePath}><img src="/brand/practico-logo.png" width="477" height="131" alt="Practico" /></a>
+            <button class="study-menu-close" type="button" popovertarget="study-menu" popovertargetaction="hide" aria-label="Закрыть навигацию"><X size={18} aria-hidden="true" /></button>
+          </div>
           <StudentNav {course} {courses} {lessons} {currentLessonId} {selected} {meetings} {workshopId} />
           {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
         </div>
