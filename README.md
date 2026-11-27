@@ -95,3 +95,17 @@ npm run test:e2e
 GitHub Actions проверяет типы, код, сборку, тесты участника и администратора, контейнер с PostgreSQL и Mailpit, а также повтор отправки SMTP. Для прошедшего проверки коммита из `main` публикуется образ `ghcr.io/skailabinfo/practico-lms:sha-<полный SHA>` и обновляется ветка `deploy/staging`.
 
 В Timeweb App Platform для тестового стенда выберите приватный репозиторий, ветку `deploy/staging`, автодеплой и тип **Dockerfile**. Подключите отдельный PostgreSQL, укажите его строку подключения в `DATABASE_URL`, технический HTTPS-адрес приложения в `APP_ORIGIN` и передайте разные секреты `BETTER_AUTH_SECRET` и `MAIL_PAYLOAD_SECRET` по 32 символа или длиннее. На тестовом стенде установите `STAGING_MAILPIT=true`. Контейнер поднимет Mailpit с обязательным STARTTLS на loopback. Ящик доступен из консоли контейнера по `http://127.0.0.1:8025`, письма удаляются при пересоздании контейнера. Однократная инициализация первого администратора принимает `ADMIN_EMAIL` и хеш Better Auth в `STAGING_ADMIN_HASH`. После первой успешной авторизации эти две переменные можно удалить. Для внешней SMTP-песочницы укажите `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT` и `SMTP_SECURE=true` для TLS или `SMTP_REQUIRE_TLS=true` для STARTTLS. При необходимости задайте `SMTP_USER` и `SMTP_PASSWORD`. Доступы задаются в панели при создании стенда. Фоновая очередь писем работает в процессе LMS. Данные приложения и очередь сохраняются в PostgreSQL.
+
+## Редактирование из ChatGPT, Codex и Claude Code
+
+Адрес удаленного MCP в Practico — `https://lms.practico.ai/mcp`. Локальный сервер использует тот же путь на `APP_ORIGIN`. Клиент находит OAuth-сервер автоматически, регистрируется и открывает страницу Practico. Войдите как администратор, проверьте адрес возврата приложения и подтвердите доступ. Обмен кода использует PKCE. Разрешение `content:write` охватывает материалы курсов. Для продолжения работы после истечения короткого токена предусмотрено разрешение `offline_access`.
+
+- В ChatGPT откройте раздел Plugins, нажмите «+» и выберите **Add custom MCP server**. Укажите адрес MCP и авторизацию OAuth с динамической регистрацией. После подключения выберите Practico в чате. [Инструкция OpenAI](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+- В Codex выполните `codex mcp add practico --url https://lms.practico.ai/mcp`. Для повторного входа используйте `codex mcp login practico`.
+- В Claude Code выполните `claude mcp add --transport http practico https://lms.practico.ai/mcp`, затем откройте `/mcp`, выберите Practico и пройдите авторизацию. [Инструкция Anthropic](https://code.claude.com/docs/en/mcp)
+
+Пример запроса в чате: «Создай курс “ИИ в продажах”, добавь первый урок с HTML-конспектом, этой ссылкой YouTube и квизом из четырех вопросов. Дай ссылку на предпросмотр».
+
+Сервер предоставляет `list_courses`, `create_course`, `list_lessons`, `get_lesson`, `create_lesson` и `update_lesson`. При правке клиент передает токен версии из `get_lesson` и только измененные поля. Чтобы заменить квиз, передайте новый список вопросов целиком. Новые курсы и правки уроков сохраняются как черновики. Для публикации откройте ссылку на предпросмотр в админке и нажмите «Одобрить и опубликовать».
+
+Сквозная проверка на локальном тестовом стенде запускается через `npm run test:mcp`. Для нее нужны запущенная LMS, мигрированная тестовая PostgreSQL и Chromium для Playwright.

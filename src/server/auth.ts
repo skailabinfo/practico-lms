@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { mcp } from '@better-auth/mcp';
+import { jwt } from 'better-auth/plugins';
 import { betterAuth } from 'better-auth';
 import { hashPassword } from 'better-auth/crypto';
 import type { PoolClient } from 'pg';
@@ -7,16 +9,31 @@ import { db } from './db.ts';
 import { enqueuePasswordReset, passwordResetLifetime } from './mail.ts';
 import { FieldError, normalizeEmail } from './validation.ts';
 
+export const mcpResource = origin + '/mcp';
+export const contentScope = 'content:write';
+
 export const auth = betterAuth({
   database: db,
   baseURL: origin,
   secret: authSecret,
+  disabledPaths: ['/token'],
+  plugins: [
+    jwt({ disableSettingJwtHeader:true }),
+    mcp({
+      resource:mcpResource, loginPage:'/connect/login', consentPage:'/connect/consent',
+      scopes:[contentScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
+      allowDynamicClientRegistration:true, allowUnauthenticatedClientRegistration:true,
+      clientRegistrationDefaultApplicationType:'infer',
+      clientRegistrationDefaultScopes:[contentScope,'offline_access'],
+      accessTokenExpiresIn:600, refreshTokenExpiresIn:60 * 60 * 24 * 30,
+    }),
+  ],
   emailAndPassword: {
     enabled:true, disableSignUp:true, requireEmailVerification:true, minPasswordLength:10,
     resetPasswordTokenExpiresIn:passwordResetLifetime, revokeSessionsOnPasswordReset:true,
     sendResetPassword:({ user, token }) => enqueuePasswordReset(user.id,token),
   },
-  verification: { storeIdentifier:'hashed' },
+  verification: { storeInDatabase:true, storeIdentifier:'hashed' },
   advanced: { useSecureCookies: origin.startsWith('https:') },
   rateLimit: { enabled: true },
 });

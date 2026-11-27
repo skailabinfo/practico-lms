@@ -71,6 +71,13 @@
       "when": 1795737600009,
       "tag": "0009_admin_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795737600010,
+      "tag": "0010_content_oauth",
+      "breakpoints": true
     }
   ]
 }

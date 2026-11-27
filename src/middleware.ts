@@ -9,11 +9,18 @@ export const onRequest = defineMiddleware(async (context, next) => {
   locals.user = null;
   const admin = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
   const student = url.pathname === '/courses' || url.pathname.startsWith('/courses/');
-  const needsSession = admin || student || ['/', '/login', '/logout'].includes(url.pathname);
+  const discovery = [
+    '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource',
+    '/.well-known/oauth-authorization-server/api/auth',
+  ].includes(url.pathname);
+  if (discovery && ['GET', 'HEAD'].includes(request.method)) return auth.handler(request);
+  const machineEndpoint = ['/mcp', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
+  const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
+  const needsSession = admin || student || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
   const allowedOrigin = request.headers.get('origin') === origin;
   let response: Response;
 
-  if (['GET','HEAD','OPTIONS'].includes(request.method) || allowedOrigin) {
+  if (['GET','HEAD','OPTIONS'].includes(request.method) || allowedOrigin || tokenRequest) {
     if (needsSession && request.headers.has('cookie')) {
       const session = await auth.api.getSession({ headers:request.headers });
       if (session) {
