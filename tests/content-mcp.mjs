@@ -276,7 +276,8 @@ try {
     assert.equal(await page.getByLabel('Адрес MCP-сервера').inputValue(),study);
     const picker=page.getByRole('navigation',{name:'Выбор MCP-клиента'});
     const marks=picker.locator('img');
-    assert.equal(await marks.count(),3);
+    assert.deepEqual(await picker.getByRole('link').allInnerTexts(),['ChatGPT','Claude','Claude Code','Codex']);
+    assert.equal(await marks.count(),4);
     await marks.evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
     assert.equal(await picker.getByRole('link',{name:'ChatGPT',exact:true}).getAttribute('aria-current'),'page');
     await page.locator('body').evaluate(body=>Object.defineProperty(body.ownerDocument.defaultView.navigator,'clipboard',{configurable:true,value:{
@@ -285,7 +286,12 @@ try {
     await page.getByRole('button',{name:'Копировать'}).click();
     await page.getByRole('button',{name:'Скопировано'}).waitFor();
     assert.equal(await page.locator('body').getAttribute('data-copied-value'),study);
-    await page.getByRole('link',{name:'Codex',exact:true}).click();
+    await picker.getByRole('link',{name:'Claude',exact:true}).click();
+    assert.equal(await page.getByLabel('Адрес MCP-сервера').inputValue(),study);
+    assert.equal(await page.getByRole('link',{name:'Открыть подключения Claude'}).getAttribute('href'),'https://claude.ai/customize/connectors');
+    await picker.getByRole('link',{name:'Claude Code',exact:true}).click();
+    assert.equal(await page.getByLabel('Команды подключения').inputValue(),'claude mcp add --transport http practico-study '+study);
+    await picker.getByRole('link',{name:'Codex',exact:true}).click();
     assert.match(await page.getByLabel('Команды подключения').inputValue(),/study:read,offline_access/);
     await page.context().clearCookies();
     const tokensB=await studentGrant(true,secondEmail);

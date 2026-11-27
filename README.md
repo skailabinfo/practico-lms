@@ -96,11 +96,12 @@ GitHub Actions проверяет типы, код, сборку, тесты у�
 
 В Timeweb App Platform для тестового стенда выберите приватный репозиторий, ветку `deploy/staging`, автодеплой и тип **Dockerfile**. Подключите отдельный PostgreSQL, укажите его строку подключения в `DATABASE_URL`, технический HTTPS-адрес приложения в `APP_ORIGIN` и передайте разные секреты `BETTER_AUTH_SECRET` и `MAIL_PAYLOAD_SECRET` по 32 символа или длиннее. На тестовом стенде установите `STAGING_MAILPIT=true`. Контейнер поднимет Mailpit с обязательным STARTTLS на loopback. Ящик доступен из консоли контейнера по `http://127.0.0.1:8025`, письма удаляются при пересоздании контейнера. Однократная инициализация первого администратора принимает `ADMIN_EMAIL` и хеш Better Auth в `STAGING_ADMIN_HASH`. После первой успешной авторизации эти две переменные можно удалить. Для внешней SMTP-песочницы укажите `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT` и `SMTP_SECURE=true` для TLS или `SMTP_REQUIRE_TLS=true` для STARTTLS. При необходимости задайте `SMTP_USER` и `SMTP_PASSWORD`. Доступы задаются в панели при создании стенда. Фоновая очередь писем работает в процессе LMS. Данные приложения и очередь сохраняются в PostgreSQL.
 
-## Редактирование из ChatGPT, Codex и Claude Code
+## Редактирование из ChatGPT, Claude, Claude Code и Codex
 
 Адрес удаленного MCP в Practico — `https://lms.practico.ai/mcp`. Локальный сервер использует тот же путь на `APP_ORIGIN`. Клиент находит OAuth-сервер автоматически, регистрируется и открывает страницу Practico. Войдите как администратор или редактор, проверьте адрес возврата приложения и подтвердите доступ. Обмен кода использует PKCE. Разрешение `content:write` охватывает материалы курсов. Для продолжения работы после истечения короткого токена предусмотрено разрешение `offline_access`.
 
 - В ChatGPT откройте раздел Plugins, нажмите «+» и выберите **Add custom MCP server**. Укажите адрес MCP и авторизацию OAuth с динамической регистрацией. После подключения выберите Practico в чате. [Инструкция OpenAI](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+- В Claude откройте Customize → Connectors и добавьте коннектор Practico с адресом MCP. Выберите OAuth и автоматическую регистрацию клиента (Register automatically), затем войдите в Practico. [Инструкция Anthropic](https://support.claude.com/en/articles/11175166)
 - В Codex выполните `codex mcp add practico --url https://lms.practico.ai/mcp`. Для повторного входа используйте `codex mcp login practico`.
 - В Claude Code выполните `claude mcp add --transport http practico https://lms.practico.ai/mcp`, затем откройте `/mcp`, выберите Practico и пройдите авторизацию. [Инструкция Anthropic](https://code.claude.com/docs/en/mcp)
 

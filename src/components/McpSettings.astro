@@ -1,5 +1,5 @@
 ---
-import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy, Link as LinkIcon } from 'lucide-react';
+import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy } from 'lucide-react';
 import { mcpResource, studentMcpResource, studyScope } from '@/server/auth.ts';
 import '@/styles/mcp-settings.css';
 
@@ -15,18 +15,20 @@ const scopes = student ? studyScope + ',offline_access'
 const clients = [
   { key:'chatgpt', name:'ChatGPT', logo:'/brand/clients/chatgpt.svg', title:'Подключение к ChatGPT',
     setup:'Откройте раздел плагинов в ChatGPT. Нажмите «+», выберите Add custom MCP server и укажите название Practico.',
-    finish:'Вставьте адрес в настройки подключения, выберите OAuth и подтвердите доступ в Practico.', command:resource },
+    finish:'Вставьте адрес в настройки подключения, выберите OAuth и подтвердите доступ в Practico.', command:resource,
+    openUrl:'https://chatgpt.com/plugins', openLabel:'Открыть плагины ChatGPT' },
+  { key:'claude-chat', name:'Claude', logo:'/brand/clients/claude.svg', title:'Подключение к Claude',
+    setup:'Откройте раздел Connectors в Claude. Нажмите «+ Add», выберите Add custom connector и назовите его Practico.',
+    finish:'Вставьте адрес, выберите вход через OAuth и автоматическую регистрацию клиента (Register automatically). Нажмите Connect и подтвердите доступ в Practico.',
+    command:resource, openUrl:'https://claude.ai/customize/connectors', openLabel:'Открыть подключения Claude' },
+  { key:'claude', name:'Claude Code', logo:'/brand/clients/claude-code.svg', title:'Подключение к Claude Code',
+    setup:'Выполните команду в терминале с установленным Claude Code.',
+    finish:'Откройте /mcp в Claude Code, выберите '+serverName+' и подтвердите вход в Practico.',
+    command:'claude mcp add --transport http '+serverName+' '+resource },
   { key:'codex', name:'Codex', logo:'/brand/clients/codex.png', title:'Подключение к Codex',
     setup:'Выполните обе команды в терминале с установленным Codex.',
     finish:'Codex откроет браузер. Войдите в Practico и подтвердите доступ.',
     command:'codex mcp add '+serverName+' --url '+resource+'\ncodex mcp login '+serverName+' --scopes '+scopes },
-  { key:'claude', name:'Claude Code', logo:'/brand/clients/claude.svg', title:'Подключение к Claude Code',
-    setup:'Выполните команду в терминале с установленным Claude Code.',
-    finish:'Откройте /mcp в Claude Code, выберите '+serverName+' и подтвердите вход в Practico.',
-    command:'claude mcp add --transport http '+serverName+' '+resource },
-  { key:'other', name:'Другой клиент', logo:null, title:'Подключение по адресу',
-    setup:'В настройках клиента добавьте удаленный MCP-сервер. Выберите транспорт Streamable HTTP.',
-    finish:'Вставьте адрес, выберите OAuth и войдите в свой аккаунт Practico.', command:resource },
 ];
 const selected = clients.find(client => client.key === Astro.url.searchParams.get('client')) ?? clients[0];
 const address = selected.command === resource;
@@ -46,8 +48,7 @@ const tabUrl = (key:string) => {
   <div class="mcp-body">
     <nav class="mcp-clients" aria-label="Выбор MCP-клиента">
       {clients.map(client => <a href={tabUrl(client.key)} aria-current={client === selected ? 'page' : undefined}>
-        {client.logo ? <img src={client.logo} width="32" height="32" alt="" class:list={['mcp-client-logo',{'mcp-codex-logo':client.key==='codex'}]} />
-          : <LinkIcon className="mcp-client-logo" size={28} aria-hidden="true" />}
+        <img src={client.logo} width="32" height="32" alt="" class:list={['mcp-client-logo',{'mcp-codex-logo':client.key==='codex'}]} />
         <span>{client.name}</span>
         {client === selected && <Check className="mcp-selected" size={14} strokeWidth={2.6} aria-hidden="true" />}
       </a>)}
@@ -67,8 +68,8 @@ const tabUrl = (key:string) => {
       </div>
       <div role="status" class="mcp-feedback" id="copy-result"></div>
       <p>{selected.finish}</p>
-      {selected.key==='chatgpt' && <a class="mcp-open" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">
-        Открыть плагины ChatGPT <ArrowUpRight size={16} aria-hidden="true"/>
+      {selected.openUrl && <a class="mcp-open" href={selected.openUrl} target="_blank" rel="noopener noreferrer">
+        {selected.openLabel} <ArrowUpRight size={16} aria-hidden="true"/>
       </a>}
     </section>
     {role==='admin' && <details class="settings-disclosure"><summary>Доступ к шаблонам писем</summary><p>Для работы с письмами нужны разрешения <code>content:write</code> и <code>mail:write</code>. Если вы подключали только курсы, создайте новое подключение и разрешите доступ к шаблонам.</p></details>}
