@@ -1,14 +1,17 @@
 ---
+import { ChevronRight } from 'lucide-react';
 import SettingsNav from '@/components/SettingsNav.astro';
+import TeachingPicker from '@/components/TeachingPicker.astro';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import Field from '@/components/Field.astro';
 import { db } from '@/server/db.ts';
 import { inviteTeamMember, resendTeamInvitation, changeTeachingAssignment } from '@/server/team.ts';
+import { teachingOptions } from '@/server/teaching.ts';
 import { field } from '@/server/validation.ts';
 import { inaccessible, seeOther, runForm, type FormIssue } from '@/server/http.ts';
 
-let issue:FormIssue|undefined;
+let issue: FormIssue | undefined;
 let form = new FormData();
 if (Astro.request.method === 'POST') {
   form = await Astro.request.formData();
@@ -19,42 +22,73 @@ if (Astro.request.method === 'POST') {
     else if (action === 'grant' || action === 'unassign') await changeTeachingAssignment(form,action === 'grant');
     else return inaccessible();
     return seeOther('/admin/team?saved='+action);
-  }, error => { issue=error; });
+  },error => { issue = error; });
   if (result) return result;
-  Astro.response.status=400;
+  Astro.response.status = 400;
 }
-const {rows} = await db.query<{id:string;email:string;name:string;role:string;activated_at:Date|null}>(
-  `SELECT id,email,name,role,activated_at FROM "user" WHERE role IN ('admin','editor','teacher') ORDER BY lower(name),email`);
-const {rows:assignments}=await db.query<{id:string;title:string;group_name:string}>(
-  `SELECT a.id,c.title,g.name AS group_name FROM course_assignments a JOIN courses c ON c.id=a.course_id JOIN groups g ON g.id=a.group_id
-   WHERE a.status='active' AND c.status='published' AND g.status='active' ORDER BY c.title,g.name`);
-const {rows:grants}=await db.query<{teacher_id:string;assignment_id:string}>('SELECT teacher_id,assignment_id FROM teaching_assignments');
-const saved=Astro.url.searchParams.get('saved');
+const [{rows:people},options] = await Promise.all([
+  db.query<{id:string;email:string;name:string;role:'admin'|'editor'|'teacher';activated_at:Date|null;assignments:number}>(
+    `SELECT u.id,u.email,u.name,u.role,u.activated_at,
+       (SELECT count(*)::int FROM teaching_assignments WHERE teacher_id=u.id) AS assignments
+     FROM "user" u WHERE u.role IN ('admin','editor','teacher') ORDER BY lower(u.name),u.email`,
+  ),
+  teachingOptions(),
+]);
+const names = {admin:'Администратор',editor:'Редактор',teacher:'Преподаватель'};
+const saved = Astro.url.searchParams.get('saved');
+const invitedRole = field(form,'role') || 'editor';
 ---
-<Shell title="Команда"><div class="container page">
-  <SettingsNav active="team"/><header class="page-heading"><h1>Команда</h1></header>
-  <Notice message={saved === 'grant' || saved === 'unassign' ? 'Назначения преподавателя сохранены.' : saved ? 'Приглашение поставлено в очередь.' : undefined} />
-  <Notice message={issue?.message} error /><div class="grid-main"><section class="panel stack"><h2>Сотрудники</h2>
-    <ul class="list">{rows.map(person => {
-      const mine=new Set(grants.filter(grant=>grant.teacher_id===person.id).map(grant=>grant.assignment_id));
-      const available=assignments.filter(a=>!mine.has(a.id));
-      return <li class="toolbar"><div><strong>{person.name}</strong><p class="meta">{person.email}</p></div>
-      <div class="actions"><span class="status">{person.role === 'admin' ? 'Администратор' : person.role === 'teacher' ? 'Преподаватель' : 'Редактор'}</span>
-      {!person.activated_at && <form method="post"><input type="hidden" name="id" value={person.id} /><button class="button quiet" name="action" value="resend">Повторить приглашение</button></form>}</div>
-      {person.role==='teacher' && <details class="settings-disclosure team-teaching"><summary>Курсы и группы преподавателя</summary>
-        <ul class="list">{assignments.filter(a=>mine.has(a.id)).map(a=><li class="toolbar"><span>{a.title} · {a.group_name}</span>
-          <form method="post"><input type="hidden" name="id" value={person.id}/><input type="hidden" name="assignment" value={a.id}/>
-            <button type="submit" class="button quiet" name="action" value="unassign">Снять назначение</button></form></li>)}</ul>
-        {available.length>0 ? <form method="post" class="form"><input type="hidden" name="id" value={person.id}/>
-          <div class="field"><label for={'assignment-'+person.id}>Курс и группа</label><select id={'assignment-'+person.id} name="assignment" required><option value="">Выберите назначение</option>
-            {available.map(a=><option value={a.id}>{a.title} · {a.group_name}</option>)}</select></div>
-          <button class="button secondary" name="action" value="grant">Назначить преподавателя</button></form> :
-          !assignments.length && <p class="hint">Сначала откройте группе доступ к курсу в разделе «Группы».</p>}
-      </details>}</li>;})}</ul>
-  </section><form class="panel form" method="post"><h2>Пригласить сотрудника</h2>
-    <p class="muted">Редактор готовит материалы курса. Преподаватель выдает задания и проверяет работы в назначенных группах.</p>
-    <div class="field"><label for="team-role">Роль</label><select id="team-role" name="role"><option value="editor">Редактор</option><option value="teacher" selected={field(form,'role')==='teacher'}>Преподаватель</option></select></div>
-    <Field name="name" label="Имя сотрудника" max={160} required value={field(form,'name')} issue={issue} />
-    <Field name="email" label="Email сотрудника" type="email" max={254} required value={field(form,'email')} issue={issue} />
-    <button class="button" name="action" value="invite">Отправить приглашение</button>
-  </form></div></div></Shell>
+<Shell title="Команда">
+  <div class="container page">
+    <SettingsNav active="team" />
+    <header class="page-heading"><h1>Команда</h1></header>
+    <Notice message={saved === 'grant' || saved === 'unassign' ? 'Доступы обновлены.' : saved ? 'Приглашение поставлено в очередь.' : undefined} />
+    <Notice message={issue?.message} error />
+    <div class="grid-main">
+      <section class="panel stack">
+        <h2>Сотрудники</h2>
+        <ul class="list team-directory">
+          {people.map(person => <li class="toolbar">
+            <div class="stack-small">
+              <div class="actions">
+                <strong>{person.name}</strong>
+                <span class="status">{names[person.role]}</span>
+              </div>
+              <p class="meta">{person.email}</p>
+              {person.role === 'teacher' && <p class="hint">
+                {person.activated_at ? 'Аккаунт активирован' : 'Ожидает активации'} · Назначений {person.assignments}
+              </p>}
+            </div>
+            <div class="actions">
+              {person.role === 'teacher' && <a class="button quiet" href={'/admin/team/'+person.id}>
+                Настроить доступ <ChevronRight size={16} aria-hidden="true" />
+              </a>}
+              {!person.activated_at && <form method="post">
+                <input type="hidden" name="id" value={person.id} />
+                <button class="button quiet" name="action" value="resend">Повторить приглашение</button>
+              </form>}
+            </div>
+          </li>)}
+        </ul>
+      </section>
+      <form class="panel form team-invite" method="post">
+        <h2>Пригласить сотрудника</h2>
+        <div class="field">
+          <label for="team-role">Роль</label>
+          <select id="team-role" name="role">
+            <option value="teacher" selected={invitedRole === 'teacher'}>Преподаватель</option>
+            <option value="editor" selected={invitedRole === 'editor'}>Редактор</option>
+          </select>
+        </div>
+        <Field name="name" label="Имя сотрудника" max={160} required value={field(form,'name')} issue={issue} />
+        <Field name="email" label="Email сотрудника" type="email" max={254} required value={field(form,'email')} issue={issue} />
+        <details class="settings-disclosure team-invite-picker" open={form.has('assignment')}>
+          <summary>Выбрать курсы и группы</summary>
+          <p class="hint">Можно выбрать несколько групп или назначить их после приглашения.</p>
+          <TeachingPicker {options} selected={form.getAll('assignment').map(String)} />
+        </details>
+        <button class="button" name="action" value="invite">Отправить приглашение</button>
+      </form>
+    </div>
+  </div>
+</Shell>

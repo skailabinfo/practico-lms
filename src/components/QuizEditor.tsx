@@ -1,55 +1,133 @@
-import { useState } from 'react';
-import { Plus } from 'lucide-react';
-import type { QuizDraft } from '../server/quiz.ts';
+import { useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react';
+import { booleanChoices, questionKinds, quizLimits, type QuestionKind, type QuizDraft } from '../lib/quiz-format.ts';
 
-const blank: QuizDraft = { prompt:'', options:['','','',''], correct:'', explanation:'' };
+type EditorQuestion = QuizDraft & { id: number; pointsInput: string };
+const blank: QuizDraft = {prompt:'',options:['','','',''],correct:'',explanation:''};
 
-export default function QuizEditor({ initial, invalid }: { initial: QuizDraft[]; invalid?: boolean }) {
-  const [questions, setQuestions] = useState(() => (initial.length ? initial : [blank]).map(
-    (question, id) => ({ ...question, id }),
-  ));
+function editorQuestion(question: QuizDraft, id: number): EditorQuestion {
+  const options = question.kind === 'boolean' ? booleanChoices : question.options;
+  return {...question,id,options:[...options],pointsInput:String(question.points ?? 1)};
+}
 
-  function add() {
-    setQuestions(current => [...current, { ...blank, id:(current.at(-1)?.id ?? 0) + 1 }]);
+export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {initial: QuizDraft[]; invalid?: boolean; heading?: string}) {
+  const [questions,setQuestions] = useState(() => (initial.length ? initial : [blank]).map(editorQuestion));
+  const sequence = useRef(questions.length);
+
+  function update(id: number, change: Partial<EditorQuestion>) {
+    setQuestions(items => items.map(item => item.id === id ? {...item,...change} : item));
+  }
+
+  function insert(question: QuizDraft, after?: number) {
+    const id = sequence.current++;
+    setQuestions(items => {
+      const next = [...items];
+      next.splice(after === undefined ? items.length : after+1,0,editorQuestion(question,id));
+      return next;
+    });
+    requestAnimationFrame(() => document.getElementById('question-'+id)?.focus());
+  }
+
+  function move(from: number, to: number) {
+    setQuestions(items => {
+      const next = [...items];
+      [next[from],next[to]] = [next[to],next[from]];
+      return next;
+    });
+  }
+
+  function changeType(question: EditorQuestion, kind: QuestionKind) {
+    const wasChoice = question.kind === undefined || question.kind === 'single' || question.kind === 'multiple';
+    const isChoice = kind === 'single' || kind === 'multiple';
+    update(question.id,{kind,options:isChoice && wasChoice ? question.options : [...blank.options],correct:'',correctChoices:[]});
+  }
+
+  function removeChoice(question: EditorQuestion, index: number) {
+    const options = question.options.filter((_,i) => i !== index);
+    const shift = (choice: string) => Number(choice) > index ? String(Number(choice)-1) : choice;
+    const correct = question.correct === String(index) ? '' : shift(question.correct);
+    const correctChoices = (question.correctChoices ?? []).filter(choice => choice !== String(index)).map(shift);
+    update(question.id,{options,correct,correctChoices});
   }
 
   return (
-    <section className="quiz-editor stack-small" aria-labelledby="editor-quiz" aria-describedby={invalid ? 'form-error' : undefined}>
-      <h2 id="editor-quiz">Квиз</h2>
-      <p className="muted">Добавьте от 2 до 4 вариантов к каждому вопросу и отметьте правильный. Для урока без квиза оставьте поля пустыми.</p>
-      {questions.map((question,index) => (
-        <fieldset key={question.id} className="stack-small">
-          <legend>Вопрос {index+1}</legend>
-          <label className="field">
-            <span>Формулировка</span>
-            <input name="question" defaultValue={question.prompt} maxLength={500} />
-          </label>
-          <div className="choices">
-            {Array.from({ length:4 }, (_, option) => (
-              <label key={option} className="field">
-                <span>Вариант {option+1}</span>
-                <input name={`options-${index}`} defaultValue={question.options[option]} maxLength={240} />
-              </label>
-            ))}
+    <section className="quiz-editor stack" aria-labelledby="editor-quiz" aria-describedby={invalid ? 'form-error' : undefined}>
+      <header className="toolbar">
+        <h2 id="editor-quiz">{heading}</h2>
+        <span className="hint" aria-live="polite">{questions.length} из {quizLimits.questions} вопросов</span>
+      </header>
+      {questions.length === 0 && <p className="muted">Добавьте вопрос, чтобы начать.</p>}
+      {questions.map((question,index) => {
+        const kind = question.kind ?? 'single';
+        const number = index+1;
+        const options = kind === 'boolean' ? booleanChoices : question.options;
+        const correctName = 'correct-'+index;
+        const checked = question.correctChoices ?? [];
+        return <fieldset key={question.id} className="stack quiz-editor-question">
+          <legend>Вопрос {number}</legend>
+          <div className="quiz-editor-tools">
+            <span className="meta">{questionKinds[kind]}</span>
+            <div className="actions">
+              <button className="quiz-icon-button" type="button" aria-label={'Поднять вопрос '+number} disabled={index===0} onClick={() => move(index,index-1)}><ArrowUp size={16} aria-hidden="true"/></button>
+              <button className="quiz-icon-button" type="button" aria-label={'Опустить вопрос '+number} disabled={number===questions.length} onClick={() => move(index,index+1)}><ArrowDown size={16} aria-hidden="true"/></button>
+              <button className="quiz-icon-button" type="button" aria-label={'Дублировать вопрос '+number} disabled={questions.length>=quizLimits.questions} onClick={() => insert({...question,points:Number(question.pointsInput)},index)}><Copy size={16} aria-hidden="true"/></button>
+              <button className="quiz-icon-button" type="button" aria-label={'Убрать вопрос '+number} onClick={() => setQuestions(items => items.filter(item => item.id !== question.id))}><Trash2 size={16} aria-hidden="true"/></button>
+            </div>
           </div>
           <label className="field">
-            <span>Правильный ответ</span>
-            <select name={`correct-${index}`} defaultValue={question.correct}>
-              <option value="">Выберите вариант</option>
-              {[0,1,2,3].map(option => <option key={option} value={option}>Вариант {option+1}</option>)}
-            </select>
+            <span>Формулировка</span>
+            <input id={'question-'+question.id} name="question" value={question.prompt} onChange={event => update(question.id,{prompt:event.target.value})} maxLength={quizLimits.prompt}/>
           </label>
+          <div className="quiz-question-settings">
+            <label className="field">
+              <span>Тип вопроса</span>
+              <select name={'kind-'+index} value={kind} onChange={event => changeType(question,event.target.value as QuestionKind)}>
+                {Object.entries(questionKinds).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              <span>Баллы</span>
+              <input type="number" name={'points-'+index} value={question.pointsInput} min={1} max={quizLimits.points} onChange={event => update(question.id,{pointsInput:event.target.value})}/>
+            </label>
+          </div>
+          {kind === 'text' ? <label className="field">
+            <span>Допустимые ответы</span>
+            <textarea name={'accepted-'+index} value={(question.accepted ?? []).join('\n')} onChange={event => update(question.id,{accepted:event.target.value.split('\n')})}
+              rows={3} maxLength={quizLimits.choices*(quizLimits.answer+1)}/>
+            <small className="hint">До {quizLimits.choices} вариантов, каждый с новой строки. Регистр и лишние пробелы не учитываются.</small>
+          </label> : <>
+            {kind !== 'boolean' && <div className="stack-small">
+              {kind === 'multiple' && <p className="hint">Отметьте галочками все правильные варианты.</p>}
+              {options.map((option,position) => <div className="quiz-editor-choice" key={position}>
+                {kind === 'multiple' && <input type="checkbox" name={correctName} value={position} checked={checked.includes(String(position))}
+                  aria-label={'Правильный вариант '+(position+1)} onChange={event => update(question.id,{correctChoices:event.target.checked ? [...checked,String(position)] : checked.filter(value => value !== String(position))})}/>}
+                <label className="field">
+                  <span>Вариант {position+1}</span>
+                  <input name={'options-'+index} value={option} onChange={event => update(question.id,{options:options.map((text,i) => i === position ? event.target.value : text)})} maxLength={quizLimits.answer}/>
+                </label>
+                <button className="quiz-icon-button" type="button" aria-label={'Убрать вариант '+(position+1)} disabled={options.length<=2}
+                  onClick={() => removeChoice(question,position)}><Trash2 size={15} aria-hidden="true"/></button>
+              </div>)}
+              <button className="button quiet" type="button" disabled={options.length>=quizLimits.choices} onClick={() => update(question.id,{options:[...options,'']})}>
+                <Plus size={15} aria-hidden="true"/> Добавить вариант
+              </button>
+            </div>}
+            {kind !== 'multiple' && <label className="field">
+              <span>Правильный ответ</span>
+              <select name={correctName} value={question.correct} onChange={event => update(question.id,{correct:event.target.value})}>
+                <option value="">Выберите вариант</option>
+                {options.map((option,position) => <option key={position} value={position}>{kind === 'boolean' ? option : 'Вариант '+(position+1)}</option>)}
+              </select>
+            </label>}
+          </>}
           <label className="field">
             <span>Пояснение после сдачи</span>
-            <textarea name={`explanation-${index}`} defaultValue={question.explanation} maxLength={1200} rows={2} />
+            <textarea name={'explanation-'+index} value={question.explanation} onChange={event => update(question.id,{explanation:event.target.value})} maxLength={quizLimits.explanation} rows={2}/>
           </label>
-          <button className="remove" type="button" onClick={() => setQuestions(
-            current => current.filter(item => item.id !== question.id),
-          )}>Убрать вопрос {index+1}</button>
-        </fieldset>
-      ))}
-      <button type="button" className="button secondary" onClick={add} disabled={questions.length >= 20}>
-        <Plus size={16} aria-hidden="true" /> Добавить вопрос
+        </fieldset>;
+      })}
+      <button type="button" className="button secondary" onClick={() => insert(blank)} disabled={questions.length>=quizLimits.questions}>
+        <Plus size={16} aria-hidden="true"/> Добавить вопрос
       </button>
     </section>
   );

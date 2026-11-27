@@ -5,6 +5,7 @@ import '@/styles/learning.css';
 import '@/styles/interactions.css';
 import '@/styles/admin.css';
 import '@/styles/homework.css';
+import '@/styles/assessments.css';
 import { BookOpen, ContactRound, LogOut, Users, CircleUserRound } from 'lucide-react';
 import { homeFor, isStaff } from '@/server/auth.ts';
 import { supportEmail } from '@/server/config.ts';
@@ -26,7 +27,7 @@ const workspace = Astro.slots.has('workspace');
     <title>{title} | Practico</title>
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
   </head>
-  <body class:list={[{'admin-shell': staff && pathname.startsWith('/admin')}]}>
+  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/'))}]}>
     <a class="skip" href="#main">К содержимому</a>
     {!access && !workspace && <header class="header">
       <div class="container header-inner">
@@ -41,13 +42,13 @@ const workspace = Astro.slots.has('workspace');
                 {admin && <a class="nav-link" href="/admin/groups" aria-current={pathname.startsWith('/admin/groups') ? 'page' : undefined}>
                   <Users size={16} aria-hidden="true" /> Группы
                 </a>}
-                <a class="nav-link" href="/admin/courses" aria-current={pathname.startsWith('/admin/courses') ? 'page' : undefined}>
+                <a class="nav-link" href="/admin/courses" aria-current={pathname.startsWith('/admin/courses') ? 'page' : pathname.startsWith('/manage-tests/') ? 'location' : undefined}>
                   <BookOpen size={16} aria-hidden="true" /> Курсы
                 </a>
                 {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname.startsWith('/admin/participants') ? 'page' : undefined}>
                   <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/team'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail'].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : user.role === 'teacher' ? <>
                 <a class="nav-link" href="/teacher" aria-current={pathname !== '/teacher/profile' ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
                 <a class="nav-link" href="/teacher/profile" aria-current={pathname === '/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>

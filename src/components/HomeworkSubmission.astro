@@ -2,11 +2,11 @@
 import { Download, ExternalLink } from 'lucide-react';
 import { displayDate } from '@/server/display.ts';
 import { homeworkStatus, type Submission } from '@/server/homework.ts';
-const {submission:s, showAuthor=false} = Astro.props as {submission:Submission;showAuthor?:boolean};
+const {submission:s, authorHref} = Astro.props as {submission:Submission;authorHref?:string};
 ---
 <article class="homework-attempt stack">
   <header class="toolbar">
-    <div>{showAuthor && <strong>{s.name}</strong>}
+    <div>{authorHref && <strong><a href={authorHref}>{s.name}</a></strong>}
       <p class="meta">Попытка {s.attempt} · {displayDate(s.submitted_at)}</p>
     </div>
     <span class:list={['status', {good:s.status==='accepted'}]}>{homeworkStatus[s.status]}</span>

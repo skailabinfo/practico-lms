@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
-import { gradeQuiz, publicQuiz, type QuizQuestion } from './quiz.ts';
+import { gradeQuiz, publicQuiz, quizMaximum, quizReview, type QuizAnswers, type QuizQuestion } from './quiz.ts';
 import type { NotesFormat } from './notes.ts';
 import type { Meeting } from './meetings.ts';
 import type { LessonView } from './lesson-views.ts';
@@ -19,7 +19,7 @@ type Lesson = {
   revision_id: string; course_id: string; title: string; video_id: string | null; notes: string; notes_format: NotesFormat; quiz: QuizQuestion[];
 };
 type Attempt = {
-  id: string; revision_id: string; version: number; answers: Record<string, string>; score: number; maximum: number;
+  id: string; revision_id: string; version: number; answers: QuizAnswers; score: number; maximum: number;
   quiz: QuizQuestion[];
 };
 
@@ -158,7 +158,7 @@ export async function setMaterialDone(userId: string, assignmentId: string, less
 }
 
 export async function submitQuiz(
-  userId: string, assignmentId: string, lessonId: string, revision: string, submission: string, answers: Record<string,string>,
+  userId: string, assignmentId: string, lessonId: string, revision: string, submission: string, answers: QuizAnswers,
 ) {
   if (!isUuid(revision) || !isUuid(submission)) throw new FieldError('Откройте урок заново и повторите сдачу.', 'answers');
   return transaction(async connection => {
@@ -175,7 +175,7 @@ export async function submitQuiz(
     const { rows: [attempt] } = await connection.query<{ id: string }>(
       `INSERT INTO quiz_attempts (user_id,assignment_id,lesson_id,submission_id,course_id,revision_id,answers,score,maximum)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (user_id,assignment_id,lesson_id,submission_id)
-       DO NOTHING RETURNING id`, [...ids,lesson.course_id,revision,JSON.stringify(answers),score,lesson.quiz.length],
+       DO NOTHING RETURNING id`, [...ids,lesson.course_id,revision,JSON.stringify(answers),score,quizMaximum(lesson.quiz)],
     );
     if (!attempt) return (await result()).rows[0].id;
     await connection.query(
@@ -199,11 +199,7 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
     [userId,assignmentId,lessonId,attemptId],
   );
   if (!attempt) return null;
-  return { score: attempt.score, maximum: attempt.maximum, version: attempt.version, items: attempt.quiz.map(question => ({
-    prompt: question.prompt, correct: attempt.answers[question.id] === question.correctId,
-    correctText: question.options.find(option => option.id === question.correctId)?.text,
-    explanation: question.explanation,
-  })) };
+  return {score:attempt.score,maximum:attempt.maximum,version:attempt.version,items:quizReview(attempt.quiz,attempt.answers)};
 }
 
 export async function searchPublishedLessons(userId:string, assignmentId:string, query:string) {

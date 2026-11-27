@@ -4,7 +4,8 @@ import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import HomeworkSubmission from '@/components/HomeworkSubmission.astro';
 import Shell from '@/layouts/Shell.astro';
-import { teachingCourse, homeworkDetail, saveHomework, reviewHomework } from '@/server/homework.ts';
+import { homeworkDetail, saveHomework, reviewHomework } from '@/server/homework.ts';
+import { teachingCourse } from '@/server/teaching.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { isUuid, field } from '@/server/validation.ts';
 const {assignmentId,taskId}=Astro.params;
@@ -38,7 +39,7 @@ const saved=Astro.url.searchParams.get('saved');
   <Notice message={issue?.message} error/>
   <div class="grid-main">
     <section class="panel stack"><h2>Работы студентов</h2>
-      {submissions.length ? submissions.map(s=><HomeworkSubmission submission={s} showAuthor>
+      {submissions.length ? submissions.map(s=><HomeworkSubmission submission={s} authorHref={base+'/students/'+s.student_id}>
         {s.status==='pending' && <form method="post" class="form">
           <input type="hidden" name="action" value="review"/><input type="hidden" name="submission" value={s.id}/>
           <Field name="feedback" id={'feedback-'+s.id} label="Комментарий" rows={3} max={4000} hint="Для доработки укажите, что исправить." value={field(form,'submission')===s.id ? field(form,'feedback') : ''}/>

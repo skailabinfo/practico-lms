@@ -1,0 +1,13 @@
+---
+import type { quizReview } from '@/server/quiz.ts';
+interface Props { items: ReturnType<typeof quizReview>; showStudentAnswer?: boolean }
+const {items,showStudentAnswer} = Astro.props;
+---
+{items.length > 0 && <ol class="list quiz-review">
+  {items.map(item => <li class="stack-small">
+    <strong>{item.prompt}</strong>
+    <p>{item.correct ? 'Верно.' : 'Правильный ответ · '+item.correctText}</p>
+    {(!item.correct || showStudentAnswer) && item.submitted && <p class="meta">{showStudentAnswer ? 'Ответ участника' : 'Ваш ответ'} · {item.submitted}</p>}
+    {item.explanation && <p class="muted">{item.explanation}</p>}
+  </li>)}
+</ol>}

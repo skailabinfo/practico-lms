@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQuiz, gradeQuiz, publicQuiz } from '../src/server/quiz.ts';
+import { appendQuiz, buildQuiz, gradeQuiz, publicQuiz, quizDraft, quizMaximum, readQuizAnswers } from '../src/server/quiz.ts';
 import { renderNotes } from '../src/server/notes.ts';
 import { renderMarkdown } from '../src/server/markdown.ts';
 import { dateInput, displayDate } from '../src/server/display.ts';
@@ -18,7 +18,30 @@ test('quiz public data omits answers and scores all submitted options on the ser
   const answers = { [quiz[0].id]:quiz[0].options[2].id, [quiz[1].id]:quiz[1].options[1].id };
   assert.equal(gradeQuiz(quiz,answers),1);
   assert.throws(() => gradeQuiz(quiz,{ ...answers,[quiz[0].id]:quiz[1].options[0].id }), FieldError);
-  assert.throws(() => gradeQuiz(quiz,{ [quiz[0].id]:quiz[0].correctId }), FieldError);
+  assert.throws(() => gradeQuiz(quiz,{ [quiz[0].id]:quiz[0].options[2].id }), FieldError);
+});
+
+test('mixed quiz types round-trip through the editor and award weighted points', () => {
+  const form = new FormData();
+  appendQuiz(form,[
+    {prompt:'Два варианта',kind:'multiple',options:['А','Б','В'],correct:'',correctChoices:['0','2'],points:2,explanation:''},
+    {prompt:'Город',kind:'text',options:[],correct:'',accepted:['Москва','Город Москва'],points:3,explanation:'Столица'},
+    {prompt:'Верно?',kind:'boolean',options:[],correct:'1',explanation:''},
+  ]);
+  const quiz = buildQuiz(quizDraft(form));
+  const [multiple,text,boolean] = quiz;
+  const attempt = new FormData();
+  attempt.append('answer-'+multiple.id,multiple.options[2].id);
+  attempt.append('answer-'+multiple.id,multiple.options[0].id);
+  attempt.set('answer-'+text.id,' ГОРОД  МОСКВА ');
+  attempt.set('answer-'+boolean.id,boolean.options[1].id);
+  assert.equal(quizMaximum(quiz),6);
+  const answers = readQuizAnswers(attempt);
+  assert.equal(gradeQuiz(quiz,answers),6);
+  assert.equal(gradeQuiz(quiz,{...answers,[multiple.id]:multiple.options[0].id}),4);
+  assert.throws(() => gradeQuiz(quiz,{...answers,[multiple.id]:[multiple.options[0].id,multiple.options[0].id]}),FieldError);
+  assert.throws(() => gradeQuiz(quiz,{...answers,[boolean.id]:[boolean.options[0].id,boolean.options[1].id]}),FieldError);
+  assert.doesNotMatch(JSON.stringify(publicQuiz(quiz)),/Москва|Столица|correct|accepted/);
 });
 
 test('markdown renders teaching elements and escapes active HTML and unsafe links', () => {

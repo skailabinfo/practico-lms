@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
+import TeacherCourseNav from '@/components/TeacherCourseNav.astro';
 import Shell from '@/layouts/Shell.astro';
-import { homeworkList, teachingCourse, saveHomework } from '@/server/homework.ts';
+import { homeworkList, saveHomework } from '@/server/homework.ts';
+import { teachingCourse } from '@/server/teaching.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { isUuid, field } from '@/server/validation.ts';
 const {assignmentId}=Astro.params;
@@ -29,6 +31,7 @@ const tasks=await homeworkList(course.id);
 <Shell title={course.group_name}><div class="container page">
   <a class="crumb" href="/teacher"><ArrowLeft size={16}/> Мои группы</a>
   <header class="page-heading"><h1>{course.group_name}</h1><p>{course.title}</p></header>
+  <TeacherCourseNav assignment={course.id} active="homework" />
   <div class="grid-main">
     <section class="panel stack"><h2>Домашние задания</h2>{tasks.length ? <ul class="list">
       {tasks.map(task=><li><a class="course-choice" href={path+'/'+task.id}><span><strong>{task.title}</strong>

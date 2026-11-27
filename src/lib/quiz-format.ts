@@ -1,0 +1,20 @@
+export const quizLimits = { questions: 50, choices: 8, prompt: 500, answer: 240, explanation: 1200, points: 100 };
+export const questionKinds = {
+  single: 'Один ответ',
+  multiple: 'Несколько ответов',
+  boolean: 'Верно или неверно',
+  text: 'Короткий ответ',
+} as const;
+export type QuestionKind = keyof typeof questionKinds;
+export const booleanChoices = ['Верно', 'Неверно'];
+
+export type QuizDraft = {
+  prompt: string;
+  options: string[];
+  correct: string;
+  explanation: string;
+  kind?: QuestionKind;
+  correctChoices?: string[];
+  accepted?: string[];
+  points?: number;
+};

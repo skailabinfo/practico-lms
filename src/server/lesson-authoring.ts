@@ -1,3 +1,4 @@
+import { quizLimits } from '../lib/quiz-format.ts';
 import { maxNotesLength } from './notes.ts';
 
 export const notesGuidance = `Для оформленного конспекта выбери html (до ${maxNotesLength.html} символов): встроенный CSS, таблицы, карточки и details/summary. Для текстового конспекта выбери markdown (до ${maxNotesLength.markdown} символов). HTML в Markdown выводится текстом. JavaScript, SVG, внешние стили и iframe в конспектах недоступны. Квиз передавай в quiz, видео YouTube в video.`;
@@ -40,5 +41,5 @@ export const authoringGuide = {
     },
   },
   video:'Используй предоставленную ссылку YouTube. Если видео не предоставлено, пропусти поле.',
-  quiz:'Составляй вопросы по материалу. До 20 вопросов по 2–4 варианта, один правильный. В correctIndex передай индекс с нуля, в explanation объясни ответ. При правке квиза передай весь обновленный список. Пустой список удаляет квиз.',
+  quiz:`Составляй до ${quizLimits.questions} вопросов по материалу. Укажи kind. Для single нужны options и correctIndex с нуля. Для multiple нужны options и correctIndices со всеми правильными индексами. Для boolean передай correctIndex 0 для «Верно» или 1 для «Неверно». Для text передай accepted с допустимыми ответами. У вопроса может быть 1-${quizLimits.points} баллов в points и пояснение в explanation. Допустимо до ${quizLimits.choices} вариантов ответа. Передавай весь квиз при правке. Пустой список убирает квиз.`,
 };

@@ -1,0 +1,17 @@
+---
+import type { teachingOptions } from '@/server/teaching.ts';
+interface Props { options: Awaited<ReturnType<typeof teachingOptions>>; selected: string[] }
+const { options,selected } = Astro.props;
+const byCourse = Map.groupBy(options, option => option.course_id);
+---
+{byCourse.size === 0 ? <p class="muted">Назначьте опубликованный курс группе и откройте доступ к нему.</p> :
+  <div class="teaching-picker stack">
+    {[...byCourse.values()].map(course => <fieldset class="stack-small">
+      <legend>{course[0].title}</legend>
+      {course.map(option => <label class="option teaching-option">
+        <input type="checkbox" name="assignment" value={option.id} checked={selected.includes(option.id)} />
+        <span>{option.group_name}{!option.active && <small class="hint">Назначение сейчас закрыто</small>}</span>
+      </label>)}
+    </fieldset>)}
+  </div>
+}

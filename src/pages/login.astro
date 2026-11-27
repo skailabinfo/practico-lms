@@ -4,18 +4,21 @@ import Field from '@/components/Field.astro';
 import { SignInPassword } from '@/components/ui/sign-in';
 import { getInvitation } from '@/server/invitations.ts';
 import Notice from '@/components/Notice.astro';
-import { signIn, isStaff, homeFor } from '@/server/auth.ts';
+import { signIn, isStaff, homeFor, type Identity } from '@/server/auth.ts';
+import { db } from '@/server/db.ts';
 import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
 import { field, normalizeEmail, readEmail } from '@/server/validation.ts';
 
-let target = safeTarget(Astro.url.searchParams.get('next'));
-if (Astro.locals.user) {
-  if (target.startsWith('/homework-files/')) return Astro.redirect(target);
-  if (Astro.locals.user.role === 'teacher') return Astro.redirect(target.startsWith('/teacher') ? target : '/teacher');
-  const adminTarget = target.startsWith('/admin/');
-  const admin = isStaff(Astro.locals.user);
-  return Astro.redirect(admin ? adminTarget ? target : homeFor(Astro.locals.user) : adminTarget || target.startsWith('/teacher') ? '/courses' : target);
+function destination(user: Identity | null,target: string) {
+  if (target.startsWith('/homework-files/') && (user?.role === 'teacher' || user?.role === 'student')) return target;
+  if (target.startsWith('/manage-tests/') && (user?.role === 'teacher' || user?.role === 'admin')) return target;
+  if (user?.role === 'teacher') return target.startsWith('/teacher') ? target : homeFor(user);
+  if (isStaff(user) && target.startsWith('/admin/')) return target;
+  if (user?.role === 'student' && target.startsWith('/courses')) return target;
+  return homeFor(user);
 }
+let target = safeTarget(Astro.url.searchParams.get('next'));
+if (Astro.locals.user) return Astro.redirect(destination(Astro.locals.user,target));
 let issue: FormIssue | undefined;
 let email = '';
 let remember = false;
@@ -31,7 +34,10 @@ if (Astro.request.method === 'POST') {
     const invitation=await getInvitation(password);
     if (invitation?.participant && invitation.email===loginEmail) return seeOther('/invite?token='+encodeURIComponent(password));
     const cookies = await signIn(loginEmail, password, Astro.request.headers, remember);
-    return seeOther(target === '/courses' ? '/' : target, cookies);
+    const {rows:[user]} = await db.query<Identity>(
+      'SELECT id,name,email,role FROM "user" WHERE email=$1 AND activated_at IS NOT NULL',[loginEmail],
+    );
+    return seeOther(destination(user ?? null,target),cookies);
   }, error => { issue = error; });
   if (result) return result;
   Astro.response.status = 400;

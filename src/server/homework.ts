@@ -1,31 +1,23 @@
 import { Buffer } from 'node:buffer';
-import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { studentAssignment } from './student.ts';
+import { assignmentTables, activeAssignment, teachingAssignments, teachingCourse } from './teaching.ts';
 import { field, FieldError, isUuid, readText } from './validation.ts';
 
 type Course = {id:string;title:string;group_name:string};
 type Task = {id:string;title:string;instructions:string;created_at:Date;revision:number};
 type Status = 'pending'|'revision'|'accepted';
 type Attachment = {id:string;name:string};
-export type Submission = {id:string;attempt:number;name:string;answer:string;work_url:string;submitted_at:Date;status:Status;
+export type Submission = {id:string;student_id:string;attempt:number;name:string;answer:string;work_url:string;submitted_at:Date;status:Status;
   feedback:string;reviewed_at:Date|null;files:Attachment[]};
 export const homeworkStatus:Record<Status,string> = {pending:'На проверке',revision:'На доработке',accepted:'Принято'};
 export const uploadLimit = 10 * 1024 * 1024;
-
-const courseTables = 'FROM course_assignments a JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=a.course_id';
-const courseActive = "a.status='active' AND g.status='active' AND c.status='published'";
-const teacherCourses = courseTables + ' JOIN teaching_assignments ta ON ta.assignment_id=a.id WHERE ta.teacher_id=$1 AND ' + courseActive;
 
 export async function teachingCourses(teacher:string) {
   return (await db.query<Course & {pending:number}>(`SELECT a.id,c.title,g.name AS group_name,
     (SELECT count(*)::int FROM homework_tasks t JOIN homework_submissions s ON s.task_id=t.id
      JOIN group_memberships m ON m.user_id=s.student_id AND m.group_id=g.id AND m.revoked_at IS NULL
-     WHERE t.assignment_id=a.id AND s.status='pending') pending ${teacherCourses} ORDER BY c.title,g.name,a.id`,[teacher])).rows;
-}
-export async function teachingCourse(teacher:string,id:string, client?:PoolClient) {
-  return (await (client ?? db).query<Course>(`SELECT a.id,c.title,g.name AS group_name ${teacherCourses}
-    AND a.id=$2 ${client?'FOR SHARE OF a,c,g,ta':''}`,[teacher,id])).rows[0];
+     WHERE t.assignment_id=a.id AND s.status='pending') pending ${teachingAssignments} ORDER BY c.title,g.name,a.id`,[teacher])).rows;
 }
 export async function homeworkList(assignment:string,student?:string) {
   return (await db.query<Task & {status:Status|null;pending:number}>(`SELECT t.*,
@@ -38,7 +30,7 @@ export async function homeworkList(assignment:string,student?:string) {
 export async function homeworkDetail(assignment:string,id:string,student?:string) {
   const task=(await db.query<Task>('SELECT * FROM homework_tasks WHERE assignment_id=$1 AND id=$2',[assignment,id])).rows[0];
   if (!task) return null;
-  const {rows:submissions}=await db.query<Submission>(`SELECT s.id,s.attempt,s.answer,s.work_url,s.submitted_at,s.status,s.feedback,s.reviewed_at,u.name,
+  const {rows:submissions}=await db.query<Submission>(`SELECT s.id,s.student_id,s.attempt,s.answer,s.work_url,s.submitted_at,s.status,s.feedback,s.reviewed_at,u.name,
     COALESCE((SELECT json_agg(json_build_object('id',f.id,'name',f.name) ORDER BY f.name,f.id) FROM homework_files f WHERE f.submission_id=s.id),'[]') files
     FROM homework_submissions s JOIN "user" u ON u.id=s.student_id JOIN course_assignments a ON a.id=$1
     JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=s.student_id AND m.revoked_at IS NULL
@@ -133,8 +125,8 @@ export async function reviewHomework(teacher:string,assignment:string,task:strin
 
 export async function homeworkFile(user:string,role:'teacher'|'student',id:string) {
   const access=role==='teacher'?'EXISTS (SELECT FROM teaching_assignments ta WHERE ta.assignment_id=a.id AND ta.teacher_id=$2)':'s.student_id=$2';
-  return (await db.query<{name:string;contents:Buffer}>(`SELECT f.name,f.contents ${courseTables}
+  return (await db.query<{name:string;contents:Buffer}>(`SELECT f.name,f.contents ${assignmentTables}
     JOIN homework_tasks t ON t.assignment_id=a.id JOIN homework_submissions s ON s.task_id=t.id
     JOIN group_memberships m ON m.group_id=g.id AND m.user_id=s.student_id AND m.revoked_at IS NULL
-    JOIN homework_files f ON f.submission_id=s.id WHERE ${courseActive} AND f.id=$1 AND ${access}`,[id,user])).rows[0];
+    JOIN homework_files f ON f.submission_id=s.id WHERE ${activeAssignment} AND f.id=$1 AND ${access}`,[id,user])).rows[0];
 }

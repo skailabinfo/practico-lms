@@ -1,12 +1,25 @@
 ---
-import type { PublicQuestion } from '@/server/quiz.ts';
-interface Props { questions: PublicQuestion[]; answers?: Record<string,string>; invalid?: boolean }
+import type { PublicQuestion, QuizAnswers } from '@/server/quiz.ts';
+import { quizLimits } from '@/lib/quiz-format.ts';
+interface Props { questions: PublicQuestion[]; answers?: QuizAnswers; invalid?: boolean }
 const { questions, answers = {}, invalid } = Astro.props;
 ---
-{questions.map((question,number) => <fieldset class="stack-small" aria-describedby={invalid ? 'form-error' : undefined}>
-  <legend>{number+1}. {question.prompt}</legend>
-  {question.options.map(option => <label class="option">
-    <input type="radio" name={`answer-${question.id}`} value={option.id} checked={answers[question.id] === option.id} required />
-    {option.text}
-  </label>)}
-</fieldset>)}
+{questions.map((question,number) => {
+  const answer = answers[question.id];
+  const selected = Array.isArray(answer) ? answer : [answer];
+  const multiple = question.kind === 'multiple';
+  return <fieldset class="stack-small" aria-describedby={invalid ? 'form-error' : undefined}>
+    <legend>{number+1}. {question.prompt}</legend>
+    {question.points && <p class="hint">Баллы за вопрос · {question.points}</p>}
+    {question.kind === 'text' ? <label class="field">
+      <span>Ваш ответ</span>
+      <input name={'answer-'+question.id} value={typeof answer === 'string' ? answer : ''} maxlength={quizLimits.answer} required />
+    </label> : <>
+      {multiple && <p class="hint">Выберите все подходящие варианты.</p>}
+      {question.options.map(option => <label class="option quiz-answer-option">
+        <input type={multiple ? 'checkbox' : 'radio'} name={'answer-'+question.id} value={option.id} checked={selected.includes(option.id)} required={!multiple} />
+        {option.text}
+      </label>)}
+    </>}
+  </fieldset>;
+})}

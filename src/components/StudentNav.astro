@@ -1,5 +1,5 @@
 ---
-import { ClipboardList, CalendarDays, MessagesSquare, Sparkles, Check, ChevronDown, BookOpen, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
+import { ClipboardList, ListTodo, MessageSquareText, CalendarDays, MessagesSquare, Sparkles, Check, ChevronDown, BookOpen, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
 import type { Assignment, CourseOption, LessonRow, StudentMeeting } from '@/server/student.ts';
 import WorkshopLink from './WorkshopLink.astro';
 import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
@@ -45,6 +45,12 @@ const base = course && `/courses/${course.id}`;
     </a></li>
     <li><a class="study-link" href={base+'/homework'} aria-current={path === base+'/homework' ? 'page' : path.startsWith(base+'/homework/') ? 'location' : undefined}>
       <ClipboardList size={19} aria-hidden="true" /> Домашние задания
+    </a></li>
+    <li><a class="study-link" href={base+'/tests'} aria-current={path === base+'/tests' ? 'page' : path.startsWith(base+'/tests/') ? 'location' : undefined}>
+      <ListTodo size={19} aria-hidden="true" /> Тесты
+    </a></li>
+    <li><a class="study-link" href={base+'/feedback'} aria-current={path === base+'/feedback' ? 'page' : undefined}>
+      <MessageSquareText size={19} aria-hidden="true" /> Обратная связь
     </a></li>
     <li class="program-branch">
       <a class="study-link" href={base} aria-current={path === base ? 'page' : currentLessonId ? 'location' : undefined}>

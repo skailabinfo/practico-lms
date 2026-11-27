@@ -1,0 +1,53 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft } from 'lucide-react';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import FeedbackList from '@/components/FeedbackList.astro';
+import Shell from '@/layouts/Shell.astro';
+import { teachingCourse } from '@/server/teaching.ts';
+import { addTeacherFeedback, feedbackStudent, studentFeedback } from '@/server/feedback.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const {assignmentId,studentId} = Astro.params;
+if (!isUuid(assignmentId) || !isUuid(studentId)) return inaccessible();
+const teacher = Astro.locals.user!.id;
+const course = await teachingCourse(teacher,assignmentId);
+if (!course) return inaccessible();
+const student = await feedbackStudent(course.id,studentId);
+if (!student) return inaccessible();
+const base = '/teacher/'+course.id+'/students';
+const path = base+'/'+student.id;
+let issue: FormIssue | undefined;
+let form = new FormData();
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const result = await runForm(async () => {
+    const id = await addTeacherFeedback(teacher,course.id,student.id,form);
+    return id ? seeOther(path+'?sent=1#feedback-'+id) : inaccessible();
+  },error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const messages = await studentFeedback(course.id,student.id);
+---
+<Shell title={student.name}>
+  <div class="container page teacher-feedback-page">
+    <a class="crumb" href={base}><ArrowLeft size={16} aria-hidden="true"/> Участники группы</a>
+    <header class="page-heading"><h1>{student.name}</h1><p>{course.title} · {course.group_name}</p><p>{student.email}</p></header>
+    <Notice message={Astro.request.method === 'GET' && Astro.url.searchParams.has('sent') ? 'Комментарий доступен участнику.' : undefined} />
+    <div class="grid-main">
+      <section class="panel stack"><h2>Обратная связь</h2><FeedbackList {messages} homeworkBase={'/teacher/'+course.id+'/'} /></section>
+      <form class="panel form" method="post" action={path}>
+        <h2>Новый комментарий</h2>
+        <p class="muted">Участник увидит его в кабинете этого курса.</p>
+        <Notice message={issue?.message} error />
+        <input type="hidden" name="request_id" value={field(form,'request_id') || randomUUID()} />
+        <Field name="subject" label="Тема" max={160} value={field(form,'subject')} required issue={issue} />
+        <Field name="message" label="Комментарий" rows={6} max={8000} value={field(form,'message')} required issue={issue} />
+        <button class="button" type="submit">Отправить участнику</button>
+      </form>
+    </div>
+  </div>
+</Shell>

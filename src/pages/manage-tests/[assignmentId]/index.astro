@@ -1,0 +1,36 @@
+---
+import { ArrowLeft, ChevronRight, Plus } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import TeacherCourseNav from '@/components/TeacherCourseNav.astro';
+import { testCourse, testList, testStateLabel } from '@/server/course-tests.ts';
+import { inaccessible } from '@/server/http.ts';
+import { isUuid } from '@/server/validation.ts';
+
+const {assignmentId} = Astro.params;
+const actor = Astro.locals.user!;
+if (!isUuid(assignmentId)) return inaccessible();
+const course = await testCourse(actor,assignmentId);
+if (!course) return inaccessible();
+const teacher = actor.role === 'teacher';
+const path = '/manage-tests/'+course.id;
+const tests = await testList(course.id);
+---
+<Shell title="Тесты группы">
+  <div class="container page">
+    <a class="crumb" href={teacher ? '/teacher' : '/admin/courses/'+course.course_id+'/tests'}><ArrowLeft size={16} aria-hidden="true"/>
+      {teacher ? 'Мои группы' : 'Тесты по группам'}
+    </a>
+    <header class="page-heading"><h1>{course.group_name}</h1><p>{course.title}</p></header>
+    {teacher && <TeacherCourseNav assignment={course.id} active="tests" />}
+    <section class="panel reading stack">
+      <div class="toolbar"><h2>Тесты</h2><a class="button secondary" href={path+'/new'}><Plus size={16} aria-hidden="true"/> Создать тест</a></div>
+      {tests.length ? <ul class="list">
+        {tests.map(test => <li><a class="course-choice" href={path+'/'+test.id}>
+          <span><strong>{test.title}</strong><small>{test.version ? testStateLabel[test.state] + ' · Редакция '+test.version : 'Черновик'}
+            {test.version && test.has_changes && ' · Есть черновик'}</small></span>
+          <ChevronRight size={16} aria-hidden="true"/>
+        </a></li>)}
+      </ul> : <p class="muted">Тестов в этой группе пока нет.</p>}
+    </section>
+  </div>
+</Shell>

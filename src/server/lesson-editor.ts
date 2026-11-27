@@ -1,7 +1,7 @@
 import type { Course } from './admin.ts';
 import { db, transaction } from './db.ts';
 import { readNotes, readNotesFormat, type NotesFormat } from './notes.ts';
-import { buildQuiz, quizDraft, type QuizDraft, type QuizQuestion } from './quiz.ts';
+import { appendQuiz, buildQuiz, checkQuizSize, draftFromQuiz, quizDraft, type QuizDraft, type QuizQuestion } from './quiz.ts';
 import { FieldError, field, readText, youtubeId } from './validation.ts';
 
 export type LessonDraft = { title: string; video: string; notes: string; notesFormat: NotesFormat; quiz: QuizDraft[] };
@@ -38,12 +38,7 @@ export async function getLessonEditor(courseId: string, lessonId: string | null)
     title:row.published_title ?? '',
     video:row.video_id ? `https://www.youtube.com/watch?v=${row.video_id}` : '',
     notes:row.published_notes ?? '', notesFormat:row.published_notes_format ?? 'markdown',
-    quiz:(row.published_quiz ?? []).map(question => ({
-      prompt:question.prompt,
-      options:question.options.map(option => option.text),
-      correct:String(question.options.findIndex(option => option.id === question.correctId)),
-      explanation:question.explanation,
-    })),
+    quiz:draftFromQuiz(row.published_quiz ?? []),
   };
   return { course, version:row.version, hasDraft:Boolean(row.edit_token), editToken:row.edit_token ?? row.published_revision_id ?? '', content };
 }
@@ -55,12 +50,7 @@ export function lessonForm(content: LessonDraft, editToken: string) {
   form.set('notes_format',content.notesFormat);
   form.set('notes',content.notes);
   form.set('edit_token',editToken);
-  content.quiz.forEach((item,index) => {
-    form.append('question',item.prompt);
-    for (const option of item.options) form.append(`options-${index}`,option);
-    form.set(`correct-${index}`,item.correct);
-    form.set(`explanation-${index}`,item.explanation);
-  });
+  appendQuiz(form,content.quiz);
   return form;
 }
 
@@ -70,7 +60,7 @@ function validateLesson(form: FormData, publish: boolean) {
   const video = readText(form,'video','Ссылка на YouTube',600,false);
   const format = readNotesFormat(field(form,'notes_format'));
   const notes = readNotes(draft.notes,format);
-  if (draft.quiz.length > 20) throw new FieldError('Добавьте до 20 вопросов.', 'quiz');
+  checkQuizSize(draft.quiz);
   const quiz = publish ? buildQuiz(draft.quiz) : [];
   const videoId = publish ? youtubeId(video) : null;
   return { title, video, notes, format, quiz, videoId, draft };

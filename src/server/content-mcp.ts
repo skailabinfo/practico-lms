@@ -10,17 +10,34 @@ import { db } from './db.ts';
 import { authoringGuide, authoringInstructions, notesGuidance } from './lesson-authoring.ts';
 import { getLessonEditor, lessonForm, writeLesson, type LessonDraft } from './lesson-editor.ts';
 import { maxNotesLength } from './notes.ts';
+import { quizLimits, type QuizDraft } from '../lib/quiz-format.ts';
+import { buildQuiz } from './quiz.ts';
 import { FieldError, youtubeId } from './validation.ts';
 
 const courseId = z.uuid();
 const lessonKey = { courseId, lessonId:z.uuid() };
 const title = z.string().trim().min(1).max(160);
+const answerText = z.string().trim().min(1).max(quizLimits.answer);
+const correctIndex = z.number().int().min(0).max(quizLimits.choices-1);
 const question = z.strictObject({
-  prompt:z.string().trim().min(1).max(500),
-  options:z.array(z.string().trim().min(1).max(240)).min(2).max(4),
-  correctIndex:z.number().int().nonnegative().describe('Индекс правильного ответа, начиная с 0'),
-  explanation:z.string().max(1200).default(''),
-}).refine(item => item.correctIndex < item.options.length, 'Выберите один из вариантов ответа');
+  prompt:z.string().trim().min(1).max(quizLimits.prompt),
+  kind:z.enum(['single','multiple','boolean','text']).optional().describe('По умолчанию single'),
+  options:z.array(answerText).min(2).max(quizLimits.choices).optional(),
+  correctIndex:correctIndex.optional().describe('Индекс с нуля для single. Для boolean 0 означает верно, 1 означает неверно'),
+  correctIndices:z.array(correctIndex).min(2).max(quizLimits.choices).optional().describe('Для multiple укажите индексы всех правильных вариантов'),
+  accepted:z.array(answerText).min(1).max(quizLimits.choices).optional().describe('Для text укажите допустимые короткие ответы'),
+  points:z.number().int().min(1).max(quizLimits.points).optional(),
+  explanation:z.string().max(quizLimits.explanation).default(''),
+});
+function fromMcpQuestion({prompt,kind,options,correctIndex,correctIndices,accepted,points,explanation}:z.infer<typeof question>):QuizDraft {
+  return {prompt,kind,options:options ?? [],correct:correctIndex === undefined ? '' : String(correctIndex),
+    correctChoices:correctIndices?.map(String),accepted,points,explanation};
+}
+function toMcpQuestion({correct,correctChoices,...item}:QuizDraft) {
+  if (item.kind === 'multiple') return {...item,correctIndices:(correctChoices ?? []).map(Number)};
+  if (item.kind === 'text') return item;
+  return {...item,correctIndex:correct === '' ? null : Number(correct)};
+}
 const changes = z.strictObject({
   title:title.optional(),
   video:z.string().trim().max(600).optional().describe('Ссылка на YouTube. Пустая строка удаляет видео'),
@@ -28,15 +45,17 @@ const changes = z.strictObject({
     z.strictObject({format:z.literal('markdown'), content:z.string().max(maxNotesLength.markdown)}),
     z.strictObject({format:z.literal('html'), content:z.string().max(maxNotesLength.html)}),
   ]).optional().describe(notesGuidance),
-  quiz:z.array(question).max(20).optional().describe('Полный новый квиз. Пустой список очищает квиз'),
+  quiz:z.array(question).max(quizLimits.questions).optional().describe('Полный новый квиз. Пустой список очищает квиз'),
 });
 type Changes = z.infer<typeof changes>;
 function mergeLesson(previous: LessonDraft, patch: Changes): LessonDraft {
   if (patch.video !== undefined) youtubeId(patch.video);
+  const quiz = patch.quiz?.map(fromMcpQuestion);
+  if (quiz) buildQuiz(quiz);
   return {
     title:patch.title ?? previous.title, video:patch.video ?? previous.video,
     notesFormat:patch.notes?.format ?? previous.notesFormat, notes:patch.notes?.content ?? previous.notes,
-    quiz:patch.quiz?.map(item => ({prompt:item.prompt,options:item.options,correct:String(item.correctIndex),explanation:item.explanation})) ?? previous.quiz,
+    quiz:quiz ?? previous.quiz,
   };
 }
 const previewUrl = (course:string, lesson:string) => origin + '/admin/courses/' + course + '/lessons/' + lesson + '/preview';
@@ -78,7 +97,7 @@ const buildTransport = (includeMail:boolean) => createMcpHandler(() => {
     const {content} = editor;
     return {courseId,lessonId, editToken:editor.editToken, hasDraft:editor.hasDraft, publishedVersion:editor.version,
       title:content.title, video:content.video, notes:{format:content.notesFormat,content:content.notes},
-      quiz:content.quiz.map(({correct,...item}) => ({...item,correctIndex:correct === '' ? null : Number(correct)})),
+      quiz:content.quiz.map(toMcpQuestion),
       previewUrl:editor.hasDraft ? previewUrl(courseId,lessonId) : null};
   }));
   server.registerTool('create_lesson', {

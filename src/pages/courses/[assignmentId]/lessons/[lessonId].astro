@@ -4,11 +4,13 @@ import StudentLayout from '@/layouts/StudentLayout.astro';
 import Notice from '@/components/Notice.astro';
 import LessonMaterials from '@/components/LessonMaterials.astro';
 import MaterialMark from '@/components/MaterialMark.astro';
+import QuizReview from '@/components/QuizReview.astro';
 import QuizQuestions from '@/components/QuizQuestions.astro';
 import WorkshopLink from '@/components/WorkshopLink.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { lessonViews } from '@/server/lesson-views.ts';
 import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
+import { readQuizAnswers, type QuizAnswers } from '@/server/quiz.ts';
 import { field, isUuid } from '@/server/validation.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -18,7 +20,7 @@ const userId = Astro.locals.user!.id;
 const base = `/courses/${assignmentId}`;
 const path = `${base}/lessons/${lessonId}`;
 let issue: FormIssue | undefined;
-let answers: Record<string,string> = {};
+let answers: QuizAnswers = {};
 let submissionId = randomUUID() as string;
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -34,7 +36,7 @@ if (Astro.request.method === 'POST') {
     }
     if (action !== 'quiz') return inaccessible();
     submissionId = field(form,'submission_id');
-    answers = Object.fromEntries([...form].filter(([key]) => key.startsWith('answer-')).map(([key,value]) => [key.slice(7),String(value)]));
+    answers = readQuizAnswers(form);
     const attempt = await submitQuiz(userId,assignmentId,lessonId,field(form,'revision_id'),submissionId,answers);
     return attempt ? seeOther(`${path}?result=${attempt}#result`) : inaccessible();
   }, error => { issue = error; });
@@ -91,13 +93,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
               <p class="result-score">{result.score} из {result.maximum}</p>
               <p class="hint">Редакция {result.version}</p>
             </div>
-            <ol class="list">
-              {result.items.map(item => <li class="stack-small">
-                <strong>{item.prompt}</strong>
-                <p>{item.correct ? 'Верно.' : `Правильный ответ: ${item.correctText}.`}</p>
-                {item.explanation && <p class="muted">{item.explanation}</p>}
-              </li>)}
-            </ol>
+            <QuizReview items={result.items} />
             <div class="actions">
               <a class="button secondary" href={base}>К программе курса</a>
               {content.quiz.length > 0 && <a class="button quiet" href={viewPath('quiz')}>Пройти квиз еще раз</a>}
@@ -106,7 +102,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
           {content.quiz.length > 0 && !result && <section class="stack quiz" id="quiz">
             <div class="stack-small">
               <h2>Квиз урока</h2>
-              <p class="muted">Выберите один ответ на каждый вопрос.</p>
+              <p class="muted">Ответьте на все вопросы.</p>
             </div>
             <form method="post" action={path} class="form">
               <Notice message={issue?.message} error />

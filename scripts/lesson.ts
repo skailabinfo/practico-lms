@@ -4,7 +4,8 @@ import { getCourse, listCourses } from '../src/server/admin.ts';
 import { origin } from '../src/server/config.ts';
 import { db } from '../src/server/db.ts';
 import { getLessonEditor, lessonForm, reviewLesson, writeLesson } from '../src/server/lesson-editor.ts';
-import type { QuizDraft } from '../src/server/quiz.ts';
+import { z } from 'zod';
+import { quizLimits } from '../src/lib/quiz-format.ts';
 import { FieldError, isUuid } from '../src/server/validation.ts';
 
 function record(value: unknown): Record<string,unknown> {
@@ -17,21 +18,20 @@ function string(value: unknown, field: string) {
   return value;
 }
 
-function questions(value: unknown): QuizDraft[] {
-  if (!Array.isArray(value) || value.length > 20) throw new FieldError('В квизе должно быть до 20 вопросов.', 'quiz');
-  return value.map(item => {
-    const draft = record(item);
-    const options = draft.options;
-    if (!Array.isArray(options) || options.length < 2 || options.length > 4) {
-      throw new FieldError('У каждого вопроса должно быть от 2 до 4 вариантов ответа.', 'quiz');
-    }
-    return {
-      prompt:string(draft.prompt,'prompt'),
-      options:options.map(option => string(option,'options')),
-      correct:string(draft.correct,'correct'),
-      explanation:draft.explanation === undefined ? '' : string(draft.explanation,'explanation'),
-    };
-  });
+const drafts = z.array(z.object({
+  prompt:z.string().min(1).max(quizLimits.prompt),
+  kind:z.enum(['single','multiple','boolean','text']).optional(),
+  options:z.array(z.string().max(quizLimits.answer)).max(quizLimits.choices).default([]),
+  correct:z.string().default(''),
+  correctChoices:z.array(z.string()).max(quizLimits.choices).optional(),
+  accepted:z.array(z.string().max(quizLimits.answer)).max(quizLimits.choices).optional(),
+  explanation:z.string().max(quizLimits.explanation).default(''),
+  points:z.number().int().min(1).max(quizLimits.points).optional(),
+})).max(quizLimits.questions);
+function questions(value: unknown) {
+  const result = drafts.safeParse(value);
+  if (!result.success) throw new FieldError('Проверьте структуру и ограничения вопросов.','quiz');
+  return result.data;
 }
 
 const [command,courseId,argument,lessonId] = process.argv.slice(2);

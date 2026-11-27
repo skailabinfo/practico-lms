@@ -158,7 +158,22 @@ try {
   const published = await data('get_lesson',key);
   assert.equal(published.publishedVersion,1);
   assert.equal(published.previewUrl,null);
-  await data('update_lesson',{...key,editToken:published.editToken,changes:{quiz:[]}});
+  const advanced = [
+    {kind:'multiple',prompt:'Четные числа',options:['2','3','4'],correctIndices:[0,2],points:2},
+    {kind:'boolean',prompt:'Равны ли два и три?',correctIndex:1},
+    {kind:'text',prompt:'Столица России',accepted:['Москва','Город Москва'],points:3},
+  ];
+  const mixed = await data('update_lesson',{...key,editToken:published.editToken,changes:{quiz:advanced}});
+  const mixedQuiz = (await data('get_lesson',key)).quiz;
+  assert.deepEqual(mixedQuiz[0].correctIndices,advanced[0].correctIndices);
+  assert.equal(mixedQuiz[1].correctIndex,1);
+  assert.deepEqual(mixedQuiz[2].accepted,advanced[2].accepted);
+  assert.equal(mixedQuiz[2].points,3);
+  assert.equal((await page.goto(mixed.previewUrl+'?view=quiz')).status(),200);
+  await page.getByRole('checkbox',{name:'4',exact:true}).waitFor();
+  await page.getByRole('radio',{name:'Неверно',exact:true}).waitFor();
+  await page.getByLabel('Ваш ответ',{exact:true}).waitFor();
+  await data('update_lesson',{...key,editToken:mixed.editToken,changes:{quiz:[]}});
   const revision = await db.query('SELECT r.quiz FROM lesson_revisions r JOIN lessons l ON l.published_revision_id=r.id WHERE l.id=$1',[lessonId]);
   assert.equal(revision.rows[0].quiz.length,1);
   assert.equal((await data('get_lesson',key)).quiz.length,0);

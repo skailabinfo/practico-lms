@@ -1,0 +1,53 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import TeachingPicker from '@/components/TeachingPicker.astro';
+import { db } from '@/server/db.ts';
+import { assignmentSnapshot, teachingOptions } from '@/server/teaching.ts';
+import { saveTeachingAssignments } from '@/server/team.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const {teacherId} = Astro.params;
+if (!isUuid(teacherId)) return inaccessible();
+const {rows:[teacher]} = await db.query<{name:string;email:string;activated_at:Date|null}>(
+  `SELECT name,email,activated_at FROM "user" WHERE id=$1 AND role='teacher'`,[teacherId],
+);
+if (!teacher) return inaccessible();
+const path = '/admin/team/'+teacherId;
+let issue: FormIssue | undefined;
+let form: FormData | undefined;
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const result = await runForm(async () => {
+    if (!await saveTeachingAssignments(teacherId,form!)) return inaccessible();
+    return seeOther(path+'?saved=1');
+  },error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = issue?.field === 'before' ? 409 : 400;
+}
+const options = await teachingOptions(teacherId);
+const current = options.filter(option => option.selected).map(option => option.id);
+const selected = form ? form.getAll('assignment').map(String) : current;
+---
+<Shell title={teacher.name}>
+  <div class="container page">
+    <a class="crumb" href="/admin/team"><ArrowLeft size={16} aria-hidden="true"/> Команда</a>
+    <header class="page-heading">
+      <h1>{teacher.name}</h1>
+      <p>{teacher.email} · {teacher.activated_at ? 'Аккаунт активирован' : 'Ожидает активации'}</p>
+    </header>
+    <form class="panel reading form" method="post" action={path}>
+      <h2>Доступ к курсам и группам</h2>
+      <Notice message={issue?.message} error />
+      <Notice message={!issue && Astro.url.searchParams.has('saved') ? 'Доступы обновлены.' : undefined} />
+      <input type="hidden" name="before" value={form ? field(form,'before') : assignmentSnapshot(current)} />
+      <TeachingPicker {options} {selected} />
+      <div class="actions">
+        {issue?.field === 'before' ? <a class="button secondary" href={path}>Обновить список назначений</a> :
+          <button class="button" type="submit">Сохранить доступы</button>}
+      </div>
+    </form>
+  </div>
+</Shell>
