@@ -104,14 +104,15 @@ export async function writeLesson(courseId: string, lessonId: string | null, for
     }
 
     if (!publish) {
-      await connection.query(
+      const { rows: [saved] } = await connection.query<{ id: string; editToken: string }>(
         `INSERT INTO lesson_drafts (lesson_id,title,video_url,notes,notes_format,quiz) VALUES ($1,$2,$3,$4,$5,$6)
          ON CONFLICT (lesson_id) DO UPDATE SET title=EXCLUDED.title,video_url=EXCLUDED.video_url,notes=EXCLUDED.notes,
             notes_format=EXCLUDED.notes_format,
-            quiz=EXCLUDED.quiz,edit_token=gen_random_uuid(),updated_at=now()`,
+            quiz=EXCLUDED.quiz,edit_token=gen_random_uuid(),updated_at=now()
+         RETURNING lesson_id AS id, edit_token AS "editToken"`,
         [id,title,video,notes,format,JSON.stringify(draft.quiz)],
       );
-      return id;
+      return saved;
     }
 
     const { rows: [revision] } = await connection.query<{ id: string }>(
@@ -121,6 +122,6 @@ export async function writeLesson(courseId: string, lessonId: string | null, for
     );
     await connection.query('UPDATE lessons SET published_revision_id=$2 WHERE id=$1', [id,revision.id]);
     await connection.query('DELETE FROM lesson_drafts WHERE lesson_id=$1', [id]);
-    return id;
+    return {id,editToken:revision.id};
   });
 }

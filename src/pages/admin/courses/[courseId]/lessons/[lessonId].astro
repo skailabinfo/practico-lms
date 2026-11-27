@@ -37,7 +37,7 @@ if (Astro.request.method === 'POST') {
     const format = readNotesFormat(field(form,'notes_format'));
     html = renderNotes(readNotes(content.notes,format),format);
     if (previewMode) return new Response(null);
-    const id = await writeLesson(courseId,lessonId,form,action === 'publish');
+    const {id} = await writeLesson(courseId,lessonId,form,action === 'publish');
     return seeOther(action === 'publish' ? `${coursePath}?published=lesson` : `${editorPath}/${id}?saved=draft`);
   }, error => { issue = error; });
   if (result && !previewMode) return result;

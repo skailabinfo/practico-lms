@@ -100,25 +100,43 @@ try {
   await client.connect(new StreamableHTTPClientTransport(new URL(resource),{
     requestInit:{headers:{Authorization:'Bearer ' + refreshed.access_token}},
   }));
-  const tools = (await client.listTools()).tools.map(tool => tool.name).sort();
-  assert.deepEqual(tools,['create_course','create_lesson','get_lesson','list_courses','list_lessons','update_lesson']);
+  assert.match(client.getInstructions(),/get_authoring_guide/);
+  const {tools} = await client.listTools();
+  assert.deepEqual(tools.map(tool => tool.name).sort(),['create_course','create_lesson','get_authoring_guide','get_lesson','list_courses','list_lessons','update_lesson']);
+  assert.equal(tools.find(tool => tool.name === 'get_authoring_guide').annotations.readOnlyHint,true);
+  for (const name of ['create_lesson','update_lesson']) {
+    assert.match(tools.find(tool => tool.name === name).description,/get_authoring_guide/);
+  }
   const call = (name,args) => client.callTool({name,arguments:args});
   async function data(name,args) {
     const reply = await call(name,args);
     assert.ok(!reply.isError,reply.content[0].text);
     return JSON.parse(reply.content[0].text);
   }
+  const guide = await data('get_authoring_guide',{});
+  assert.equal(guide.notes.markdown.maxLength,40000);
+  assert.equal(guide.notes.html.maxLength,160000);
   const {courseId,status} = await data('create_course',{title:'Проверка MCP'});
   assert.equal(status,'draft');
   assert.ok((await data('list_courses',{})).some(row => row.id === courseId));
-  const {lessonId,previewUrl} = await data('create_lesson',{courseId,title:'Первый урок',video:'https://youtu.be/dQw4w9WgXcQ',
+  const created = await data('create_lesson',{courseId,title:'Первый урок',video:'https://youtu.be/dQw4w9WgXcQ',
     notes:{format:'markdown',content:'# Практика'},quiz:[{prompt:'Сколько?',options:['Один','Два'],correctIndex:1}]});
+  const {lessonId,previewUrl} = created;
+  assert.equal(created.status,'draft');
   assert.equal((await data('list_lessons',{courseId}))[0].id,lessonId);
   const key = {courseId,lessonId};
   const draft = await data('get_lesson',key);
-  await data('update_lesson',{...key,editToken:draft.editToken,changes:{notes:{format:'html',content:'<h2>Практика</h2>'}}});
+  assert.equal(draft.editToken,created.editToken);
+  for (const format of ['markdown','html']) {
+    const tooLong = {format,content:'а'.repeat(guide.notes[format].maxLength + 1)};
+    assert.ok((await call('update_lesson',{...key,editToken:draft.editToken,changes:{notes:tooLong}})).isError);
+  }
+  const notes = {format:'html',content:guide.notes.html.template.replace('Тема занятия','План эксперимента')};
+  const saved = await data('update_lesson',{...key,editToken:draft.editToken,changes:{notes}});
   const edited = await data('get_lesson',key);
-  assert.equal(edited.notes.format,'html');
+  assert.deepEqual(edited.notes,notes);
+  assert.equal(edited.editToken,saved.editToken);
+  assert.notEqual(saved.editToken,created.editToken);
   assert.equal(edited.video,draft.video);
   assert.deepEqual(edited.quiz,draft.quiz);
   assert.equal(edited.publishedVersion,null);
@@ -129,7 +147,13 @@ try {
   assert.ok(badQuiz.isError);
   assert.equal((await page.goto(previewUrl)).status(),200);
   await page.getByRole('heading',{name:'Первый урок',exact:true}).first().waitFor();
-  console.log('MCP client: six tools, draft course and lesson, YouTube, quiz, Markdown to HTML, preview and edit conflict passed');
+  const handout = page.frameLocator('iframe[title="HTML-конспект"]');
+  await handout.getByRole('heading',{name:'План эксперимента'}).waitFor();
+  const panelColor = await handout.locator('aside').evaluate(node => node.ownerDocument.defaultView.getComputedStyle(node).backgroundColor);
+  assert.equal(panelColor,'rgb(233, 241, 252)');
+  await handout.getByText('Проверить себя',{exact:true}).click();
+  assert.ok(await handout.getByText('Разбор решения.').isVisible());
+  console.log('MCP guide discovery, format limits, draft readback, styled HTML preview, quiz, video and edit conflict passed');
   await page.getByRole('button',{name:'Одобрить и опубликовать'}).click();
   const published = await data('get_lesson',key);
   assert.equal(published.publishedVersion,1);

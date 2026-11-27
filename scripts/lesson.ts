@@ -67,7 +67,7 @@ try {
         content.notes = await readFile(notesFile,'utf8');
       }
       reviewLesson(content);
-      const id = await writeLesson(courseId,lessonId ?? null,lessonForm(content,token),false);
+      const {id} = await writeLesson(courseId,lessonId ?? null,lessonForm(content,token),false);
       const preview = new URL(`/admin/courses/${courseId}/lessons/${id}/preview`,origin);
       const materials = [
         ...(content.video ? ['Видео'] : []),

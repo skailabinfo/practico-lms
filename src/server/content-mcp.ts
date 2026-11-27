@@ -5,6 +5,7 @@ import { auth, contentScope, mcpResource } from './auth.ts';
 import { createCourse, getCourse, listCourses } from './admin.ts';
 import { origin } from './config.ts';
 import { db } from './db.ts';
+import { authoringGuide, authoringInstructions, notesGuidance } from './lesson-authoring.ts';
 import { getLessonEditor, lessonForm, writeLesson, type LessonDraft } from './lesson-editor.ts';
 import { maxNotesLength } from './notes.ts';
 import { FieldError, youtubeId } from './validation.ts';
@@ -21,7 +22,10 @@ const question = z.strictObject({
 const changes = z.strictObject({
   title:title.optional(),
   video:z.string().trim().max(600).optional().describe('Ссылка на YouTube. Пустая строка удаляет видео'),
-  notes:z.strictObject({ format:z.enum(['html','markdown']), content:z.string().max(maxNotesLength.html) }).optional(),
+  notes:z.discriminatedUnion('format', [
+    z.strictObject({format:z.literal('markdown'), content:z.string().max(maxNotesLength.markdown)}),
+    z.strictObject({format:z.literal('html'), content:z.string().max(maxNotesLength.html)}),
+  ]).optional().describe(notesGuidance),
   quiz:z.array(question).max(20).optional().describe('Полный новый квиз. Пустой список очищает квиз'),
 });
 type Changes = z.infer<typeof changes>;
@@ -49,7 +53,11 @@ const authMetadata = { securitySchemes:[{type:'oauth2',scopes:[contentScope]}] }
 const read = { readOnlyHint:true, destructiveHint:false, openWorldHint:false };
 const write = { readOnlyHint:false, destructiveHint:false, openWorldHint:false };
 const transport = createMcpHandler(() => {
-  const server = new McpServer({name:'practico-lms',version:'1.0.0'});
+  const server = new McpServer({name:'practico-lms',version:'1.1.0'}, {instructions:authoringInstructions});
+  server.registerTool('get_authoring_guide', {
+    description:'Перед созданием или правкой материала получи правила конспектов Practico, фирменный HTML/CSS-шаблон, ограничения медиа и порядок проверки черновика.',
+    inputSchema:z.strictObject({}), _meta:authMetadata, annotations:read,
+  }, () => toolResult(async () => authoringGuide));
   server.registerTool('list_courses', {
     description:'Найти курсы Practico и их идентификаторы.', inputSchema:z.object({}), _meta:authMetadata, annotations:read,
   }, () => toolResult(() => listCourses()));
@@ -82,24 +90,24 @@ const transport = createMcpHandler(() => {
       previewUrl:editor.hasDraft ? previewUrl(courseId,lessonId) : null};
   }));
   server.registerTool('create_lesson', {
-    description:'Добавить черновик урока и получить ссылку на предпросмотр в кабинете администратора.',
+    description:'Создать черновик урока с подготовленными материалами. Перед версткой вызови get_authoring_guide. После записи проверь содержимое через get_lesson и верни previewUrl для одобрения.',
     inputSchema:changes.extend({courseId,title}), _meta:authMetadata, annotations:write,
   }, ({courseId,...patch}) => toolResult(async () => {
     const editor = await getLessonEditor(courseId,null);
     if (!editor) throw new FieldError('Курс недоступен.');
-    const id = await writeLesson(courseId,null,lessonForm(mergeLesson(editor.content,patch),''),false);
-    return {courseId,lessonId:id,previewUrl:previewUrl(courseId,id)};
+    const {id,editToken} = await writeLesson(courseId,null,lessonForm(mergeLesson(editor.content,patch),''),false);
+    return {courseId,lessonId:id,editToken,status:'draft',previewUrl:previewUrl(courseId,id)};
   }));
   server.registerTool('update_lesson', {
-    description:'Сохранить только указанные поля в черновик. Сначала получите editToken через get_lesson. Передайте весь квиз, если меняете вопросы.',
+    description:'Сохранить измененные поля в черновик. Для конспекта используй get_authoring_guide. Прочитай get_lesson для текущего editToken. При правке квиза передай его целиком. После записи сверь версию через get_lesson и верни previewUrl.',
     inputSchema:z.strictObject({...lessonKey,editToken:z.string().max(36),changes}), _meta:authMetadata, annotations:{...write,destructiveHint:true},
   }, ({courseId,lessonId,editToken,changes}) => toolResult(async () => {
     if (Object.keys(changes).length === 0) throw new FieldError('Укажите хотя бы одно изменение.');
     const editor = await getLessonEditor(courseId,lessonId);
     if (!editor) throw new FieldError('Урок недоступен.');
     const updated = mergeLesson(editor.content,changes);
-    await writeLesson(courseId,lessonId,lessonForm(updated,editToken),false);
-    return {courseId,lessonId,previewUrl:previewUrl(courseId,lessonId)};
+    const saved = await writeLesson(courseId,lessonId,lessonForm(updated,editToken),false);
+    return {courseId,lessonId,editToken:saved.editToken,status:'draft',previewUrl:previewUrl(courseId,lessonId)};
   }));
   return server;
 }, {legacy:'stateless'});
