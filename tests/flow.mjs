@@ -397,6 +397,27 @@ try {
     await student.locator('.material-placeholder').getByText('Будет позже',{exact:true}).waitFor();
     assert.equal(await student.getByRole('button',{name:/Отметить|Сдать квиз/}).count(),0);
   }
+  for (const width of [768,320]) {
+    await student.setViewportSize({width,height:800});
+    const mobile = width === 320;
+    if (mobile) await student.getByRole('button',{name:'Открыть навигацию'}).click();
+    const navigation = student.locator(mobile ? '#study-menu' : '.study-sidebar');
+    const pendingRows = navigation.locator('.current-lesson .nav-materials a');
+    await pendingRows.first().waitFor();
+    await student.evaluate(()=>document.fonts.ready);
+    assert.deepEqual(await pendingRows.locator('small').allTextContents(),Array(3).fill('Будет позже'));
+    for (const row of await pendingRows.all()) {
+      assert.ok(await row.evaluate(link=>{
+        const name = link.querySelector('.resource-name').getBoundingClientRect();
+        const status = link.querySelector('small').getBoundingClientRect();
+        const bounds = link.getBoundingClientRect();
+        return name.left >= bounds.left && name.right < status.left && status.right <= bounds.right
+          && Math.abs((name.top + name.bottom) / 2 - (status.top + status.bottom) / 2) < 1;
+      }),`Label and status should fit on one line at ${width}px`);
+    }
+    if (mobile) await navigation.getByRole('button',{name:'Закрыть навигацию'}).click();
+  }
+  await student.setViewportSize({width:1440,height:950});
   assert.equal((await replay(student,secondPath,{action:'complete'})).status(),404);
   assert.equal(await student.locator('.lesson-meeting').count(),0);
   await open(admin,draftPath);

@@ -4,7 +4,7 @@
   --study-edge: clamp(18px, 2.7vw, 44px);
   --study-gap: clamp(16px, 1.5vw, 24px);
   display: grid;
-  grid-template-columns: clamp(248px, 20vw, 304px) minmax(0, 1fr);
+  grid-template-columns: clamp(16.5rem, 20vw, 19rem) minmax(0, 1fr);
   min-height: 100svh;
   background: var(--color-canvas);
 }
@@ -278,15 +278,23 @@
 .outline-lesson small, .nav-materials small { color: var(--color-muted); font-size: .7rem; font-weight: 500; }
 .outline-lesson small { display: flex; align-items: center; min-height: 44px; }
 .outline-lesson > span { grid-column: 1 / -1; text-wrap: balance; }
-.nav-materials small { white-space: nowrap; margin-inline-start: auto; }
+.nav-materials small { white-space: nowrap; }
 .outline-lesson:hover, .nav-outline summary:hover { background: var(--color-canvas); text-decoration: none; }
 .outline-lesson[aria-current] { color: var(--color-ink); font-weight: 700; }
 .current-lesson .outline-lesson small { color: var(--color-action); font-weight: 680; }
 .nav-outline summary { position: absolute; top: 0; right: 0; display: grid; place-items: center; min-height: 44px; width: 44px; border-radius: 8px; cursor: pointer; color: var(--color-muted); }
 .nav-outline summary::-webkit-details-marker, .course-switcher summary::-webkit-details-marker { display: none; }
 .nav-outline details[open] .outline-chevron { transform: rotate(180deg); }
-.nav-materials { margin: 1px 4px 12px 10px; padding-left: 8px; border-left: 1px solid var(--color-line); }
-.nav-materials a { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; padding: 4px 8px; min-height: 36px; border-radius: 6px; color: var(--color-muted); font-size: .8125rem; }
+.nav-materials { container-type: inline-size; margin: 1px 0 12px 8px; padding-inline-start: 4px; border-inline-start: 1px solid var(--color-line); }
+.nav-materials a {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; justify-items: start;
+  gap: 0 6px; padding: 4px 6px; min-height: 36px; border-radius: 6px; color: var(--color-muted); font-size: .8125rem;
+}
+.nav-materials a > :is(small,time,svg) { justify-self: end; }
+@container (width < 10.5rem) {
+  .nav-materials a { grid-template-columns: 1fr; }
+  .nav-materials a > :is(small,time,svg) { justify-self: start; margin-inline-start: 22px; }
+}
 .nav-materials a:hover { background: var(--color-canvas); }
 .nav-materials a[aria-current] { background: var(--color-blue-soft); color: var(--color-action); font-weight: 680; }
 .nav-materials a > svg { color: var(--color-green); flex: none; }
@@ -312,7 +320,7 @@
 .workshop-link { width: fit-content; max-width: 100%; min-height: 44px; flex-wrap: wrap; gap: 2px 12px; font-size: .875rem; }
 .workshop-name { font-weight: 650; }
 .workshop-link time, .workshop-pending { color: var(--color-muted); font-size: .8125rem; }
-.nav-materials .workshop-link { width: 100%; flex-wrap: nowrap; }
+.nav-materials .workshop-link { width: 100%; }
 .workshop-link.is-compact time { white-space: nowrap; font-size: .72rem; }
 .lesson-workshops { display: grid; gap: 4px; padding: 0 2px; }
 .workshop-page { max-width: 900px; }
