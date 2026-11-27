@@ -383,5 +383,3 @@
   .booking-actions { display: grid; }
   .booking-actions .button { width: 100%; }
 }
-
-.student-mcp-examples { margin:0; padding-inline-start:1.3rem; list-style:disc; color:var(--color-muted); }

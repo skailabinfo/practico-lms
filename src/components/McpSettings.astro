@@ -1,50 +1,113 @@
 ---
-import { Cable, Check, Copy, Terminal, MessageCircle, Code, Link as LinkIcon } from 'lucide-react';
+import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy, Link as LinkIcon } from 'lucide-react';
 import { mcpResource, studentMcpResource, studyScope } from '@/server/auth.ts';
-const {connections}=Astro.props as {connections:{name:string}[]};
-const admin=Astro.locals.user?.role==='admin';
-const student=Astro.locals.user?.role==='student';
-const resource=student?studentMcpResource:mcpResource;
-const serverName=student?'practico-study':'practico';
-const scopes=student?studyScope+',offline_access':admin?'content:write,mail:write,offline_access':'content:write,offline_access';
-const tabUrl=(key:string)=>{
-  const params=new URLSearchParams(Astro.url.searchParams);
+import '@/styles/mcp-settings.css';
+
+interface Props { connections: {name:string}[] }
+const { connections } = Astro.props;
+const role = Astro.locals.user?.role;
+const student = role === 'student';
+const resource = student ? studentMcpResource : mcpResource;
+const serverName = student ? 'practico-study' : 'practico';
+const scopes = student ? studyScope + ',offline_access'
+  : role === 'admin' ? 'content:write,mail:write,offline_access' : 'content:write,offline_access';
+
+const clients = [
+  { key:'chatgpt', name:'ChatGPT', logo:'/brand/clients/chatgpt.svg', title:'Подключение к ChatGPT',
+    setup:'Откройте раздел плагинов в ChatGPT. Нажмите «+», выберите Add custom MCP server и укажите название Practico.',
+    finish:'Вставьте адрес в настройки подключения, выберите OAuth и подтвердите доступ в Practico.', command:resource },
+  { key:'codex', name:'Codex', logo:'/brand/clients/codex.png', title:'Подключение к Codex',
+    setup:'Выполните обе команды в терминале с установленным Codex.',
+    finish:'Codex откроет браузер. Войдите в Practico и подтвердите доступ.',
+    command:'codex mcp add '+serverName+' --url '+resource+'\ncodex mcp login '+serverName+' --scopes '+scopes },
+  { key:'claude', name:'Claude Code', logo:'/brand/clients/claude.svg', title:'Подключение к Claude Code',
+    setup:'Выполните команду в терминале с установленным Claude Code.',
+    finish:'Откройте /mcp в Claude Code, выберите '+serverName+' и подтвердите вход в Practico.',
+    command:'claude mcp add --transport http '+serverName+' '+resource },
+  { key:'other', name:'Другой клиент', logo:null, title:'Подключение по адресу',
+    setup:'В настройках клиента добавьте удаленный MCP-сервер. Выберите транспорт Streamable HTTP.',
+    finish:'Вставьте адрес, выберите OAuth и войдите в свой аккаунт Practico.', command:resource },
+];
+const selected = clients.find(client => client.key === Astro.url.searchParams.get('client')) ?? clients[0];
+const address = selected.command === resource;
+const tabUrl = (key:string) => {
+  const params = new URLSearchParams(Astro.url.searchParams);
   params.set('client',key);
   return Astro.url.pathname+'?'+params+'#mcp';
 };
-const clients=[
-  {key:'chatgpt',name:'ChatGPT',icon:MessageCircle,title:'Добавьте приложение в ChatGPT',steps:'В настройках приложений включите режим разработчика, создайте приложение и выберите OAuth. Вставьте адрес сервера и войдите со своим аккаунтом Practico.',command:resource},
-  {key:'codex',name:'Codex',icon:Terminal,title:'Подключите Practico в терминале',steps:'Выполните обе команды. Codex откроет браузер для входа в Practico и подтверждения доступа.',command:'codex mcp add '+serverName+' --url '+resource+'\ncodex mcp login '+serverName+' --scopes '+scopes},
-  {key:'claude',name:'Claude Code',icon:Code,title:'Добавьте сервер в Claude Code',steps:'Выполните команду, затем откройте /mcp в Claude Code. Выберите '+serverName+' и подтвердите вход в браузере.',command:'claude mcp add --transport http '+serverName+' '+resource},
-  {key:'other',name:'Другой клиент',icon:LinkIcon,title:'Подключение по адресу',steps:'Выберите удаленный MCP-сервер с транспортом Streamable HTTP и авторизацией OAuth. Укажите этот адрес и подтвердите доступ в Practico.',command:resource},
-];
-const selected=clients.find(c=>c.key===Astro.url.searchParams.get('client')) ?? clients[0];
-const address=selected.command===resource;
-const ClientIcon=selected.icon;
 ---
-<section class="panel stack mcp-panel" id="mcp">
-  <div class="mcp-pair" aria-hidden="true"><span><img src="/favicon.ico" width="26" height="26" alt=""/></span><Cable size={17}/><span><ClientIcon size={22}/></span></div>
-  <h2>Practico в вашем AI-клиенте</h2>
-  <p class="muted">{student ? 'Подключите чат, чтобы задавать вопросы по конспектам, находить уроки и получать ссылки на ближайшие занятия.' : admin ? 'Создавайте курсы, готовьте уроки и редактируйте шаблоны писем из своего AI-клиента.' : 'Создавайте курсы и готовьте материалы уроков из своего AI-клиента.'}</p>
-  <nav class="client-switch" aria-label="Выбор MCP-клиента">{clients.map(({key,name,icon:Icon})=><a aria-current={key===selected.key?'page':undefined} href={tabUrl(key)}><Icon size={16} aria-hidden="true"/>{name}</a>)}</nav>
-  <div class="mcp-guide stack-small"><h3>{selected.title}</h3><p>{selected.steps}</p>
-    <div class="mcp-code"><label class="sr-only" for="mcp-command">{address?'Адрес MCP-сервера':'Команды подключения'}</label><textarea id="mcp-command" wrap="off" readonly rows={address?1:selected.command.split('\n').length}>{selected.command}</textarea><button class="button quiet" id="copy-command" type="button"><Copy size={16} aria-hidden="true"/> Копировать</button></div>
-    <small role="status" id="copy-result"></small>
-    {selected.key==='chatgpt' && <a class="crumb" href="https://chatgpt.com/settings/plugins-settings" target="_blank" rel="noopener noreferrer">Открыть настройки ChatGPT ↗</a>}
+<section class="panel mcp-panel" id="mcp" aria-labelledby="mcp-title">
+  <header class="mcp-intro">
+    <h2 id="mcp-title">{student ? 'Подключите свой чат' : 'Подключите AI-клиент'}</h2>
+    <p>{student ? 'Находите нужные уроки, задавайте вопросы по конспектам и получайте ссылки на занятия прямо в чате.'
+      : role === 'admin' ? 'Создавайте курсы, готовьте уроки и редактируйте шаблоны писем прямо в своем AI-клиенте.'
+      : 'Создавайте курсы и готовьте материалы уроков прямо в своем AI-клиенте.'}</p>
+  </header>
+  <div class="mcp-body">
+    <nav class="mcp-clients" aria-label="Выбор MCP-клиента">
+      {clients.map(client => <a href={tabUrl(client.key)} aria-current={client === selected ? 'page' : undefined}>
+        {client.logo ? <img src={client.logo} width="32" height="32" alt="" class:list={['mcp-client-logo',{'mcp-codex-logo':client.key==='codex'}]} />
+          : <LinkIcon className="mcp-client-logo" size={28} aria-hidden="true" />}
+        <span>{client.name}</span>
+        {client === selected && <Check className="mcp-selected" size={14} strokeWidth={2.6} aria-hidden="true" />}
+      </a>)}
+    </nav>
+    <section class="mcp-guide" aria-labelledby="mcp-guide-title">
+      <h3 id="mcp-guide-title">{selected.title}</h3>
+      <p>{selected.setup}</p>
+      <div class="mcp-field">
+        <label for="mcp-command">{address ? 'Адрес MCP-сервера' : 'Команды подключения'}</label>
+        <div class="mcp-copy-row">
+          <textarea id="mcp-command" readonly spellcheck="false" wrap="soft" dir="ltr" rows={selected.command.split('\n').length}>{selected.command}</textarea>
+          <button class="button mcp-copy" id="copy-command" type="button">
+            <Copy size={15} className="copy-idle" aria-hidden="true"/><Check size={15} className="copy-done" aria-hidden="true"/>
+            <span>Копировать</span>
+          </button>
+        </div>
+      </div>
+      <div role="status" class="mcp-feedback" id="copy-result"></div>
+      <p>{selected.finish}</p>
+      {selected.key==='chatgpt' && <a class="mcp-open" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">
+        Открыть плагины ChatGPT <ArrowUpRight size={16} aria-hidden="true"/>
+      </a>}
+    </section>
+    {role==='admin' && <details class="settings-disclosure"><summary>Доступ к шаблонам писем</summary><p>Для работы с письмами нужны разрешения <code>content:write</code> и <code>mail:write</code>. Если вы подключали только курсы, создайте новое подключение и разрешите доступ к шаблонам.</p></details>}
+    {student && <section class="mcp-examples" aria-labelledby="mcp-examples-title">
+      <h3 id="mcp-examples-title">Что спросить в чате</h3>
+      <ul><li><BookOpenText size={18} aria-hidden="true"/>В каком уроке мы разбирали оценку результата? Дай ссылку на конспект.</li>
+          <li><CalendarClock size={18} aria-hidden="true"/>Когда мой следующий воркшоп и где ссылка на Zoom?</li></ul>
+    </section>}
+    {connections.length>0 && <p class="mcp-connections"><CircleCheck size={17} aria-hidden="true"/>
+      <span>Выдан доступ: {connections.map(c=>c.name).join(', ')}</span></p>}
   </div>
-  {Astro.locals.user?.role==='admin' && <details class="settings-disclosure"><summary>Доступ к шаблонам писем</summary><p>Чтобы редактировать HTML писем, подключите клиент с разрешениями <code>content:write</code> и <code>mail:write</code>. Если у старого подключения доступ только к курсам, создайте новое подключение и подтвердите разрешение на шаблоны.</p></details>}
-  {student && <div class="mcp-guide stack-small"><h3>Что спросить после подключения</h3>
-    <ul class="student-mcp-examples"><li>В каком уроке разбирали мою тему? Дай ссылку на конспект.</li>
-    <li>Когда следующий воркшоп и где ссылка на Zoom?</li></ul>
-  </div>}
-  {connections.length>0 && <p class="meta"><Check size={15} aria-hidden="true"/> Выдан доступ: {connections.map(c=>c.name).join(', ')}</p>}
 </section>
 <script>
-  const source=document.querySelector<HTMLTextAreaElement>('#mcp-command');
-  document.querySelector('#copy-command')?.addEventListener('click',async()=>{
-    const status=document.querySelector('#copy-result');
-    if (!status || !source) return;
-    try { await navigator.clipboard.writeText(source.value);status.textContent='Скопировано'; }
-    catch { source.focus();source.select();status.textContent='Текст выделен для копирования.'; }
+  const source = document.querySelector<HTMLTextAreaElement>('#mcp-command');
+  const copy = document.querySelector<HTMLButtonElement>('#copy-command');
+  const status = document.querySelector('#copy-result');
+  const label = copy?.querySelector('span');
+  let resetTimer: ReturnType<typeof setTimeout>;
+  copy?.addEventListener('click', async () => {
+    if (!source || !label || !status) return;
+    clearTimeout(resetTimer);
+    try {
+      await navigator.clipboard.writeText(source.value);
+      copy.dataset.copied = 'true';
+      label.textContent = 'Скопировано';
+      status.classList.add('sr-only');
+      status.textContent = 'Скопировано';
+      resetTimer = setTimeout(() => {
+        delete copy.dataset.copied;
+        label.textContent = 'Копировать';
+        status.textContent = '';
+      }, 2200);
+    } catch {
+      source.focus();
+      source.select();
+      delete copy.dataset.copied;
+      label.textContent = 'Копировать';
+      status.classList.remove('sr-only');
+      status.textContent = 'Текст выделен. Скопируйте его через меню браузера.';
+    }
   });
 </script>

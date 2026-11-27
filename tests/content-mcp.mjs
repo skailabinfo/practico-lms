@@ -274,6 +274,17 @@ try {
     await page.getByRole('link',{name:'Подключить AI-помощника'}).click();
     await page.getByRole('heading',{name:'AI-помощник',exact:true}).waitFor();
     assert.equal(await page.getByLabel('Адрес MCP-сервера').inputValue(),study);
+    const picker=page.getByRole('navigation',{name:'Выбор MCP-клиента'});
+    const marks=picker.locator('img');
+    assert.equal(await marks.count(),3);
+    await marks.evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
+    assert.equal(await picker.getByRole('link',{name:'ChatGPT',exact:true}).getAttribute('aria-current'),'page');
+    await page.locator('body').evaluate(body=>Object.defineProperty(body.ownerDocument.defaultView.navigator,'clipboard',{configurable:true,value:{
+      writeText:async text=>{ body.dataset.copiedValue=text; },
+    }}));
+    await page.getByRole('button',{name:'Копировать'}).click();
+    await page.getByRole('button',{name:'Скопировано'}).waitFor();
+    assert.equal(await page.locator('body').getAttribute('data-copied-value'),study);
     await page.getByRole('link',{name:'Codex',exact:true}).click();
     assert.match(await page.getByLabel('Команды подключения').inputValue(),/study:read,offline_access/);
     await page.context().clearCookies();
