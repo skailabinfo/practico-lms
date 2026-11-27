@@ -1,4 +1,5 @@
-import { URLSearchParams } from "node:url";
+import { URLSearchParams } from 'node:url';
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
@@ -11,7 +12,15 @@ const origin = process.env.APP_ORIGIN;
 assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
 assert.ok(['localhost','127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname));
 const resource = origin + '/mcp';
-const redirect = 'http://127.0.0.1:34789/callback';
+const callbackServer = createServer((_request, response) => {
+  response.writeHead(200, {'content-type':'text/plain', 'cache-control':'no-store'});
+  response.end('OAuth callback received');
+});
+await new Promise((resolve,reject) => {
+  callbackServer.once('error',reject);
+  callbackServer.listen(0,'127.0.0.1',resolve);
+});
+const redirect = 'http://127.0.0.1:' + callbackServer.address().port + '/callback';
 const password = randomBytes(24).toString('base64url');
 const id = randomUUID();
 const email = id + '@practico.test';
@@ -19,7 +28,6 @@ const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHR
 const page = await browser.newPage();
 page.setDefaultTimeout(10000);
 await page.route(/youtube(?:-nocookie)?\.com/, route => route.abort());
-await page.route(redirect + '*', route => route.fulfill({body:'Callback',contentType:'text/plain'}));
 const client = new Client({name:'practico-integration',version:'1.0.0'});
 
 async function read(response) {
@@ -138,5 +146,6 @@ try {
 } finally {
   await client.close();
   await browser.close();
+  await new Promise(resolve => callbackServer.close(resolve));
   await db.end();
 }
