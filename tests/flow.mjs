@@ -860,7 +860,7 @@ try {
     + '[Небезопасная ссылка](javascript:alert(1))\n\n<script id="test-preview-script">alert(1)</script>';
   await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill(draftMarkdown);
   const updatedPrompt = 'Как выбрать следующий рабочий процесс?';
-  const quizEditor = admin.getByRole('group',{ name:'Вопрос 1',exact:true });
+  const quizEditor = admin.locator('.quiz-editor[aria-busy="false"]').getByRole('group',{ name:'Вопрос 1',exact:true });
   await quizEditor.getByLabel('Формулировка').fill(updatedPrompt);
   await quizEditor.getByLabel('Пояснение после сдачи').fill('Пояснение для второй редакции.');
   const preview = admin.getByRole('region',{ name:'Предпросмотр конспекта',exact:true });

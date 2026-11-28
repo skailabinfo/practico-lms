@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react';
 import { booleanChoices, questionKinds, quizLimits, type QuestionKind, type QuizDraft } from '../lib/quiz-format.ts';
 
@@ -13,6 +13,8 @@ function editorQuestion(question: QuizDraft, id: number): EditorQuestion {
 export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {initial: QuizDraft[]; invalid?: boolean; heading?: string}) {
   const [questions,setQuestions] = useState(() => (initial.length ? initial : [blank]).map(editorQuestion));
   const sequence = useRef(questions.length);
+  const [ready,setReady] = useState(false);
+  useEffect(() => setReady(true),[]);
 
   function update(id: number, change: Partial<EditorQuestion>) {
     setQuestions(items => items.map(item => item.id === id ? {...item,...change} : item));
@@ -51,10 +53,10 @@ export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {in
   }
 
   return (
-    <section className="quiz-editor stack" aria-labelledby="editor-quiz" aria-describedby={invalid ? 'form-error' : undefined}>
+    <section className="quiz-editor stack" aria-labelledby="editor-quiz" aria-busy={!ready} aria-describedby={invalid ? 'form-error' : undefined}>
       <header className="toolbar">
         <h2 id="editor-quiz">{heading}</h2>
-        <span className="hint" aria-live="polite">{questions.length} из {quizLimits.questions} вопросов</span>
+        <span className="hint" aria-live="polite">{ready ? `${questions.length} из ${quizLimits.questions} вопросов` : 'Открываем редактор квиза…'}</span>
       </header>
       {questions.length === 0 && <p className="muted">Добавьте вопрос, чтобы начать.</p>}
       {questions.map((question,index) => {
@@ -63,7 +65,7 @@ export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {in
         const options = kind === 'boolean' ? booleanChoices : question.options;
         const correctName = 'correct-'+index;
         const checked = question.correctChoices ?? [];
-        return <fieldset key={question.id} className="stack quiz-editor-question">
+        return <fieldset key={question.id} className="stack quiz-editor-question" inert={!ready}>
           <legend>Вопрос {number}</legend>
           <div className="quiz-editor-tools">
             <span className="meta">{questionKinds[kind]}</span>
@@ -126,7 +128,7 @@ export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {in
           </label>
         </fieldset>;
       })}
-      <button type="button" className="button secondary" onClick={() => insert(blank)} disabled={questions.length>=quizLimits.questions}>
+      <button type="button" className="button secondary" onClick={() => insert(blank)} disabled={!ready || questions.length>=quizLimits.questions}>
         <Plus size={16} aria-hidden="true"/> Добавить вопрос
       </button>
     </section>
