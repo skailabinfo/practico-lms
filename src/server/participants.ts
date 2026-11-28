@@ -1,4 +1,5 @@
 import { db } from './db.ts';
+import { completedForGroup, countsTowardsProgress, groupMaterialJoin } from './group-materials.ts';
 import { groupBookingHistory } from './consultations.ts';
 
 export interface Participant { id:string; name:string; email:string; activated_at:Date|null }
@@ -51,11 +52,13 @@ export async function getParticipant(userId:string) {
 export async function participantLearning(groupId:string,userId:string) {
   const [progress,attempts,visits]=await Promise.all([
     db.query<{ user_id: string; course_title: string; total: number; completed: number; last_activity: Date | null }>(
-      `SELECT m.user_id,c.title AS course_title,count(l.id)::int AS total,count(p.completed_at)::int AS completed,
+      `SELECT m.user_id,c.title AS course_title,count(l.id) FILTER (WHERE ${countsTowardsProgress})::int AS total,
+              count(${completedForGroup}) FILTER (WHERE ${countsTowardsProgress})::int AS completed,
               max(GREATEST(p.visited_at,p.completed_at,q.last_attempt)) AS last_activity
        FROM group_memberships m JOIN course_assignments a ON a.group_id=m.group_id AND a.status='active'
        JOIN courses c ON c.id=a.course_id
        LEFT JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL
+       LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin}
        LEFT JOIN lesson_progress p ON p.user_id=m.user_id AND p.assignment_id=a.id AND p.lesson_id=l.id
        LEFT JOIN LATERAL (
          SELECT max(submitted_at) AS last_attempt FROM quiz_attempts WHERE assignment_id=a.id AND user_id=m.user_id

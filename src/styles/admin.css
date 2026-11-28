@@ -277,3 +277,16 @@
 
 .group-access-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .group-access-row .field { flex: 1 1 14rem; min-width: 0; }
+
+.materials-by-group { padding-top: 1rem; border-top: 1px solid var(--surface-edge); }
+.material-group-link { display: flex; gap: 1rem; align-items: center; justify-content: space-between; min-height: 2.75rem; color: var(--color-action); font-weight: 650; }
+.material-group-link svg { flex: none; }
+
+.materials-settings { max-width: 60rem; }
+.materials-settings > .notice { margin-bottom: 1rem; }
+.material-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem; }
+.material-rules li { border-top: 1px solid var(--surface-edge); padding-top: 1.1rem; min-width: 0; }
+.material-rule { padding: 0; margin: 0; border: 0; min-width: 0; }
+.material-rule legend { font-weight: 700; overflow-wrap: anywhere; padding: 0; max-width: 100%; margin-bottom: .8rem; }
+.material-rule legend small { display: block; font-size: .8125rem; color: var(--color-muted); font-weight: 550; margin-bottom: .15rem; }
+.material-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .75rem 1rem; }

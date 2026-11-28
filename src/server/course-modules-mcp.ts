@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { courseManagementScope } from './auth.ts';
 import { consultationGroups, courseModules, managedCourses, managesCourse, moduleSnapshot, setCourseModules, setGroupConsultations, setLessonModules, type CourseActor, type CourseModules } from './course-settings.ts';
 import { db } from './db.ts';
+import { getGroupMaterials, saveGroupMaterials } from './group-materials.ts';
 import { toolResult } from './mcp-result.ts';
 import { FieldError } from './validation.ts';
 
@@ -27,7 +28,7 @@ export function registerCourseModules(server:McpServer,actor:CourseActor,roleSco
     ...read,description:'Найти курсы, которыми преподаватель может управлять как администратор курса.',inputSchema:z.strictObject({}),
   },()=>toolResult(()=>managedCourses(actor.id)));
   server.registerTool('get_course_modules',{
-    ...read,description:'Прочитать действующие настройки курса, идентификаторы уроков и групп. Сохрани snapshot для изменения модулей.',
+    ...read,description:'Прочитать действующие настройки курса, идентификаторы уроков и групп. Сохрани snapshot для изменения модулей. Для материалов группы используй get_group_material_access с ее назначением groups[].id.',
     inputSchema:z.strictObject({courseId}),
   },({courseId})=>toolResult(async()=>{
     const modules=await settings(actor,courseId);
@@ -52,6 +53,25 @@ export function registerCourseModules(server:McpServer,actor:CourseActor,roleSco
   },({courseId,lessonId,notesEnabled,quizzesEnabled})=>toolResult(async()=>{
     if (!await setLessonModules(actor,courseId,lessonId,notesEnabled,quizzesEnabled)) throw unavailable();
     return {lessonId,notesEnabled,quizzesEnabled};
+  }));
+  server.registerTool('get_group_material_access',{
+    ...read,description:'Прочитать настройки конспектов и квизов одной группы, исключения и действующий доступ по каждому уроку. assignmentId возьми из groups[].id в get_course_modules. Сохрани revision для записи.',
+    inputSchema:z.strictObject({courseId,assignmentId:z.uuid()}),
+  },({courseId,assignmentId})=>toolResult(async()=>{
+    const access=await getGroupMaterials(actor,courseId,assignmentId);
+    if (!access) throw unavailable();
+    return access;
+  }));
+  server.registerTool('set_group_material_access',{
+    ...write,description:'Изменить конспекты и квизы только в выбранной группе. notes и quiz в changes задают доступ по умолчанию. Для урока укажи оба значения: true открыть, false скрыть, null наследовать. Сначала прочитай get_group_material_access и передай его revision. Выключение материала в курсе или уроке имеет приоритет.',
+    inputSchema:z.strictObject({courseId,assignmentId:z.uuid(),revision:z.number().int().nonnegative(),
+      changes:z.strictObject({notes:z.boolean().optional(),quiz:z.boolean().optional(),lessons:z.array(z.strictObject({
+        lessonId:z.uuid(),notes:z.boolean().nullable(),quiz:z.boolean().nullable(),
+      })).optional()})}),
+  },({courseId,assignmentId,revision,changes})=>toolResult(async()=>{
+    const saved=await saveGroupMaterials(actor,courseId,assignmentId,revision,changes);
+    if (!saved) throw unavailable();
+    return saved;
   }));
   server.registerTool('set_group_consultation_access',{
     ...write,description:'Открыть или закрыть консультации для одной группы на курсе. Для записи участнику также нужен положительный личный лимит.',

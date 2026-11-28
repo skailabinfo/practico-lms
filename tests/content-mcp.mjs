@@ -197,6 +197,11 @@ try {
     assert.equal(JSON.parse((await invoke('get_mail_template',{id:template.id})).content[0].text).body,updated.body);
     assert.ok(JSON.parse((await invoke('list_mail_templates',{})).content[0].text).some(t=>t.id===template.id));
   } finally { await mailClient.close(); }
+  const groupA=randomUUID(), groupB=randomUUID(), assignmentA=randomUUID(), assignmentB=randomUUID();
+  await transaction(async c=>{
+    await c.query("INSERT INTO groups(id,name,timezone) VALUES($1,'Первая','Europe/Moscow'),($2,'Вторая','Europe/Moscow')",[groupA,groupB]);
+    await c.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES($1,$3,$4,'draft'),($2,$3,$5,'draft')",[assignmentA,assignmentB,courseId,groupA,groupB]);
+  });
   const appearanceGrant=await authorize('allow',false,'content:write appearance:write courses:manage offline_access');
   const appearanceTokens=await read(await exchange({...codeRequest,code:appearanceGrant.code,code_verifier:appearanceGrant.verifier}));
   assert.ok(appearanceTokens.scope.split(' ').includes('appearance:write'));
@@ -226,6 +231,12 @@ try {
       await result('set_lesson_modules',{...key,notesEnabled:true,quizzesEnabled:enabled});
       assert.equal((await result('get_course_modules',{courseId})).lessons.find(lesson=>lesson.id===lessonId).quizzes_enabled,enabled);
     }
+    const materialGroup={courseId,assignmentId:assignmentB};
+    const {revision}=await result('get_group_material_access',materialGroup);
+    await result('set_group_material_access',{...materialGroup,revision,changes:{notes:false,lessons:[{lessonId,notes:null,quiz:false}]}});
+    const groupState=await result('get_group_material_access',materialGroup);
+    assert.equal(groupState.lessons[0].effectiveNotes,false);
+    assert.equal(groupState.lessons[0].effectiveQuiz,false);
     const options=await result('get_appearance_options',{});
     assert.equal(options.navigation.positions.right,'Справа');
     const base=await result('get_appearance',{});
@@ -316,15 +327,14 @@ try {
   assert.deepEqual(tokensA.scope.split(' ').sort(),['offline_access','study:read']);
   assert.ok([401,403].includes((await fetch(resource,{headers:{Authorization:'Bearer '+tokensA.access_token}})).status));
   assert.ok([401,403].includes((await fetch(study,{headers:{Authorization:'Bearer '+refreshed.access_token}})).status));
-  const groupA=randomUUID(), groupB=randomUUID(), assignmentA=randomUUID(), assignmentB=randomUUID(), studentB=randomUUID(), peer=randomUUID();
+  const studentB=randomUUID(), peer=randomUUID();
   const secondEmail=studentB+'@practico.test';
   await transaction(async c=>{
     await c.query(`INSERT INTO "user"(id,name,email,role,activated_at,"emailVerified") VALUES($1,'Другой участник',$2,'student',now(),true),($3,'Одногруппник',$4,'student',now(),true)`,[studentB,secondEmail,peer,peer+'@practico.test']);
     await setCredential(c,studentB,await passwordHash(password));
     await c.query("UPDATE courses SET status='published' WHERE id=$1",[courseId]);
-    await c.query("INSERT INTO groups(id,name,timezone) VALUES($1,'Первая','Europe/Moscow'),($2,'Вторая','Europe/Moscow')",[groupA,groupB]);
     await c.query('INSERT INTO group_memberships(group_id,user_id,consultation_limit) VALUES($1,$2,1),($3,$4,0),($1,$5,1)',[groupA,id,groupB,studentB,peer]);
-    await c.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES($1,$3,$4,'active'),($2,$3,$5,'active')",[assignmentA,assignmentB,courseId,groupA,groupB]);
+    await c.query("UPDATE course_assignments SET status='active' WHERE id=ANY($1::uuid[])",[[assignmentA,assignmentB]]);
     await c.query(`INSERT INTO course_meetings(assignment_id,lesson_id,lesson_course_id,title,starts_at,ends_at,zoom_url,cancelled_at)
        VALUES($1,$3,$4,'Воркшоп А',now()+interval '2 days',now()+interval '2 days 1 hour','https://zoom.us/j/12345678901',null),
              ($2,$3,$4,'Воркшоп Б',now()+interval '1 day',now()+interval '1 day 1 hour','https://zoom.us/j/12345678902',null),
@@ -414,6 +424,18 @@ try {
     const secondClient=await connectStudent(tokensB.access_token);
     try {
       assert.deepEqual((await studentData(secondClient,'list_my_courses')).map(x=>x.assignmentId),[assignmentB]);
+      const groupParams={assignmentId:assignmentB};
+      const hidden=await studentData(secondClient,'read_lesson_material',{...groupParams,lessonId});
+      assert.equal(hidden.notesUrl,null);
+      assert.equal(hidden.quizUrl,null);
+      assert.doesNotMatch(JSON.stringify(hidden),/План эксперимента/u);
+      const hiddenOutline=await studentData(secondClient,'get_course_outline',groupParams);
+      assert.ok(!hiddenOutline.lessons[0].materials.some(m=>m==='notes'||m==='quiz'));
+      assert.deepEqual(await studentData(secondClient,'search_course_materials',{...groupParams,query:'эксперимент'}),[]);
+      const visible=await studentData(studentClient,'read_lesson_material',{...params,lessonId});
+      assert.match(visible.notes,/План эксперимента/u);
+      assert.ok(visible.quizUrl);
+      assert.equal((await studentData(studentClient,'search_course_materials',{...params,query:'эксперимент'}))[0].lessonId,lessonId);
       const theirs=await studentData(secondClient,'list_course_meetings',{assignmentId:assignmentB});
       assert.deepEqual(theirs.meetings.map(m=>m.zoomUrl),['https://zoom.us/j/12345678902']);
     } finally { await secondClient.close(); }

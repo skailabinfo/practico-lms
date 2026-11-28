@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, BookOpenText, CalendarClock, ClipboardList, ListChecks, ListTodo, UserRoundPlus } from 'lucide-react';
+import { ArrowLeft, BookOpenText, CalendarClock, ChevronRight, ClipboardList, ListChecks, ListTodo, UserRoundPlus } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import { db } from '@/server/db.ts';
@@ -70,6 +70,13 @@ const saved=Astro.request.method==='GET' && Astro.url.searchParams.get('saved');
           <div class="actions"><button class="button" name="action" value="modules">Сохранить модули</button>
             <a class="crumb" href={base+'/homework#homework-access'}>Доступ к заданиям по группам</a></div>
         </form>
+        <section id="group-materials" class="stack-small materials-by-group" aria-labelledby="group-materials-title">
+          <h3 id="group-materials-title">Материалы по группам</h3>
+          {groups.length ? <><p class="hint">Выберите группу, чтобы настроить конспекты и квизы по урокам.</p>
+            <ul class="list">{groups.map(group=><li><a class="material-group-link" href={path+'/materials/'+group.id}>
+              <span>{group.name}</span><ChevronRight size={16} aria-hidden="true" />
+            </a></li>)}</ul></> : <p class="hint">Назначьте курс группе, чтобы выбрать доступные ей конспекты и квизы.</p>}
+        </section>
         {groups.length>0 && <details class="settings-disclosure" id="consultation-groups" open={saved==='group' || failedAction==='group-consultations'}>
           <summary>Доступ к консультациям по группам</summary>
           <Notice message={saved==='group' ? 'Доступ группы сохранен.' : undefined} />

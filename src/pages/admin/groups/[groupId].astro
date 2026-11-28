@@ -97,6 +97,10 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
                   href={`/admin/courses/${assignment.course_id}/calendar?assignment=${assignment.id}`}>
                   <CalendarDays size={16} aria-hidden="true" /> Календарь встреч
                 </a>}
+                {group.status === 'active' && assignment.status !== 'archived' && !assignment.course_archived && <a class="crumb"
+                  href={'/admin/courses/'+assignment.course_id+'/settings/materials/'+assignment.id}>
+                  <BookOpen size={16} aria-hidden="true" /> Конспекты и квизы группы
+                </a>}
                 {group.status === 'active' && assignment.status !== 'archived' && !assignment.course_archived && <details class="settings-disclosure homework-group-panel">
                   <summary>Домашние задания · {assignment.homework_active ? 'Включено' : 'Выключено'}</summary>
                   <HomeworkAccessForm assignmentId={assignment.id} mode={assignment.homework_enabled} action={path} />

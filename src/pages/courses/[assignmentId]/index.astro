@@ -41,7 +41,7 @@ if (Astro.request.method === 'POST') {
 }
 const [data,meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
 if (!data) return inaccessible();
-const { assignment, lessons, next, completed } = data;
+const { assignment, lessons, next, completed, total } = data;
 const [platform, appearances, homework] = await Promise.all([
   Astro.locals.appearance ?? getPlatformAppearance(),
   getCourseAppearances([assignment.course_id]),
@@ -67,11 +67,11 @@ const calendarPath = `/courses/${id}/calendar`;
             {next ? <form method="post" class="actions">
               <input type="hidden" name="lesson_id" value={next.id} />
               <button class="button" type="submit">{lessons.some(lesson=>lesson.visited_at) ? 'Продолжить обучение' : 'Начать обучение'} <ArrowRight size={16} aria-hidden="true" /></button>
-            </form> : completed > 0 && completed === lessons.length && <p class="status good">Курс пройден</p>}
+            </form> : completed > 0 && completed === total && <p class="status good">Курс пройден</p>}
             {home.calendarLink && <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>}
           </div>
         </header>
-        {home.progress && lessons.length > 0 && <Progress heading="Мой прогресс" completed={completed} total={lessons.length} />}
+        {home.progress && total > 0 && <Progress heading="Мой прогресс" completed={completed} total={total} />}
       </section>
       <div class:list={['program-columns', {'without-meeting': !meeting, 'stacked':home.layout==='stacked'}]}>
         <section class="panel program-panel">

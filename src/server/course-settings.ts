@@ -14,7 +14,7 @@ export type CourseModules = Record<typeof courseModules[number]['key'],boolean>;
 export type CourseActor = Pick<Identity,'id'|'role'>;
 
 export function managedRouteCourse(path: string) {
-  const match = /^\/admin\/courses\/([^/]+)(?:\/(?:settings|notes-preview|calendar|tests|homework(?:\/[\da-f-]+)?|lessons\/(?:new|[\da-f-]+)(?:\/preview)?))?\/?$/iu.exec(path);
+  const match = /^\/admin\/courses\/([^/]+)(?:\/(?:settings(?:\/materials\/[\da-f-]+)?|notes-preview|calendar|tests|homework(?:\/[\da-f-]+)?|lessons\/(?:new|[\da-f-]+)(?:\/preview)?))?\/?$/iu.exec(path);
   return match && isUuid(match[1]) ? match[1] : null;
 }
 
@@ -86,8 +86,8 @@ export async function setCourseModules(actor:CourseActor,courseId:string,modules
 }
 
 export async function consultationGroups(courseId:string) {
-  return (await db.query<{id:string;name:string;consultations_enabled:boolean;homework_enabled:boolean|null}>(
-    `SELECT a.id,g.name,a.consultations_enabled,a.homework_enabled FROM course_assignments a JOIN groups g ON g.id=a.group_id
+  return (await db.query<{id:string;name:string;consultations_enabled:boolean;homework_enabled:boolean|null;notes_enabled:boolean;quizzes_enabled:boolean}>(
+    `SELECT a.id,g.name,a.consultations_enabled,a.homework_enabled,a.notes_enabled,a.quizzes_enabled FROM course_assignments a JOIN groups g ON g.id=a.group_id
      WHERE a.course_id=$1 AND a.status<>'archived' AND g.status='active' ORDER BY lower(g.name),a.id`,[courseId],
   )).rows;
 }

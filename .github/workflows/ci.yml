@@ -62,6 +62,7 @@ jobs:
           npm run test:mcp
           npm run test:teacher-mcp
           npm run test:google-calendar
+          npm run test:group-materials
           npm run test:teacher-consultations
           npm run test:team-mail
           npm run test:homework
