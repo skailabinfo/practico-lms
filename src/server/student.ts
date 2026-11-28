@@ -8,16 +8,16 @@ import type { LessonView } from './lesson-views.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
-  id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean; homework_enabled: boolean;
+  id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean; homework_enabled: boolean; tests_enabled: boolean;
 };
 export type CourseOption = { id: string; course_id:string; title: string; group_name: string };
 export type LessonRow = {
   id: string; position: number; title: string;
   completed_at: Date | null; visited_at: Date | null;
-  revision_id: string; materials: LessonView[]; done_materials: LessonView[];
+  revision_id: string; notes_enabled:boolean; quizzes_enabled:boolean; materials: LessonView[]; done_materials: LessonView[];
 };
 type Lesson = {
-  revision_id: string; course_id: string; title: string; video_id: string | null; notes: string; notes_format: NotesFormat; quiz: QuizQuestion[];
+  revision_id: string; course_id: string; title: string; video_id: string | null; notes: string; notes_format: NotesFormat; quiz: QuizQuestion[]; partial_materials:boolean;
 };
 type Attempt = {
   id: string; revision_id: string; version: number; answers: QuizAnswers; score: number; maximum: number;
@@ -28,8 +28,11 @@ const authorized = `FROM course_assignments a JOIN courses c ON c.id=a.course_id
   JOIN groups g ON g.id=a.group_id JOIN group_memberships m ON m.group_id=g.id`;
 const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
   AND g.status='active' AND c.status='published'`;
-const consultationAccess = 'm.consultation_limit > 0';
-const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.name AS group_name,m.consultation_limit,
+const consultationAccess = 'c.consultations_enabled AND a.consultations_enabled AND m.consultation_limit > 0';
+const notesEnabled = '(c.notes_enabled AND l.notes_enabled)';
+const quizzesEnabled = '(c.quizzes_enabled AND l.quizzes_enabled)';
+const partialMaterials = `((NOT ${notesEnabled} AND btrim(r.notes)<>'') OR (NOT ${quizzesEnabled} AND jsonb_array_length(r.quiz)>0))`;
+const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.name AS group_name,m.consultation_limit,c.tests_enabled,
   (${consultationAccess}) AS has_consultation_access, ${homeworkAccess} AS homework_enabled`;
 
 // A personal booking belongs to the group and is visible only to the person who booked it.
@@ -71,11 +74,15 @@ export async function studentAssignment(userId: string, assignmentId: string, co
 export async function courseLessons(userId: string, assignmentId: string) {
   return (await db.query<LessonRow>(
     `SELECT l.id,l.position,r.title,
-        r.id AS revision_id, p.completed_at,p.visited_at,
+        r.id AS revision_id, ${notesEnabled} AS notes_enabled, ${quizzesEnabled} AS quizzes_enabled,
+        CASE WHEN p.completed_at IS NULL AND ${partialMaterials} AND (NOT ${quizzesEnabled} OR jsonb_array_length(r.quiz)=0)
+          AND (r.video_id IS NOT NULL OR (${notesEnabled} AND btrim(r.notes)<>''))
+          AND (r.video_id IS NULL OR p.video_done) AND (NOT ${notesEnabled} OR btrim(r.notes)='' OR p.notes_done)
+          THEN p.visited_at ELSE p.completed_at END AS completed_at,p.visited_at,
         array_remove(ARRAY[CASE WHEN r.video_id IS NOT NULL THEN 'video' END,
-          CASE WHEN btrim(r.notes)<>'' THEN 'notes' END, CASE WHEN jsonb_array_length(r.quiz)>0 THEN 'quiz' END], NULL) AS materials,
-        array_remove(ARRAY[CASE WHEN p.video_done THEN 'video' END, CASE WHEN p.notes_done THEN 'notes' END,
-          CASE WHEN EXISTS (SELECT 1 FROM quiz_attempts q WHERE q.user_id=$1 AND q.assignment_id=a.id AND q.lesson_id=l.id)
+          CASE WHEN ${notesEnabled} AND btrim(r.notes)<>'' THEN 'notes' END, CASE WHEN ${quizzesEnabled} AND jsonb_array_length(r.quiz)>0 THEN 'quiz' END], NULL) AS materials,
+        array_remove(ARRAY[CASE WHEN p.video_done THEN 'video' END, CASE WHEN ${notesEnabled} AND p.notes_done THEN 'notes' END,
+          CASE WHEN ${quizzesEnabled} AND EXISTS (SELECT 1 FROM quiz_attempts q WHERE q.user_id=$1 AND q.assignment_id=a.id AND q.lesson_id=l.id)
             THEN 'quiz' END], NULL) AS done_materials ${authorized}
      JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id
      LEFT JOIN lesson_progress p ON p.assignment_id=a.id AND p.lesson_id=l.id AND p.user_id=$1
@@ -95,7 +102,9 @@ export async function program(userId: string, assignmentId: string) {
 
 async function readLesson(userId: string, assignmentId: string, lessonId: string, connection?: PoolClient) {
   const { rows: [lesson] } = await (connection ?? db).query<Lesson>(
-    `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,r.notes,r.notes_format,r.quiz ${authorized}
+    `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,
+       CASE WHEN ${notesEnabled} THEN r.notes ELSE '' END AS notes,r.notes_format,
+       CASE WHEN ${quizzesEnabled} THEN r.quiz ELSE '[]'::jsonb END AS quiz,${partialMaterials} AS partial_materials ${authorized}
      JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id
      WHERE ${active} AND a.id=$2 AND l.id=$3
      ${connection ? 'FOR SHARE OF a,c,g,m,l' : ''}`, [userId,assignmentId,lessonId],
@@ -117,10 +126,10 @@ export async function visitLesson(userId: string, assignmentId: string, lessonId
     if (complete) {
       await connection.query(
         `INSERT INTO lesson_progress (user_id,assignment_id,lesson_id,course_id,completed_at,video_done,notes_done)
-         VALUES ($1,$2,$3,$4,now(),$5,$6) ON CONFLICT (user_id,assignment_id,lesson_id) DO UPDATE
+         VALUES ($1,$2,$3,$4,CASE WHEN $7 THEN NULL ELSE now() END,$5,$6) ON CONFLICT (user_id,assignment_id,lesson_id) DO UPDATE
          SET completed_at=COALESCE(lesson_progress.completed_at,EXCLUDED.completed_at),
-             video_done=EXCLUDED.video_done, notes_done=EXCLUDED.notes_done`,
-        [userId,assignmentId,lessonId,lesson.course_id,Boolean(lesson.video_id),Boolean(lesson.notes.trim())],
+             video_done=lesson_progress.video_done OR EXCLUDED.video_done, notes_done=lesson_progress.notes_done OR EXCLUDED.notes_done, visited_at=now()`,
+        [userId,assignmentId,lessonId,lesson.course_id,Boolean(lesson.video_id),Boolean(lesson.notes.trim()),lesson.partial_materials],
       );
     } else {
       await connection.query(
@@ -145,7 +154,7 @@ export async function setMaterialDone(userId: string, assignmentId: string, less
        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (user_id,assignment_id,lesson_id) DO UPDATE
        SET ${column}=EXCLUDED.${column}, visited_at=now()`, [userId,assignmentId,lessonId,lesson.course_id,done],
     );
-    if (!lesson.quiz.length) {
+    if (!lesson.quiz.length && !lesson.partial_materials) {
       await connection.query(
         `UPDATE lesson_progress p SET completed_at=CASE
            WHEN ($4 OR video_done) AND ($5 OR notes_done) THEN COALESCE(completed_at,now())
@@ -165,7 +174,7 @@ export async function submitQuiz(
   if (!isUuid(revision) || !isUuid(submission)) throw new FieldError('Откройте урок заново и повторите сдачу.', 'answers');
   return transaction(async connection => {
     const lesson = await readLesson(userId,assignmentId,lessonId,connection);
-    if (!lesson) return null;
+    if (!lesson?.quiz.length) return null;
     const ids = [userId,assignmentId,lessonId,submission];
     const result = () => connection.query<{ id: string }>(
       'SELECT id FROM quiz_attempts WHERE user_id=$1 AND assignment_id=$2 AND lesson_id=$3 AND submission_id=$4', ids,
@@ -197,7 +206,7 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
      JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL
      JOIN quiz_attempts q ON q.assignment_id=a.id AND q.user_id=m.user_id AND q.lesson_id=l.id
      JOIN lesson_revisions r ON r.id=q.revision_id
-     WHERE ${active} AND a.id=$2 AND l.id=$3 AND q.id=$4`,
+     WHERE ${active} AND a.id=$2 AND l.id=$3 AND q.id=$4 AND ${quizzesEnabled}`,
     [userId,assignmentId,lessonId,attemptId],
   );
   if (!attempt) return null;
@@ -207,8 +216,8 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
 export async function searchPublishedLessons(userId:string, assignmentId:string, query:string) {
   return (await db.query<{id:string;position:number;title:string;notes:string;notes_format:NotesFormat}>(
     `WITH visible AS MATERIALIZED (
-      SELECT l.id,l.position,r.title,r.notes,r.notes_format,
-        CASE WHEN r.notes_format='html' THEN
+      SELECT l.id,l.position,r.title,CASE WHEN ${notesEnabled} THEN r.notes ELSE '' END AS notes,r.notes_format,
+        CASE WHEN NOT ${notesEnabled} THEN '' WHEN r.notes_format='html' THEN
           regexp_replace(regexp_replace(r.notes,'<(style|script|head)([[:space:]][^>]*)?>.*?</\\1>','','gis'),'<[^>]*>',' ','g')
         ELSE r.notes END AS body
       ${authorized} JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id

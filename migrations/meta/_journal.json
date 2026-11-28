@@ -100,6 +100,7 @@
     { "idx": 17, "version": "7", "when": 1795737600017, "tag": "0017_appearance", "breakpoints": true },
     { "idx": 18, "version": "7", "when": 1795737600018, "tag": "0018_enrollment_api", "breakpoints": true },
     { "idx": 19, "version": "7", "when": 1795737600019, "tag": "0019_theme_preferences", "breakpoints": true },
-    { "idx": 20, "version": "7", "when": 1795737600020, "tag": "0020_meeting_teachers", "breakpoints": true }
+    { "idx": 20, "version": "7", "when": 1795737600020, "tag": "0020_meeting_teachers", "breakpoints": true },
+    { "idx": 21, "version": "7", "when": 1795737600021, "tag": "0021_course_modules_and_managers", "breakpoints": true }
   ]
 }

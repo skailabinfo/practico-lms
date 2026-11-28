@@ -10,7 +10,7 @@ import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.t
 import { field, isUuid } from '@/server/validation.ts';
 
 const {courseId,taskId} = Astro.params;
-if (!isUuid(courseId) || !isUuid(taskId) || Astro.locals.user?.role !== 'admin') return inaccessible();
+if (!isUuid(courseId) || !isUuid(taskId) || (Astro.locals.user?.role !== 'admin' && Astro.locals.managedCourseId!==courseId)) return inaccessible();
 const base = '/admin/courses/'+courseId+'/homework';
 const path = base+'/'+taskId;
 const [{rows:[course]},[task],lessons] = await Promise.all([
@@ -25,7 +25,7 @@ let form: FormData|undefined;
 if (Astro.request.method === 'POST') {
   const input = form = await Astro.request.formData();
   const result = await runForm(async () => {
-    const saved = await saveCourseHomework(courseId,input,taskId);
+    const saved = await saveCourseHomework(courseId,input,taskId,Astro.locals.user!);
     return saved ? seeOther(path+'?saved=updated') : inaccessible();
   },error => { issue = error; });
   if (result) return result;

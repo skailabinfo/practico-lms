@@ -1,6 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
-import { auth, isStaff, contentScope, mailScope, appearanceScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope, type Identity } from './server/auth.ts';
+import { auth, isStaff, courseManagementScope, contentScope, mailScope, appearanceScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope, type Identity } from './server/auth.ts';
 import { origin } from './server/config.ts';
+import { managedRouteCourse, managesCourse } from './server/course-settings.ts';
 import { db } from './server/db.ts';
 import { inaccessible } from './server/http.ts';
 import { themePreferencePath } from './lib/appearance.ts';
@@ -26,7 +27,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       const response=await auth.handler(new Request(origin+metadata+'/mcp'));
       if (!response.ok) return response;
       const document={...await response.json(),resource:learner ? studentMcpResource : instructor ? teacherMcpResource : mcpResource,
-        scopes_supported:learner ? [studyScope] : instructor ? [teachingScope] : [contentScope,mailScope,appearanceScope]};
+        scopes_supported:learner ? [studyScope] : instructor ? [teachingScope,courseManagementScope] : [contentScope,mailScope,appearanceScope,courseManagementScope]};
       return new Response(request.method==='HEAD'?null:JSON.stringify(document),{
         headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},
       });
@@ -53,6 +54,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
         }
       }
     }
+    if (admin && locals.user?.role==='teacher') {
+      const courseId = managedRouteCourse(url.pathname);
+      if (courseId && await managesCourse(locals.user,courseId)) locals.managedCourseId=courseId;
+    }
     if (protectedPage && !locals.user) {
       const integrations=['/admin/profile','/teacher/profile'].includes(url.pathname) && url.searchParams.get('tab')==='integrations';
       const scheduleArchive=url.pathname==='/teacher/schedule' && url.searchParams.get('view')==='archive';
@@ -64,7 +69,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         if (groupId && /^[a-f0-9-]{36}$/i.test(groupId)) destination=url.pathname+'?'+key+'='+groupId;
       }
       response = context.redirect(`/login?next=${encodeURIComponent(destination)}`);
-    } else if ((admin && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student') || (teacher && locals.user?.role !== 'teacher') ||
+    } else if ((admin && !locals.managedCourseId && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student') || (teacher && locals.user?.role !== 'teacher') ||
       (testManagement && locals.user?.role !== 'teacher' && locals.user?.role !== 'admin')) {
       response = inaccessible();
     } else {

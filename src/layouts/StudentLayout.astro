@@ -1,16 +1,14 @@
 ---
-import { ChevronDown, GraduationCap, MessagesSquare, KeyRound, LogOut, Menu, X } from 'lucide-react';
+import { MessagesSquare, KeyRound } from 'lucide-react';
 import Shell from './Shell.astro';
 import StudentNav from '@/components/StudentNav.astro';
-import ThemeToggle from '@/components/ThemeToggle.astro';
+import Workspace from './Workspace.astro';
 import type { LessonView } from '@/server/lesson-views.ts';
 import { courseLessons, courseMeetings, myCourses, type Assignment, type LessonRow, type StudentMeeting } from '@/server/student.ts';
 import { homeworkList, type HomeworkRow } from '@/server/homework.ts';
 import { getCourseAppearances, getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandLogo } from '@/lib/appearance.ts';
-import { supportEmail } from '@/server/config.ts';
-import '@/styles/student.css';
-type Course = Pick<Assignment,'id'|'course_id'|'title'|'has_consultation_access'|'homework_enabled'>;
+type Course = Pick<Assignment,'id'|'course_id'|'title'|'has_consultation_access'|'homework_enabled'|'tests_enabled'>;
 interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[]; currentLessonId?:string; selected?:LessonView; meetings?:StudentMeeting[]; workshopId?:string; homework?:HomeworkRow[]; appearance?:CourseAppearance }
 const { title, section, course, currentLessonId, selected, workshopId } = Astro.props;
 const user = Astro.locals.user!;
@@ -25,40 +23,15 @@ const [courses, lessons, meetings, homework, courseAppearance] = course ? await 
 ]) : [[], [], [], [], undefined];
 const navigation = courseAppearance?.theme.navigation ?? platform.theme.navigation;
 const coursePath = course ? `/courses/${course.id}` : '/courses';
-const name = user.name.trim() || user.email;
-const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('ru');
 ---
 <Shell {title} {courseAppearance}>
-  <div slot="workspace" class="study-shell" data-menu-position={navigation.position} data-menu-style={navigation.style} data-menu-density={navigation.density}>
-    <aside class="study-sidebar">
-      <a class="study-brand" href={coursePath}><img class="brand-image" src={logo} width="477" height="131" alt={platform.theme.name} data-default-brand={!platform.assets.logo ? 'true' : undefined} /></a>
-      <StudentNav {course} {courses} {navigation} {lessons} {currentLessonId} {selected} {meetings} {workshopId} {homework} />
-      {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
-    </aside>
-    <div class="study-body">
-      <header class="study-bar">
-        <button class="study-menu-button" type="button" popovertarget="study-menu" aria-label="Открыть навигацию"><Menu size={20} aria-hidden="true" /></button>
-        <div class="study-location"><GraduationCap size={19} aria-hidden="true" /><span>Обучение</span><span aria-hidden="true">/</span><strong>{section}</strong></div>
-        <ThemeToggle />
-        <button class="study-account" type="button" popovertarget="study-account" aria-label="Меню профиля">
-          <span class="study-avatar" aria-hidden="true">{initials}</span><span>{name}</span><ChevronDown size={15} aria-hidden="true" />
-        </button>
-        <div id="study-account" class="study-account-panel" popover="auto">
-          <div class="study-identity"><span class="study-avatar" aria-hidden="true">{initials}</span><div><strong>{name}</strong><p>{user.email}</p></div></div>
+  <Workspace slot="workspace" home={coursePath} {section} area="Обучение" {navigation} {logo}
+    brandName={platform.theme.name} defaultBrand={!platform.assets.logo}>
+    <StudentNav slot="navigation" {course} {courses} {navigation} {lessons} {currentLessonId} {selected} {meetings} {workshopId} {homework} />
+    <Fragment slot="account">
           <a href={course ? `/courses/assistant?course=${course.id}` : '/courses/assistant'}><MessagesSquare size={16} aria-hidden="true" /> Подключить AI-помощника</a>
           <a href={course ? `/courses/password?course=${course.id}` : '/courses/password'}><KeyRound size={16} aria-hidden="true" /> Сменить пароль</a>
-          <form method="post" action="/logout"><button type="submit"><LogOut size={16} aria-hidden="true" /> Выйти из кабинета</button></form>
-        </div>
-        <div id="study-menu" class="study-menu-panel" popover="auto">
-          <div class="study-menu-heading">
-            <a class="study-brand" href={coursePath}><img class="brand-image" src={logo} width="477" height="131" alt={platform.theme.name} data-default-brand={!platform.assets.logo ? 'true' : undefined} /></a>
-            <button class="study-menu-close" type="button" popovertarget="study-menu" popovertargetaction="hide" aria-label="Закрыть навигацию"><X size={18} aria-hidden="true" /></button>
-          </div>
-          <StudentNav {course} {courses} {navigation} {lessons} {currentLessonId} {selected} {meetings} {workshopId} {homework} />
-          {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
-        </div>
-      </header>
-      <main id="main" tabindex="-1"><slot /></main>
-    </div>
-  </div>
+    </Fragment>
+    <slot />
+  </Workspace>
 </Shell>

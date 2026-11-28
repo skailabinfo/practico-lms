@@ -63,6 +63,7 @@ try {
     await connection.query("INSERT INTO groups(id,name,timezone) VALUES ($1,'Группа преподавателя','Europe/Moscow'),($2,'Другая группа','Europe/Moscow')",[group,other]);
     await connection.query("INSERT INTO courses(id,title,status,homework_enabled) VALUES ($1,'Курс преподавателя','published',true)",[course]);
     await connection.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES ($1,$2,$3,'active'),($4,$2,$5,'active')",[assignment,course,group,otherAssignment,other]);
+    await connection.query('INSERT INTO course_managers(course_id,teacher_id) VALUES ($1,$2)',[course,teacher]);
     await connection.query('INSERT INTO teaching_assignments(teacher_id,assignment_id) VALUES ($1,$2)',[teacher,assignment]);
     await connection.query('INSERT INTO group_memberships(group_id,user_id,consultation_limit) VALUES ($1,$2,1),($3,$4,1)',[group,student,other,peer]);
   });
@@ -74,7 +75,7 @@ try {
   assert.equal(challenge.status,401);
   const metadata=await json(await fetch(challenge.headers.get('www-authenticate').match(/resource_metadata="([^"]+)"/u)[1]));
   assert.equal(metadata.resource,resource);
-  assert.deepEqual(metadata.scopes_supported,[scope]);
+  assert.deepEqual(metadata.scopes_supported,[scope,'courses:manage']);
   const issuer=new URL(metadata.authorization_servers[0]);
   const auth=await json(await fetch(issuer.origin+'/.well-known/oauth-authorization-server'+issuer.pathname));
   const registration=await json(await fetch(auth.registration_endpoint,{
@@ -118,9 +119,9 @@ try {
     })}));
   }
   await authorize(studentPage,false);
-  const tokens=await authorize(teacherPage,true,resource,scope+' content:write study:read offline_access');
+  const tokens=await authorize(teacherPage,true,resource,scope+' courses:manage content:write study:read offline_access');
   assert.ok(tokens.access_token && tokens.refresh_token);
-  assert.equal(tokens.scope,scope+' offline_access');
+  assert.deepEqual(tokens.scope.split(' ').sort(),['courses:manage','offline_access',scope]);
   await authorize(teacherPage,false,origin+'/mcp','content:write offline_access');
   const studentTokens=await authorize(studentPage,true,origin+'/mcp/student','study:read offline_access');
   assert.ok([401,403].includes((await fetch(resource,{headers:{Authorization:'Bearer '+studentTokens.access_token}})).status));
@@ -132,12 +133,13 @@ try {
   })}));
   await client.connect(new StreamableHTTPClientTransport(new URL(resource),{requestInit:{headers:{Authorization:'Bearer '+rotated.access_token}}}));
   await teacherPage.goto('/teacher');
+  await teacherPage.getByRole('button',{name:'Открыть навигацию'}).click();
   await teacherPage.getByRole('link',{name:'Профиль',exact:true}).click();
   await teacherPage.getByRole('link',{name:'Интеграции',exact:true}).click();
   assert.equal(await teacherPage.getByLabel('Адрес MCP-сервера').inputValue(),resource);
   await teacherPage.getByText(/Выдан доступ: Practico Teacher QA/u).waitFor();
   await teacherPage.getByRole('tab',{name:'Codex',exact:true}).click();
-  assert.match(await teacherPage.getByLabel('Команды подключения').inputValue(),/practico-teacher.*--scopes teaching:manage,offline_access/u);
+  assert.match(await teacherPage.getByLabel('Команды подключения').inputValue(),/practico-teacher.*--scopes teaching:manage,courses:manage,offline_access/u);
   assert.equal(await teacherPage.locator('html').evaluate(root=>root.scrollWidth),320);
   if (process.env.DEMO_DIR) {
     await mkdir(process.env.DEMO_DIR,{recursive:true});
@@ -152,6 +154,15 @@ try {
   assert.ok(tools.every(tool=>tool._meta.securitySchemes[0].scopes.includes(scope)));
   assert.equal(tools.find(tool=>tool.name==='cancel_consultation').annotations.destructiveHint,true);
   assert.deepEqual((await result('list_my_groups')).items.map(item=>item.assignmentId),[assignment]);
+  assert.deepEqual((await result('list_managed_courses')).map(item=>item.id),[course]);
+  const managerSettings=await result('get_course_modules',{courseId:course});
+  assert.equal(managerSettings.lessons[0].id,lessonId);
+  await denied('get_course_modules',{courseId:randomUUID()});
+  await denied('create_test',{assignmentId:otherAssignment,requestId:randomUUID(),draft:{title:'Вне назначенной группы'}});
+  await result('set_group_consultation_access',{courseId:course,assignmentId:otherAssignment,enabled:false});
+  await db.query('DELETE FROM course_managers WHERE teacher_id=$1 AND course_id=$2',[teacher,course]);
+  await denied('get_course_modules',{courseId:course});
+  await denied('set_lesson_modules',{courseId:course,lessonId,notesEnabled:false,quizzesEnabled:false});
   const groupKey={assignmentId:assignment};
   assert.equal((await result('get_group',groupKey)).lessons[0].id,lessonId);
   const classDay=dayKey(new Date(Date.now()+3*86400000));

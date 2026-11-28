@@ -2,6 +2,7 @@
 import { ArrowLeft, ChevronRight, Plus } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import TeacherCourseNav from '@/components/TeacherCourseNav.astro';
+import { teachingCourse } from '@/server/teaching.ts';
 import { testCourse, testList, testStateLabel } from '@/server/course-tests.ts';
 import { inaccessible } from '@/server/http.ts';
 import { isUuid } from '@/server/validation.ts';
@@ -11,7 +12,7 @@ const actor = Astro.locals.user!;
 if (!isUuid(assignmentId)) return inaccessible();
 const course = await testCourse(actor,assignmentId);
 if (!course) return inaccessible();
-const teacher = actor.role === 'teacher';
+const teacher = actor.role==='teacher' && await teachingCourse(actor.id,assignmentId);
 const path = '/manage-tests/'+course.id;
 const tests = await testList(course.id);
 ---

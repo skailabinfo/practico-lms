@@ -21,6 +21,7 @@ const path = `${coursePath}/calendar`;
 const [data,schedules] = await Promise.all([getCourse(id),courseSchedules(id)]);
 if (!data || data.course.status === 'archived') return inaccessible();
 
+const platformAdmin = Astro.locals.user?.role==='admin';
 const consultationActions = ['add-availability','add-slot','close-slot','cancel-slot-booking','save-room'];
 let issue: FormIssue | undefined;
 let form: FormData | undefined;
@@ -29,6 +30,7 @@ if (Astro.request.method === 'POST') {
   form = input;
   const result = await runForm(async () => {
     const action = field(input,'action');
+    if (!platformAdmin && (action==='preview-availability' || consultationActions.includes(action))) return inaccessible();
     if (action==='preview-availability') {
       if (!schedules.some(item=>item.id===field(input,'assignment_id'))) return inaccessible();
       return availabilityPreview(Astro.locals.user!.id,input);
@@ -41,7 +43,7 @@ if (Astro.request.method === 'POST') {
         : await writeSlot(Astro.locals.user!.id,target.group_id,input);
       return seeOther(`${path}?assignment=${target.id}&view=consultations&saved=${action}${count ? '&count='+count : ''}`);
     }
-    const assignmentId = await writeMeeting(id,input);
+    const assignmentId = await writeMeeting(id,input,Astro.locals.user!);
     return seeOther(`${path}?assignment=${assignmentId}&saved=${action}`);
   }, error => { issue = error; });
   if (result) return result;
@@ -51,8 +53,8 @@ const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get
 const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
 const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
 const action = form ? field(form,'action') : '';
-const onConsultations = form ? consultationActions.includes(action)
-  : Astro.url.searchParams.get('view') === 'consultations' || Astro.url.searchParams.has('cancel_slot');
+const onConsultations = platformAdmin && (form ? consultationActions.includes(action)
+  : Astro.url.searchParams.get('view') === 'consultations' || Astro.url.searchParams.has('cancel_slot'));
 const [meetings,teachers,slots] = await Promise.all([
   schedule && !onConsultations ? scheduledMeetings(schedule.id) : [],
   schedule && !onConsultations ? meetingTeachers(schedule.id) : [],
@@ -95,7 +97,7 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
       <div class="schedule-nav">
         <nav class="calendar-view-switch" aria-label="Раздел календаря">
           <a href={base} aria-current={!onConsultations ? 'page' : undefined}><CalendarDays size={17} aria-hidden="true" />Занятия</a>
-          <a href={consultations} aria-current={onConsultations ? 'page' : undefined}><CalendarClock size={17} aria-hidden="true" />Консультации</a>
+          {platformAdmin && <a href={consultations} aria-current={onConsultations ? 'page' : undefined}><CalendarClock size={17} aria-hidden="true" />Консультации</a>}
         </nav>
         <span class="hint schedule-zone"><Clock3 size={15} aria-hidden="true" />Московское время</span>
       </div>
@@ -130,7 +132,7 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
                 </option>)}
               </select>
               <p id="meeting-teacher-hint" class="hint">{teachers.length ? 'Занятие появится в расписании выбранного преподавателя.'
-                : <>Сначала назначьте преподавателю эту группу на курсе. <a href="/admin/team">Открыть «Команду»</a></>}</p>
+                : platformAdmin ? <>Сначала назначьте преподавателю эту группу на курсе. <a href="/admin/team">Открыть «Команду»</a></> : "Администратор платформы может назначить преподавателя в разделе «Команда»."}</p>
             </div>
             <Field name="title" label="Название встречи" value={values('title',meeting?.title ?? preselectedLesson?.title ?? '')} required max={160} issue={issue} />
             <Field name="starts_at" label="Начало (МСК)" type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null))} required issue={issue} />
@@ -181,7 +183,8 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
           </details>
           </ConsultationSchedule>}
       </div>}
-    </> : <section class="panel reading stack-small"><h2>Курс пока без группы</h2><p>Назначьте курс группе, чтобы задать ее расписание.</p><a class="crumb" href="/admin/groups">Открыть группы</a></section>}
+    </> : <section class="panel reading stack-small"><h2>Курс пока без группы</h2>{platformAdmin ? <><p>Назначьте курс группе, чтобы задать ее расписание.</p><a class="crumb" href="/admin/groups">Открыть группы</a></>
+      : <p>Расписание можно составить, когда администратор платформы назначит курс группе.</p>}</section>}
   </div>
 </Shell>
 <script>

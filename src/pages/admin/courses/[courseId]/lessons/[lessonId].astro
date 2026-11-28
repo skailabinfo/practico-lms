@@ -1,11 +1,12 @@
 ---
-import { ArrowLeft, ClipboardList, Eye } from 'lucide-react';
+import { ArrowLeft, ClipboardList, Eye, Settings2 } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
 import NotesEditor from '@/components/NotesEditor.astro';
 import QuizEditor from '@/components/QuizEditor.tsx';
+import { setLessonModules } from '@/server/course-settings.ts';
 import { getLessonEditor, readEditorForm, writeLesson } from '@/server/lesson-editor.ts';
 import { readNotes, readNotesFormat, renderNotes } from '@/server/notes.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
@@ -20,6 +21,7 @@ const editorPath = `${coursePath}/lessons`;
 const data = await getLessonEditor(courseId,lessonId);
 if (!data) return inaccessible();
 const { course, version, hasDraft } = data;
+const manage = Astro.locals.user?.role==='admin' || Astro.locals.managedCourseId===courseId;
 let content = data.content;
 let editToken = data.editToken;
 let issue: FormIssue | undefined;
@@ -29,7 +31,11 @@ let html = renderNotes(content.notes,content.notesFormat);
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const action = field(form,'action');
-  if (action === 'publish' && Astro.locals.user?.role !== 'admin') return inaccessible();
+  if (action==='visibility') {
+    if (!manage || !lessonId || !await setLessonModules(Astro.locals.user!,courseId,lessonId,form.has('show_notes'),form.has('show_quiz'))) return inaccessible();
+    return seeOther(`${editorPath}/${lessonId}?saved=visibility#lesson-visibility`);
+  }
+  if (action === 'publish' && !manage) return inaccessible();
   if (!['draft','publish','preview'].includes(action)) return inaccessible();
   content = readEditorForm(form);
   editToken = field(form,'edit_token');
@@ -38,7 +44,7 @@ if (Astro.request.method === 'POST') {
     const format = readNotesFormat(field(form,'notes_format'));
     html = renderNotes(readNotes(content.notes,format),format);
     if (previewMode) return new Response(null);
-    const {id} = await writeLesson(courseId,lessonId,form,action === 'publish');
+    const {id} = await writeLesson(courseId,lessonId,form,action === 'publish',Astro.locals.user!);
     return seeOther(action === 'publish' ? `${coursePath}?published=lesson` : `${editorPath}/${id}?saved=draft`);
   }, error => { issue = error; });
   if (result && !previewMode) return result;
@@ -57,7 +63,8 @@ const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchPara
       <div class="actions">
         {version && <span class="status good">Опубликована редакция {version}</span>}
         {hasDraft && <span class="status pending">{version ? 'Есть неопубликованные правки' : 'Черновик'}</span>}
-        {lessonId && version && Astro.locals.user?.role === 'admin' && <a class="crumb" href={coursePath+'/homework?lesson='+lessonId}>
+        {lessonId && manage && <a class="crumb" href="#lesson-visibility"><Settings2 size={16} aria-hidden="true" />Доступ к материалам</a>}
+        {lessonId && version && manage && <a class="crumb" href={coursePath+'/homework?lesson='+lessonId}>
           <ClipboardList size={16} aria-hidden="true" /> Добавить домашнее задание
         </a>}
       </div>
@@ -73,7 +80,7 @@ const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchPara
           <Field name="title" label="Название урока" value={content.title} required max={160} issue={issue} />
           <Field name="video" label="Ссылка на YouTube" value={content.video} type="url" max={600} issue={issue} />
         </div>
-        <NotesEditor notes={content.notes} format={content.notesFormat} html={html} previewMode={previewMode} issue={issue} />
+        <NotesEditor endpoint={Astro.locals.managedCourseId ? coursePath+"/notes-preview" : undefined} notes={content.notes} format={content.notesFormat} html={html} previewMode={previewMode} issue={issue} />
       </section>
       <div class="panel editor-quiz">
         <QuizEditor client:load initial={content.quiz} invalid={issue?.field === 'quiz'} />
@@ -83,9 +90,21 @@ const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchPara
         <div class="actions">
           {hasDraft && <a class="button quiet" href={`${editorPath}/${route}/preview`}><Eye size={16} aria-hidden="true" /> Предпросмотр черновика</a>}
           <button class="button secondary" type="submit" name="action" value="draft" formnovalidate>Сохранить черновик</button>
-          {Astro.locals.user?.role === 'admin' && <button class="button" type="submit" name="action" value="publish">{version ? 'Опубликовать редакцию' : 'Опубликовать урок'}</button>}
+          {manage && <button class="button" type="submit" name="action" value="publish">{version ? 'Опубликовать редакцию' : 'Опубликовать урок'}</button>}
         </div>
       </div>
     </form>
+    {manage && lessonId && <section class="panel stack lesson-visibility" id="lesson-visibility" aria-labelledby="visibility-heading">
+      <h2 id="visibility-heading">Доступ к материалам урока</h2>
+      <p class="hint">Изменения сразу видны участникам. Сами материалы сохраняются в редакторе.</p>
+      <Notice message={Astro.url.searchParams.get('saved')==='visibility' ? 'Доступ к материалам сохранен.' : undefined} />
+      <form method="post" class="form">
+        <div class="course-options">
+          <label class="module-row"><span>Конспект{!course.notes_enabled && <small>Скрыт в настройках курса</small>}</span><input type="checkbox" name="show_notes" checked={data.notesEnabled} /></label>
+          <label class="module-row"><span>Квиз{!course.quizzes_enabled && <small>Скрыт в настройках курса</small>}</span><input type="checkbox" name="show_quiz" checked={data.quizzesEnabled} /></label>
+        </div>
+        <button class="button quiet" name="action" value="visibility">Сохранить доступ к материалам</button>
+      </form>
+    </section>}
   </div>
 </Shell>

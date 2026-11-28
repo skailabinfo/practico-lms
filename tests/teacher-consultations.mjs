@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { passwordHash, setCredential } from '../src/server/auth.ts';
 import { calendarMonth, courseCalendarPath, dayKey } from '../src/server/calendar.ts';
+import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
 import { db, transaction } from '../src/server/db.ts';
 
 const origin=process.env.APP_ORIGIN;
@@ -218,6 +219,70 @@ try {
   assert.equal(await student.locator('.picker-host-name').innerText(),secondName);
   await student.getByText('Доступно 2 из 2',{exact:true}).waitFor();
   console.log('PASS teacher availability, per-host dates and booking, private Zoom, assignment grants, cancellation and mobile picker');
+
+  const coursePath='/admin/courses/'+firstCourse;
+  const settings=coursePath+'/settings';
+  const learning='/courses/'+assignment;
+  const resource=await writeLesson(firstCourse,null,lessonForm({
+    title:'Практика курса',notes:'Материал для участника',notesFormat:'markdown',video:'',
+    quiz:[{prompt:'Выберите верный ответ',options:['Первый','Второй'],correct:'0',explanation:'Разбор ответа'}],
+  },''),true);
+  const lessonPath=learning+'/lessons/'+resource.id;
+  const editor=coursePath+'/lessons/'+resource.id;
+  assert.equal((await teacher.request.get(settings)).status(),404);
+  await admin.goto(coursePath);
+  await admin.getByRole('link',{name:'Настройки курса',exact:true}).click();
+  await admin.getByLabel('Преподаватель',{exact:true}).selectOption(firstHost);
+  await admin.getByRole('button',{name:'Назначить администратором'}).click();
+  await teacher.goto('/teacher');
+  await teacher.getByRole('heading',{name:'Управление курсами'}).waitFor();
+  assert.equal((await teacher.request.get(settings)).status(),200);
+  assert.equal((await teacher.request.get('/admin/courses/'+secondCourse+'/settings')).status(),404);
+  assert.equal((await teacher.request.get('/admin/team')).status(),404);
+  assert.equal((await post(teacher,settings,{action:'grant',teacher_id:secondHost})).status(),404);
+  assert.equal((await student.request.get(settings)).status(),404);
+  await student.goto(lessonPath+'?view=quiz');
+  await student.getByRole('radio',{name:'Первый',exact:true}).check();
+  await student.getByRole('button',{name:'Сдать квиз'}).click();
+  await student.getByRole('heading',{name:'Результат квиза'}).waitFor();
+  const resultUrl=student.url();
+  assert.equal((await post(teacher,editor,{action:'visibility',show_notes:'on'})).status(),303);
+  assert.equal((await student.request.get(lessonPath+'?view=notes')).status(),200);
+  assert.equal((await student.request.get(lessonPath+'?view=quiz')).status(),404);
+  assert.equal((await student.request.get(resultUrl)).status(),404);
+  assert.equal((await post(student,lessonPath,{action:'quiz',revision_id:resource.editToken,submission_id:randomUUID()})).status(),404);
+  assert.equal((await post(teacher,editor,{action:'visibility',show_notes:'on',show_quiz:'on'})).status(),303);
+  assert.equal((await student.request.get(resultUrl)).status(),200);
+  const groupForm=admin.locator('#consultation-groups');
+  await groupForm.locator('summary').click();
+  await groupForm.getByRole('combobox').selectOption('off');
+  await groupForm.getByRole('button',{name:'Сохранить'}).click();
+  assert.equal((await student.request.get(studentPath)).status(),404);
+  assert.equal((await student.request.get(otherPath)).status(),200);
+  await groupForm.getByRole('combobox').selectOption('on');
+  await groupForm.getByRole('button',{name:'Сохранить'}).click();
+  assert.equal((await student.request.get(studentPath)).status(),200);
+  await teacher.goto(settings);
+  await teacher.getByLabel('Консультации',{exact:true}).uncheck();
+  await teacher.getByLabel('Конспекты',{exact:true}).uncheck();
+  await teacher.getByLabel('Домашние задания',{exact:true}).uncheck();
+  await teacher.getByLabel('Тесты по группам',{exact:true}).uncheck();
+  await teacher.getByRole('button',{name:'Сохранить модули'}).click();
+  for (const hidden of [studentPath,learning+'/homework',learning+'/tests',lessonPath+'?view=notes'])
+    assert.equal((await student.request.get(hidden)).status(),404,hidden);
+  assert.equal((await student.request.get(resultUrl)).status(),200);
+  assert.equal((await post(student,studentPath,book(secondSlots[0].id))).status(),404);
+  assert.equal((await student.request.get(otherPath)).status(),200);
+  await admin.reload();
+  await admin.getByLabel('Консультации',{exact:true}).check();
+  await admin.getByLabel('Конспекты',{exact:true}).check();
+  await admin.getByRole('button',{name:'Сохранить модули'}).click();
+  assert.equal((await student.request.get(studentPath)).status(),200);
+  assert.equal((await student.request.get(lessonPath+'?view=notes')).status(),200);
+  await admin.getByRole('button',{name:'Снять права администратора курса у '+firstName}).click();
+  assert.equal((await teacher.request.get(editor)).status(),404);
+  assert.equal((await post(teacher,editor,{action:'visibility'})).status(),404);
+  console.log('PASS course administrator grant and revocation, lesson and course switches, same-group second course, booking access and retained quiz result');
 } finally {
   await browser.close();
   await db.end();

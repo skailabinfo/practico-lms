@@ -10,7 +10,7 @@ const {assignmentId} = Astro.params;
 if (!isUuid(assignmentId)) return inaccessible();
 const student = Astro.locals.user!.id;
 const course = await studentAssignment(student,assignmentId);
-if (!course) return inaccessible();
+if (!course?.tests_enabled) return inaccessible();
 const tests = await testList(course.id,student);
 const path = '/courses/'+course.id+'/tests';
 ---

@@ -48,7 +48,7 @@ try {
   assert.ok(server.code_challenge_methods_supported.includes('S256'));
   const registration = await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Проверка Practico', redirect_uris:[redirect], grant_types:['authorization_code','refresh_token'],
-      response_types:['code'], scope:'content:write mail:write appearance:write offline_access', token_endpoint_auth_method:'none'})}));
+      response_types:['code'], scope:'content:write mail:write appearance:write courses:manage offline_access', token_endpoint_auth_method:'none'})}));
   const webClient = await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Проверка веб-клиента', redirect_uris:['https://chatgpt.com/connector_platform_oauth_redirect'],
       token_endpoint_auth_method:'client_secret_post',grant_types:['authorization_code','refresh_token'],response_types:['code']})}));
@@ -197,7 +197,7 @@ try {
     assert.equal(JSON.parse((await invoke('get_mail_template',{id:template.id})).content[0].text).body,updated.body);
     assert.ok(JSON.parse((await invoke('list_mail_templates',{})).content[0].text).some(t=>t.id===template.id));
   } finally { await mailClient.close(); }
-  const appearanceGrant=await authorize('allow',false,'content:write appearance:write offline_access');
+  const appearanceGrant=await authorize('allow',false,'content:write appearance:write courses:manage offline_access');
   const appearanceTokens=await read(await exchange({...codeRequest,code:appearanceGrant.code,code_verifier:appearanceGrant.verifier}));
   assert.ok(appearanceTokens.scope.split(' ').includes('appearance:write'));
   const appearanceClient=new Client({name:'qa-appearance',version:'1'});
@@ -214,6 +214,18 @@ try {
       assert.ok(!reply.isError,reply.content[0].text);
       return JSON.parse(reply.content[0].text);
     };
+    assert.ok(tools.some(tool=>tool.name==='get_course_modules' && tool._meta.securitySchemes[0].scopes.includes('courses:manage')));
+    const initial=await result('get_course_modules',{courseId});
+    assert.ok(initial.lessons.some(lesson=>lesson.id===lessonId && lesson.notes_enabled));
+    const hidden=await result('update_course_modules',{courseId,snapshot:initial.snapshot,changes:{notes_enabled:false}});
+    assert.equal(hidden.modules.notes_enabled,false);
+    assert.equal(hidden.modules.quizzes_enabled,true);
+    assert.ok((await invoke('update_course_modules',{courseId,snapshot:initial.snapshot,changes:{tests_enabled:false}})).isError);
+    await result('update_course_modules',{courseId,snapshot:hidden.snapshot,changes:{notes_enabled:true}});
+    for (const enabled of [false,true]) {
+      await result('set_lesson_modules',{...key,notesEnabled:true,quizzesEnabled:enabled});
+      assert.equal((await result('get_course_modules',{courseId})).lessons.find(lesson=>lesson.id===lessonId).quizzes_enabled,enabled);
+    }
     const options=await result('get_appearance_options',{});
     assert.equal(options.navigation.positions.right,'Справа');
     const base=await result('get_appearance',{});
@@ -263,9 +275,10 @@ try {
     await db.query('UPDATE platform_appearance SET config=$1,revision=$2 WHERE singleton',[JSON.stringify(beforeAppearance.config),beforeAppearance.revision]);
   }
   console.log('Admin appearance scope, partial changes, revisions, course inheritance, private cover and live role check passed');
-  const editorGrant = await authorize('allow',false,'content:write mail:write appearance:write offline_access',{allowsAppearance:false});
+  const editorGrant = await authorize('allow',false,'content:write mail:write appearance:write courses:manage offline_access',{allowsAppearance:false});
   const editorTokens = await read(await exchange({...codeRequest,code:editorGrant.code,code_verifier:editorGrant.verifier}));
   assert.ok(!editorTokens.scope.split(' ').includes('appearance:write'));
+  assert.ok(!editorTokens.scope.split(' ').includes('courses:manage'));
   const editorClient = new Client({name:'practico-editor',version:'1.0.0'});
   try {
     await editorClient.connect(new StreamableHTTPClientTransport(new URL(resource),{
@@ -290,7 +303,7 @@ try {
   const studyMetadata=await read(await fetch(studyChallenge.headers.get('www-authenticate').match(/resource_metadata="([^"]+)"/)[1]));
   assert.equal(studyMetadata.resource,study);
   assert.deepEqual(studyMetadata.scopes_supported,['study:read']);
-  assert.deepEqual(metadata.scopes_supported,['content:write','mail:write','appearance:write']);
+  assert.deepEqual(metadata.scopes_supported,['content:write','mail:write','appearance:write','courses:manage']);
   const studyRegistration=await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Учебный чат',redirect_uris:[redirect],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'})}));
   const studentGrant=async(login=false,account=email)=>{
@@ -346,6 +359,13 @@ try {
     const material=await studentData(studentClient,'read_lesson_material',{...params,lessonId});
     assert.match(material.notes,/План эксперимента/);
     assert.doesNotMatch(JSON.stringify(material),/correctId|correctIndex|<style|\.practice\s*\{/);
+    await db.query('UPDATE lessons SET notes_enabled=false,quizzes_enabled=false WHERE id=$1',[lessonId]);
+    const restricted=await studentData(studentClient,'read_lesson_material',{...params,lessonId});
+    assert.equal(restricted.notesUrl,null);
+    assert.equal(restricted.quizUrl,null);
+    assert.doesNotMatch(JSON.stringify(restricted),/План эксперимента/u);
+    assert.deepEqual(await studentData(studentClient,'search_course_materials',{...params,query:'эксперимент'}),[]);
+    await db.query('UPDATE lessons SET notes_enabled=true,quizzes_enabled=true WHERE id=$1',[lessonId]);
     assert.equal(material.quizUrl,origin+'/courses/'+assignmentA+'/lessons/'+lessonId+'?view=quiz');
     assert.equal((await page.goto(material.url)).status(),200);
     const schedule=await studentData(studentClient,'list_course_meetings',params);

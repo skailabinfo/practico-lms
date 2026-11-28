@@ -18,14 +18,15 @@ const path = `${editorPath}/preview`;
 const data = await getLessonEditor(courseId,lessonId);
 if (!data?.hasDraft) return inaccessible();
 
+const manage = Astro.locals.user?.role==='admin' || Astro.locals.managedCourseId===courseId;
 let issue: FormIssue | undefined;
 const isApproval = Astro.request.method === 'POST';
 if (isApproval) {
-  if (Astro.locals.user?.role !== 'admin') return inaccessible();
+  if (!manage) return inaccessible();
   const input = await Astro.request.formData();
   if (field(input,'action') !== 'approve') return inaccessible();
   const response = await runForm(async () => {
-    await writeLesson(courseId,lessonId,lessonForm(data.content,field(input,'edit_token')),true);
+    await writeLesson(courseId,lessonId,lessonForm(data.content,field(input,'edit_token')),true,Astro.locals.user!);
     return seeOther(`${coursePath}?published=lesson`);
   }, error => { issue = error; });
   if (response) return response;
@@ -56,7 +57,7 @@ const title = data.content.title.trim() || 'Урок без названия';
         <p class="muted">После одобрения {data.course.status === 'published' ? 'участники курса сразу увидят урок.' : 'урок будет опубликован в черновике курса.'}</p>
         <div class="actions">
           <a class="button quiet" href={editorPath}><Pencil size={16} aria-hidden="true" /> Редактор</a>
-          {Astro.locals.user?.role === 'admin' && material && !issue && <form method="post" action={path}>
+          {manage && material && !issue && <form method="post" action={path}>
             <input type="hidden" name="edit_token" value={data.editToken} />
             <button class="button" type="submit" name="action" value="approve"><Check size={17} aria-hidden="true" /> Одобрить и опубликовать</button>
           </form>}

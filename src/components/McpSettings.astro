@@ -1,6 +1,7 @@
 ---
 import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy, Cable } from 'lucide-react';
-import { appearanceScope, contentScope, mailScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope } from '@/server/auth.ts';
+import { appearanceScope, courseManagementScope, contentScope, mailScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope } from '@/server/auth.ts';
+import { managedCourses } from '@/server/course-settings.ts';
 import '@/styles/mcp-settings.css';
 
 interface Props { connections: {name:string}[] }
@@ -11,8 +12,9 @@ const teacher = role === 'teacher';
 const resource = student ? studentMcpResource : teacher ? teacherMcpResource : mcpResource;
 const serverName = student ? 'practico-study' : teacher ? 'practico-teacher' : 'practico';
 const label = teacher ? 'Practico для преподавателя' : 'Practico';
-const grantedScopes = student ? [studyScope] : teacher ? [teachingScope]
-  : [contentScope,...(role==='admin' ? [mailScope,appearanceScope] : [])];
+const canManageCourses = teacher && (Astro.locals.managedCourses ??= await managedCourses(Astro.locals.user!.id)).length>0;
+const grantedScopes = student ? [studyScope] : teacher ? [teachingScope,...(canManageCourses ? [courseManagementScope] : [])]
+  : [contentScope,...(role==='admin' ? [mailScope,appearanceScope,courseManagementScope] : [])];
 const scopes = [...grantedScopes,'offline_access'].join(',');
 
 const clients = [

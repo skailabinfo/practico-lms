@@ -3,12 +3,13 @@ import type { PoolClient } from 'pg';
 import type { Identity } from './auth.ts';
 import { db, transaction } from './db.ts';
 import { activeCourseAssignment, teachingCourse } from './teaching.ts';
+import { managesCourse } from './course-settings.ts';
 import { studentAssignment } from './student.ts';
 import { buildQuiz, checkQuizSize, gradeQuiz, publicQuiz, quizDraft, quizMaximum, quizReview, type QuizQuestion, type QuizAnswers } from './quiz.ts';
 import type { QuizDraft } from '../lib/quiz-format.ts';
 import { FieldError, field, isUuid, localDate, readText } from './validation.ts';
 
-type Actor = Pick<Identity,'id'|'role'>;
+type Actor = Pick<Identity,'id'|'role'> & {assignedGroupsOnly?:boolean};
 type TestState = 'open' | 'upcoming' | 'closed';
 export const testStateLabel = {open:'Доступен',upcoming:'Скоро откроется',closed:'Прием ответов завершен'};
 
@@ -28,10 +29,13 @@ export const emptyTest: TestDraft = {
   title:'',introduction:'',quiz:[],passPercent:'70',attemptLimit:'',opensAt:'',closesAt:'',shuffle:false,showAnswers:true,
 };
 
-export function testCourse(actor: Actor,assignment: string,client?: PoolClient) {
-  if (actor.role === 'teacher') return teachingCourse(actor.id,assignment,client);
-  if (actor.role === 'admin') return activeCourseAssignment(assignment,client);
-  return null;
+export async function testCourse(actor: Actor,assignment: string,client?: PoolClient) {
+  if (actor.role==='admin') return activeCourseAssignment(assignment,client);
+  if (actor.role!=='teacher') return null;
+  const group=await teachingCourse(actor.id,assignment,client);
+  if (group || actor.assignedGroupsOnly) return group;
+  const course=await activeCourseAssignment(assignment,client);
+  return course && await managesCourse(actor,course.course_id,client) ? course : null;
 }
 
 export function readTestForm(form: FormData): TestDraft {
@@ -161,7 +165,7 @@ export async function takeTest(assignment: string,testId: string,student: string
 export async function submitTest(student: string,assignment: string,testId: string,revision: string,submission: string,answers: QuizAnswers) {
   if (!isUuid(revision) || !isUuid(submission)) throw new FieldError('Откройте тест заново.','answers');
   return transaction(async client => {
-    if (!await studentAssignment(student,assignment,client)) return null;
+    if (!(await studentAssignment(student,assignment,client))?.tests_enabled) return null;
     const test = await publishedTest(assignment,testId,client);
     if (!test) return null;
     const ids = [testId,student,submission];

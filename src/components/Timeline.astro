@@ -2,7 +2,7 @@
 import { ArrowRight, BookOpenText, CalendarDays, ChevronDown, CirclePlay, ClipboardList, ListChecks } from 'lucide-react';
 import MaterialMark from './MaterialMark.astro';
 import WorkshopLink from './WorkshopLink.astro';
-import { materialLabels, lessonSections } from '@/server/lesson-views.ts';
+import { materialLabels, visibleLessonSections } from '@/server/lesson-views.ts';
 import { homeworkStatus, type HomeworkRow } from '@/server/homework.ts';
 import type { LessonRow, StudentMeeting } from '@/server/student.ts';
 
@@ -40,7 +40,7 @@ const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
         </summary>
         <div class="lesson-contents">
           <ul class="program-materials" aria-label={`Разделы урока ${lesson.position}`}>
-            {lessonSections.map(material => {
+            {visibleLessonSections(lesson).map(material => {
               const Icon = icons[material];
               const available = lesson.materials.includes(material);
               return <li>

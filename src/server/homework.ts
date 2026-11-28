@@ -1,3 +1,4 @@
+import { checkCourseManager, type CourseActor } from './course-settings.ts';
 import { Buffer } from 'node:buffer';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
@@ -124,8 +125,9 @@ export async function saveHomework(teacher: string,assignment: string,form: Form
   });
 }
 
-export async function saveCourseHomework(courseId: string,form: FormData,editing?: string) {
+export async function saveCourseHomework(courseId: string,form: FormData,editing?: string,actor?:CourseActor) {
   return transaction(async client => {
+    await checkCourseManager(actor,courseId,client);
     let assignmentId: string|null;
     if (editing) {
       const {rows:[task]} = await client.query<Pick<Task,'assignment_id'>>(

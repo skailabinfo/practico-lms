@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { checkCourseManager, type CourseActor, type CourseModules } from './course-settings.ts';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { homeworkAccess } from './homework-access.ts';
@@ -10,7 +11,7 @@ import { MOSCOW_TIME_ZONE } from './display.ts';
 import { FieldError, field, isUuid, readEmail, readText } from './validation.ts';
 
 export type Group = { id: string; name: string; status: 'active' | 'archived' };
-export type Course = { id: string; title: string; description: string; homework_enabled: boolean; status: 'draft' | 'published' | 'archived' };
+export type Course = CourseModules & { id: string; title: string; description: string; status: 'draft' | 'published' | 'archived' };
 
 export async function listGroups(search: string) {
   return (await db.query<Group>(
@@ -23,9 +24,9 @@ export async function createGroup(form: FormData) {
   return (await db.query<Group>('INSERT INTO groups (name,timezone) VALUES ($1,$2) RETURNING *', [name,MOSCOW_TIME_ZONE])).rows[0];
 }
 
-export async function listCourses(published = false) {
+export async function listCourses(published = false,search = '') {
   return (await db.query<Course>(
-    "SELECT * FROM courses WHERE NOT $1 OR status='published' ORDER BY created_at DESC,id", [published],
+    "SELECT * FROM courses WHERE (NOT $1 OR status='published') AND strpos(lower(title),lower($2))>0 ORDER BY created_at DESC,id", [published,search],
   )).rows;
 }
 
@@ -52,12 +53,15 @@ export async function getCourse(id: string) {
   return { course, lessons };
 }
 
-export async function publishCourse(id: string) {
-  const result = await db.query(
-    `UPDATE courses SET status='published' WHERE id=$1 AND status IN ('draft','published')
-     AND EXISTS (SELECT FROM lessons WHERE course_id=$1 AND published_revision_id IS NOT NULL)`, [id],
-  );
-  if (!result.rowCount) throw new FieldError('Опубликуйте хотя бы один урок перед публикацией курса.');
+export async function publishCourse(id: string,actor?:CourseActor) {
+  await transaction(async client => {
+    await checkCourseManager(actor,id,client);
+    const result = await client.query(
+      `UPDATE courses SET status='published' WHERE id=$1 AND status IN ('draft','published')
+       AND EXISTS (SELECT FROM lessons WHERE course_id=$1 AND published_revision_id IS NOT NULL)`, [id],
+    );
+    if (!result.rowCount) throw new FieldError('Опубликуйте хотя бы один урок перед публикацией курса.');
+  });
 }
 
 export async function lockGroup(connection: PoolClient, id: string) {

@@ -10,10 +10,10 @@ import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
   themeArea, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
-import { BookOpen, CalendarDays, ContactRound, GraduationCap, LogOut, Users, CircleUserRound } from 'lucide-react';
-import ThemeToggle from '@/components/ThemeToggle.astro';
+import { BookOpen, CalendarDays, ContactRound, GraduationCap, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
+import Workspace from './Workspace.astro';
+import { managedCourses } from '@/server/course-settings.ts';
 import { homeFor, isStaff } from '@/server/auth.ts';
-import { supportEmail } from '@/server/config.ts';
 
 interface Props { title: string; access?: boolean; courseAppearance?: CourseAppearance }
 const { title, access = false, courseAppearance } = Astro.props;
@@ -40,6 +40,32 @@ const style = {
 const logo = assetUrl(platform.assets.logo) ?? brandLogo;
 const icon = assetUrl(platform.assets.favicon);
 
+const teacher = user?.role==='teacher';
+const staffWorkspace = !access && !workspace && (staff || teacher);
+const managedPath='/teacher#managed-courses';
+const hasManagedCourses = teacher && !access && Boolean((Astro.locals.managedCourses ??= await managedCourses(user!.id)).length);
+const navigation = teacher ? [
+  {href:'/teacher',label:'Мои группы',icon:BookOpen},
+  ...(hasManagedCourses ? [{href:managedPath,label:'Управление курсами',icon:Settings2}] : []),
+  {href:'/teacher/schedule',label:'Расписание',icon:CalendarDays},
+  {href:'/teacher/profile',label:'Профиль',icon:CircleUserRound},
+] : [
+  ...(admin ? [{href:'/admin/groups',label:'Группы',icon:Users}] : []),
+  {href:'/admin/courses',label:'Курсы',icon:BookOpen},
+  ...(admin ? [
+    {href:'/admin/participants',label:'Участники',icon:ContactRound},
+    {href:'/admin/team',label:'Команда',icon:GraduationCap},
+  ] : []),
+  {href:'/admin/profile',label:'Профиль',icon:CircleUserRound},
+];
+const currentPath = pathname.replace(/\/$/u,'');
+const deletionParent:Record<string,string> = {lesson:'courses',course:'courses',group:'groups',participant:'participants'};
+const navPath = Astro.locals.managedCourseId ? managedPath : currentPath.startsWith('/manage-tests/') ? (teacher ? '/teacher' : '/admin/courses')
+  : currentPath.startsWith('/admin/delete/') ? '/admin/'+deletionParent[currentPath.split('/')[3]]
+  : ['/admin/api-keys','/admin/mail','/admin/appearance'].includes(currentPath) ? '/admin/profile' : currentPath;
+const current = navigation.findLast(item=>navPath===item.href || navPath.startsWith(item.href+'/')) ?? navigation[0];
+const profilePath = teacher ? '/teacher/profile' : '/admin/profile';
+
 ---
 <!doctype html>
 <html lang="ru" {style} data-theme={mode} data-theme-styles={user ? JSON.stringify(modeStyles) : undefined}
@@ -53,53 +79,22 @@ const icon = assetUrl(platform.assets.favicon);
   </head>
   <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/'))}]}>
     <a class="skip" href="#main">К содержимому</a>
-    {!access && !workspace && <header class="header">
-      <div class="container header-inner">
-        <a class="brand" href={home}>
-          <img class="brand-image" src={logo} alt={theme.name} width="477" height="131" data-default-brand={!platform.assets.logo ? 'true' : undefined} />
-          <span>{staff ? 'Администрирование' : user?.role === 'teacher' ? 'Кабинет преподавателя' : 'Кабинет обучения'}</span>
-        </a>
-        {user && (
-          <div class="header-actions">
-            <nav aria-label="Основная навигация" data-admin-nav={admin ? 'true' : undefined}>
-              {staff ? <>
-                {admin && <a class="nav-link" href="/admin/groups" aria-current={pathname.startsWith('/admin/groups') ? 'page' : undefined}>
-                  <Users size={16} aria-hidden="true" /> Группы
-                </a>}
-                <a class="nav-link" href="/admin/courses" aria-current={pathname.startsWith('/admin/courses') ? 'page' : pathname.startsWith('/manage-tests/') ? 'location' : undefined}>
-                  <BookOpen size={16} aria-hidden="true" /> Курсы
-                </a>
-                {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname.startsWith('/admin/participants') ? 'page' : undefined}>
-                  <ContactRound size={16} aria-hidden="true" /> Участники
-                </a>}
-                {admin && <a class="nav-link" href="/admin/team" aria-current={pathname.startsWith('/admin/team') ? 'page' : undefined}>
-                  <GraduationCap size={16} aria-hidden="true" /> Команда
-                </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
-              </> : user.role === 'teacher' ? <>
-                <a class="nav-link" href="/teacher" aria-current={!['/teacher/profile','/teacher/schedule'].includes(pathname) ? 'location' : undefined}><BookOpen size={16} aria-hidden="true" /> Мои группы</a>
-                <a class="nav-link" href="/teacher/schedule" aria-current={pathname==='/teacher/schedule' ? 'page' : undefined}><CalendarDays size={16} aria-hidden="true" /> Расписание</a>
-                <a class="nav-link" href="/teacher/profile" aria-current={pathname==='/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
-              </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
-                <BookOpen size={16} aria-hidden="true" /> Программа
-              </a>}
-            </nav>
-            <div class="header-tools">
-              <ThemeToggle />
-              <form method="post" action="/logout">
-                <button class="signout" type="submit"><LogOut size={16} aria-hidden="true" /> Выйти</button>
-              </form>
-            </div>
-          </div>
-        )}
-      </div>
-    </header>}
-    {workspace ? <slot name="workspace" /> : <main id="main" tabindex="-1"><slot /></main>}
-    {!access && !workspace && <footer class="footer">
-      <div class="container">
-        <span>{theme.name}</span>
-        {supportEmail && <a href={`mailto:${supportEmail}`}>Поддержка</a>}
-      </div>
-    </footer>}
+    {staffWorkspace ? <Workspace {home} section={current.label} area={teacher ? 'Преподавание' : 'Администрирование'}
+      {logo} brandName={theme.name} defaultBrand={!platform.assets.logo} staff>
+      <nav slot="navigation" class="study-nav" aria-label="Основная навигация" data-admin-nav={admin ? 'true' : undefined}>
+        <ul class="study-destinations">
+          {navigation.map(({href,label,icon:Icon})=><li><a class="study-link" {href}
+            aria-current={current.href===href ? currentPath===href ? 'page' : 'location' : undefined}>
+            <Icon size={19} aria-hidden="true" /><span>{label}</span>
+          </a></li>)}
+        </ul>
+      </nav>
+      <Fragment slot="account">
+        <a href={profilePath}><KeyRound size={16} aria-hidden="true" />Сменить пароль</a>
+        <a href={profilePath+'?tab=integrations'}><Plug size={16} aria-hidden="true" />Интеграции</a>
+        {admin && <a href="/admin/api-keys"><KeySquare size={16} aria-hidden="true" />API-ключи</a>}
+      </Fragment>
+      <slot />
+    </Workspace> : workspace ? <slot name="workspace" /> : <main id="main" tabindex="-1"><slot /></main>}
   </body>
 </html>

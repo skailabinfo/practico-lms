@@ -1,6 +1,7 @@
 ---
 import AccessCard from '@/layouts/AccessCard.astro';
-import { appearanceScope, studyScope, teachingScope } from '@/server/auth.ts';
+import { appearanceScope, courseManagementScope, studyScope, teachingScope } from '@/server/auth.ts';
+import { managedCourses } from '@/server/course-settings.ts';
 import Notice from '@/components/Notice.astro';
 import { connectionRequest, submitConnection } from '@/server/oauth-form.ts';
 import { inaccessible } from '@/server/http.ts';
@@ -11,15 +12,16 @@ const user = Astro.locals.user;
 const admin = user?.role === 'admin' || user?.role === 'editor';
 const allowed=connection.learner ? user?.role==='student' && connection.canRead
   : connection.teacher ? user?.role==='teacher' && connection.canTeach : admin;
+const teacherManagesCourses = Boolean(connection.teacher && connection.courseManagement && user?.role==='teacher' && (await managedCourses(user.id)).length);
 let error = '';
 if (!allowed) Astro.response.status = 403;
 if (allowed && Astro.request.method === 'POST') {
   const decision = (await Astro.request.formData()).get('decision');
   if (decision === 'allow' || decision === 'deny') {
     const roleScope = connection.learner ? studyScope : connection.teacher ? teachingScope : null;
-    const staffScopes = connection.scopes.filter(scope=>scope!==teachingScope && (scope!==appearanceScope || user?.role==='admin'));
+    const staffScopes = connection.scopes.filter(scope=>scope!==teachingScope && (![appearanceScope,courseManagementScope].includes(scope) || user?.role==='admin'));
     const scopes = roleScope
-      ? [roleScope,...(connection.offline ? ['offline_access'] : [])]
+      ? [roleScope,...(teacherManagesCourses ? [courseManagementScope] : []),...(connection.offline ? ['offline_access'] : [])]
       : staffScopes.length!==connection.scopes.length ? staffScopes : undefined;
     const result = await submitConnection('oauth2/consent', Astro.request, {
       accept:decision === 'allow', oauth_query:connection.signedQuery,
@@ -36,6 +38,8 @@ if (allowed && Astro.request.method === 'POST') {
     {connection.learner ? <p>Приложение получит доступ на чтение к программе, опубликованным материалам, вашему прогрессу и расписанию аккаунта {user!.email}, включая ссылки Zoom на занятия группы и ваши консультации.</p> :
     connection.teacher ? <p>Приложение сможет от имени {user!.email} видеть расписание занятий и участников назначенных групп, читать их работы и результаты, выдавать задания, оставлять обратную связь, публиковать тесты и управлять вашими консультациями.</p> :
     <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>}
+    {connection.courseManagement && (teacherManagesCourses || (!connection.teacher && user?.role==='admin')) &&
+      <p>Приложение сможет менять доступ участников к модулям, конспектам, квизам и консультациям в курсах, которыми вы управляете.</p>}
     {connection.mail && user?.role==='admin' && <p>Приложение также сможет читать, создавать и изменять шаблоны писем, включая автоматические приглашения. Получателей и отправку вы выбираете в админке.</p>}
     {connection.appearance && user?.role==='admin' && <p>Приложение сможет менять оформление кабинета и курсов, меню участника и изображения. Сохраненные изменения будут сразу видны участникам.</p>}
     <p>Адрес возврата: <strong>{connection.destination}</strong></p>

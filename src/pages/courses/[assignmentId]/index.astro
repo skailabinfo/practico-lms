@@ -66,7 +66,7 @@ const calendarPath = `/courses/${id}/calendar`;
           <div class="actions">
             {next ? <form method="post" class="actions">
               <input type="hidden" name="lesson_id" value={next.id} />
-              <button class="button" type="submit">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
+              <button class="button" type="submit">{lessons.some(lesson=>lesson.visited_at) ? 'Продолжить обучение' : 'Начать обучение'} <ArrowRight size={16} aria-hidden="true" /></button>
             </form> : completed > 0 && completed === lessons.length && <p class="status good">Курс пройден</p>}
             {home.calendarLink && <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>}
           </div>

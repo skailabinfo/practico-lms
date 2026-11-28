@@ -9,7 +9,7 @@ import QuizReview from '@/components/QuizReview.astro';
 import QuizQuestions from '@/components/QuizQuestions.astro';
 import WorkshopLink from '@/components/WorkshopLink.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { lessonViews } from '@/server/lesson-views.ts';
+import { lessonViews, visibleLessonSections } from '@/server/lesson-views.ts';
 import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
 import { homeworkList } from '@/server/homework.ts';
 import { readQuizAnswers, type QuizAnswers } from '@/server/quiz.ts';
@@ -56,6 +56,7 @@ const lessonTasks = homework.filter(task => task.lesson_id === lessonId);
 const index = lessons.findIndex(lesson => lesson.id === lessonId);
 if (index < 0) return inaccessible();
 const current = lessons[index];
+const sections = visibleLessonSections(current);
 const previous = lessons[index-1];
 const next = lessons[index+1];
 const workshops = meetings.filter(item => item.lesson_id === lessonId);
@@ -64,6 +65,7 @@ const result = attemptId ? await getResult(userId,assignmentId,lessonId,attemptI
 if (attemptId && !result) return inaccessible();
 const lessonLink = (id: string) => `${base}/lessons/${id}`;
 const requested = result || issue ? 'quiz' : Astro.url.searchParams.get('view');
+if ((requested==='notes' || requested==='quiz') && !sections.includes(requested)) return inaccessible();
 const { views, selected } = lessonViews({ videoId:content.video_id, notes:content.notes, hasQuiz:Boolean(content.quiz.length || result) },requested);
 const following = views.includes(selected) ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
@@ -88,7 +90,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         {workshops.map(meeting => <WorkshopLink {meeting} />)}
       </nav>}
       <LessonMaterials title={content.title} path={path} videoId={content.video_id} notes={content.notes}
-        format={content.notes_format} views={views} selected={selected}>
+        format={content.notes_format} {sections} views={views} selected={selected}>
         <Fragment slot="quiz">
           {result && <section class="result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
             <div class="result-summary stack-small">

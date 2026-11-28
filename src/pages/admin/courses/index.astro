@@ -1,5 +1,5 @@
 ---
-import { BookOpen, Plus } from 'lucide-react';
+import { BookOpen, Plus, Search } from 'lucide-react';
 import DirectoryRow from '@/components/DirectoryRow.astro';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
@@ -19,7 +19,8 @@ if (Astro.request.method === 'POST') {
   if (result) return result;
   Astro.response.status = 400;
 }
-const courses = await listCourses();
+const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
+const courses = await listCourses(false,search);
 const status = { draft:'Черновик', published:'Опубликован', archived:'В архиве' };
 ---
 <Shell title="Курсы">
@@ -33,11 +34,16 @@ const status = { draft:'Черновик', published:'Опубликован', a
     <div class="grid-main">
       <section class="panel stack">
         <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Список курсов</h2></div>
+        <form method="get" class="search" role="search">
+          <Field name="q" label="Поиск по названию" value={search} max={160} />
+          <button class="button quiet" type="submit"><Search size={16} aria-hidden="true" /> Найти</button>
+        </form>
+        {search && <a class="crumb" href="/admin/courses">Сбросить поиск</a>}
         {courses.length ? <ul class="directory-list">
           {courses.map(course => <DirectoryRow kind="course" id={course.id} href={`/admin/courses/${course.id}`}
             title={course.title} description={course.description} active={course.status === 'published'}
             status={status[course.status]} />)}
-        </ul> : <p class="empty">Курсов пока нет. Создайте курс и добавьте первый урок.</p>}
+        </ul> : <p class="empty">{search ? 'По этому запросу ничего не найдено.' : 'Курсов пока нет. Создайте курс и добавьте первый урок.'}</p>}
       </section>
       <section class="panel stack create-panel" id="create-course" tabindex="-1">
         <h2>Новый курс</h2>

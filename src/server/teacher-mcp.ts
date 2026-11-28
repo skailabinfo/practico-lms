@@ -2,7 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { quizLimits } from '../lib/quiz-format.ts';
-import { auth, teacherMcpResource, teachingScope } from './auth.ts';
+import { auth, courseManagementScope, teacherMcpResource, teachingScope } from './auth.ts';
 import { origin } from './config.ts';
 import { availableIntervals, managedSlots, writeSlot } from './consultations.ts';
 import { emptyTest, saveTest, testAttempts, testEditor, testList, testResult, type TestDraft } from './course-tests.ts';
@@ -10,6 +10,7 @@ import { db } from './db.ts';
 import { dateInput, MOSCOW_TIME_ZONE } from './display.ts';
 import { addTeacherFeedback, feedbackStudent, studentFeedback, teachingStudents } from './feedback.ts';
 import { homeworkDetail, homeworkFile, homeworkLessons, homeworkList, reviewHomework, saveHomework, teachingCourses } from './homework.ts';
+import { registerCourseModules } from './course-modules-mcp.ts';
 import { toolResult } from './mcp-result.ts';
 import { teacherMeetings } from './meetings.ts';
 import { appendQuiz, buildQuiz, publicQuiz, quizMaximum } from './quiz.ts';
@@ -163,7 +164,7 @@ function testForm(draft:TestDraft,requestId:string,editToken='') {
 }
 
 function registerTests(server:McpServer,teacherId:string) {
-  const actor={id:teacherId,role:'teacher' as const};
+  const actor={id:teacherId,role:'teacher' as const,assignedGroupsOnly:true};
   async function entry(assignment:string,test:string) {
     await groupFor(teacherId,assignment);
     const editor=await testEditor(assignment,test);
@@ -316,8 +317,8 @@ function registerConsultations(server:McpServer,teacherId:string) {
   }));
 }
 
-function buildTeacherServer(teacherId:string) {
-  const server=new McpServer({name:'practico-teacher',version:'1.0.0'},{instructions});
+function buildTeacherServer(teacherId:string,courseManagement:boolean) {
+  const server=new McpServer({name:'practico-teacher',version:'1.0.0'},{instructions:instructions+(courseManagement ? ' Для модулей курса найди курс через list_managed_courses, затем прочитай get_course_modules.' : '')});
   server.registerTool('list_my_groups',{
     ...read,description:'Курсы и группы, назначенные текущему преподавателю. Начни работу с этого списка.',
     inputSchema:z.strictObject({offset}),
@@ -374,6 +375,7 @@ function buildTeacherServer(teacherId:string) {
     if (!id) throw new FieldError('Участник недоступен.');
     return {feedbackId:id,url:groupUrl(assignmentId)+'/students/'+studentId};
   }));
+  if (courseManagement) registerCourseModules(server,{id:teacherId,role:'teacher'},teachingScope);
   registerHomework(server,teacherId);
   registerTests(server,teacherId);
   registerConsultations(server,teacherId);
@@ -385,5 +387,5 @@ export const handleTeacherMcp=requireMcpAuth(auth,async(request,claims)=>{
   const teacherId=claims.sub;
   const teacher=await db.query("SELECT 1 FROM \"user\" WHERE id=$1 AND role='teacher' AND activated_at IS NOT NULL",[teacherId]);
   if (!teacher.rowCount) return new Response(null,{status:403});
-  return createMcpHandler(()=>buildTeacherServer(teacherId),{legacy:'stateless'}).fetch(request);
-},{resource:teacherMcpResource,requiredScopes:[teachingScope],challengeScopes:[teachingScope,'offline_access']});
+  return createMcpHandler(()=>buildTeacherServer(teacherId,typeof claims.scope==='string' && claims.scope.split(' ').includes(courseManagementScope)),{legacy:'stateless'}).fetch(request);
+},{resource:teacherMcpResource,requiredScopes:[teachingScope],challengeScopes:[teachingScope,courseManagementScope,'offline_access']});

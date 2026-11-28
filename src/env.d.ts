@@ -6,6 +6,8 @@ declare global {
   namespace App {
     interface Locals {
       user: Identity | null;
+      managedCourseId?:string;
+      managedCourses?:{id:string;title:string}[];
       appearance?: PlatformAppearance;
       themePreference?: ThemePreference;
     }

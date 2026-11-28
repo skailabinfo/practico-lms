@@ -4,10 +4,10 @@ import HtmlNotes from './HtmlNotes.astro';
 import { maxNotesLength, type NotesFormat } from '@/server/notes.ts';
 import type { FormIssue } from '@/server/http.ts';
 
-interface Props { notes: string; format: NotesFormat; html: string; previewMode: boolean; issue?: FormIssue }
+interface Props { endpoint?:string; notes: string; format: NotesFormat; html: string; previewMode: boolean; issue?: FormIssue }
 const { notes, format, html, previewMode, issue } = Astro.props;
 ---
-<div class="stack-small" data-notes-editor data-html-max={maxNotesLength.html} data-markdown-max={maxNotesLength.markdown}>
+<div class="stack-small" data-notes-editor data-preview-url={Astro.props.endpoint ?? "/admin/notes-preview"} data-html-max={maxNotesLength.html} data-markdown-max={maxNotesLength.markdown}>
   <div class="toolbar">
     <h3>Конспект</h3>
     <button class="button quiet" type="submit" name="action" value="preview" formnovalidate data-preview-refresh>
@@ -71,7 +71,7 @@ const { notes, format, html, previewMode, issue } = Astro.props;
       status.textContent = 'Обновляется предпросмотр.';
       const notesFormat = format.value;
       try {
-        const response = await fetch('/admin/notes-preview', {
+        const response = await fetch(editor.dataset.previewUrl!, {
           method:'POST',
           body:new URLSearchParams({ notes:input.value, notes_format:notesFormat }),
           signal:request.signal,

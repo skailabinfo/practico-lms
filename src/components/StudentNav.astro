@@ -5,9 +5,9 @@ import type { HomeworkRow } from '@/server/homework.ts';
 import WorkshopLink from './WorkshopLink.astro';
 import { studentMenuIcons } from './student-menu-icons.ts';
 import type { StudentNavigation } from '@/lib/student-appearance.ts';
-import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
+import { materialLabels, visibleLessonSections, type LessonView } from '@/server/lesson-views.ts';
 
-type Course = Pick<Assignment,'id'|'title'|'has_consultation_access'|'homework_enabled'>;
+type Course = Pick<Assignment,'id'|'title'|'has_consultation_access'|'homework_enabled'|'tests_enabled'>;
 interface Props {
   course?: Course;
   courses: CourseOption[];
@@ -35,13 +35,22 @@ const nestedHomework = course?.homework_enabled && homeworkItem?.visible && navi
 const showOutline = lessons.length > 0 || Boolean(nestedHomework);
 const programContext = path===base || Boolean(currentLessonId) || Boolean(nestedHomework && inHomework);
 const hasConsultations = Boolean(course?.has_consultation_access);
+const assistant = navigation.items.find(item=>item.id==='assistant' && item.visible);
 const entries = navigation.items.filter(item=>item.visible
+  && (item.id!=='tests' || course?.tests_enabled)
   && (item.id!=='consultations' || hasConsultations)
   && (item.id!=='homework' || course?.homework_enabled && navigation.homeworkPlacement==='menu'));
 const linkIcon = (icon:keyof typeof studentMenuIcons) => navigation.showIcons ? studentMenuIcons[icon] : null;
+const AssistantIcon=assistant && linkIcon(assistant.icon);
 const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
 
 ---
+{!course && <nav class="study-nav" aria-label="Основная навигация">
+  <ul class="study-destinations"><li><a class="study-link" href="/courses" aria-current={path==='/courses' ? 'page' : undefined}>
+    {navigation.showIcons && <BookOpenText size={19} aria-hidden="true" />}<span>Мои курсы</span></a></li>
+    {assistant && <li><a class="study-link" href="/courses/assistant" aria-current={path==='/courses/assistant' ? 'page' : undefined}>
+      {AssistantIcon && <AssistantIcon size={19} aria-hidden="true" />}<span>{assistant.label}</span></a></li>}</ul>
+</nav>}
 {course && <nav class="study-nav" aria-label="Основная навигация">
   {courses.length > 1 && <details class="course-switcher">
     <summary class="study-context" aria-label={`Сменить курс. Текущий курс: ${course.title}${sameTitle ? ', '+currentOption.group_name : ''}`}>
@@ -81,7 +90,7 @@ const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
                   <summary aria-label={`Разделы урока ${lesson.position}`}><ChevronDown className="outline-chevron" size={14} aria-hidden="true" /></summary>
                   <ul class="nav-materials">
                     {byLesson.get(lesson.id)?.map(meeting => <li><WorkshopLink {meeting} compact current={meeting.id === workshopId} /></li>)}
-                    {lessonSections.map(material => {
+                    {visibleLessonSections(lesson).map(material => {
                       const Icon = icons[material];
                       return <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
                         <span class="resource-name"><Icon size={14} aria-hidden="true" />{materialLabels[material]}</span>

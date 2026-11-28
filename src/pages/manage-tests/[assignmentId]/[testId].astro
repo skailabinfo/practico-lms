@@ -7,6 +7,7 @@ import Notice from '@/components/Notice.astro';
 import QuizEditor from '@/components/QuizEditor.tsx';
 import QuizQuestions from '@/components/QuizQuestions.astro';
 import QuizReview from '@/components/QuizReview.astro';
+import { teachingCourse } from '@/server/teaching.ts';
 import { emptyTest, readTestForm, saveTest, testCourse, testEditor, testAttempts, testResult } from '@/server/course-tests.ts';
 import { buildQuiz, publicQuiz } from '@/server/quiz.ts';
 import { displayDate } from '@/server/display.ts';
@@ -50,6 +51,7 @@ if (Astro.request.method === 'POST') {
 const saved = Astro.request.method === 'GET' ? Astro.url.searchParams.get('saved') : null;
 const attemptId = Astro.url.searchParams.get('attempt');
 const showResults = Boolean(entry?.version && Astro.request.method === 'GET' && (attemptId || Astro.url.searchParams.get('view') === 'results'));
+const canReviewStudent=showResults && actor.role==='teacher' && await teachingCourse(actor.id,assignmentId);
 const [attempts,reviewed] = id && showResults ? await Promise.all([
   testAttempts(course.id,id),
   attemptId ? testResult(course.id,id,attemptId) : null,
@@ -74,7 +76,7 @@ const heading = id ? (draft.title || 'Редактор теста') : 'Новы�
     {reviewed && <section class="panel stack assessment-review" id="attempt-review">
       <div class="toolbar">
         <div class="stack-small"><h2>{reviewed.name}</h2><p class="meta">Редакция {reviewed.version} · {displayDate(reviewed.submitted_at)}</p></div>
-        {actor.role === 'teacher' && <a class="button quiet" href={'/teacher/'+course.id+'/students/'+reviewed.student_id}>Дать обратную связь</a>}
+        {canReviewStudent && <a class="button quiet" href={'/teacher/'+course.id+'/students/'+reviewed.student_id}>Дать обратную связь</a>}
       </div>
       <p class="result-score">{reviewed.score} из {reviewed.maximum}</p>
       <QuizReview items={reviewed.items} showStudentAnswer />

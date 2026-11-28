@@ -44,8 +44,8 @@
   --radius-button: 11px;
   --radius-pill: 999px;
   --surface-edge: color-mix(in srgb, var(--color-action-hover) 9%, var(--color-line));
-  --control-edge: var(--surface-edge);
-  --quiet-edge: color-mix(in srgb,var(--color-input) 48%,var(--color-surface));
+  --control-edge: var(--color-input);
+  --quiet-edge: var(--color-input);
   --surface-shadow: 0 2px 5px -3px color-mix(in srgb, var(--color-ink) 12%, transparent), 0 10px 32px -18px color-mix(in srgb, var(--color-action-hover) 16%, transparent);
   --ink-blue: color-mix(in srgb, var(--color-ink) 67%, var(--color-action-hover));
   --motion-hover: 170ms;
@@ -59,11 +59,6 @@
   background: var(--color-canvas);
   font: 400 var(--ui-font-size)/1.6 var(--font-ui);
   font-synthesis: none;
-}
-
-[data-dark="true"] {
-  --control-edge: var(--color-input);
-  --quiet-edge: var(--color-input);
 }
 
 body { margin: 0; display: flex; flex-direction: column; min-height: 100svh; }

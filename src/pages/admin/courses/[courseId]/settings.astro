@@ -1,0 +1,110 @@
+---
+import { ArrowLeft, BookOpenText, CalendarClock, ClipboardList, ListChecks, ListTodo, UserRoundPlus } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import { db } from '@/server/db.ts';
+import { consultationGroups, courseModules, courseTeacherChoices, moduleSnapshot, setCourseManager, setCourseModules, setGroupConsultations, type CourseModules } from '@/server/course-settings.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const id=Astro.params.courseId;
+const actor=Astro.locals.user!;
+const admin=actor.role==='admin';
+if (!isUuid(id) || (!admin && Astro.locals.managedCourseId!==id)) return inaccessible();
+const base='/admin/courses/'+id;
+const path=base+'/settings';
+let issue:FormIssue|undefined;
+let failedAction='';
+if (Astro.request.method==='POST') {
+  const form=await Astro.request.formData();
+  failedAction=field(form,'action');
+  const response=await runForm(async()=>{
+    if (failedAction==='modules') {
+      const modules=Object.fromEntries(courseModules.map(({key})=>[key,form.has(key)])) as CourseModules;
+      return await setCourseModules(actor,id,modules,field(form,'previous'),form.has('inherit_homework')) ? seeOther(path+'?saved=modules#modules') : inaccessible();
+    }
+    if (failedAction==='group-consultations') {
+      const value=field(form,'access');
+      if (!['on','off'].includes(value)) return inaccessible();
+      return await setGroupConsultations(actor,id,field(form,'assignment'),value==='on')
+        ? seeOther(path+'?saved=group#consultation-groups') : inaccessible();
+    }
+    if (admin && (failedAction==='grant' || failedAction==='revoke')) {
+      return await setCourseManager(actor,id,field(form,'teacher_id'),failedAction==='grant') ? seeOther(path+'?saved='+failedAction+'#managers') : inaccessible();
+    }
+    return inaccessible();
+  },error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status=400;
+}
+const {rows:[course]}=await db.query<CourseModules & {title:string}>("SELECT * FROM courses WHERE id=$1 AND status<>'archived'",[id]);
+if (!course) return inaccessible();
+const [teachers,groups]=await Promise.all([admin ? courseTeacherChoices(id) : [],consultationGroups(id)]);
+const managers=teachers.filter(t=>t.selected);
+const eligible=teachers.filter(t=>!t.selected);
+const icons={consultations_enabled:CalendarClock,homework_enabled:ClipboardList,quizzes_enabled:ListChecks,notes_enabled:BookOpenText,tests_enabled:ListTodo};
+const saved=Astro.request.method==='GET' && Astro.url.searchParams.get('saved');
+---
+<Shell title="Настройки курса">
+  <div class="container page">
+    <a class="crumb" href={base}><ArrowLeft size={16} aria-hidden="true" />{course.title}</a>
+    <header class="page-heading"><h1>Настройки курса</h1></header>
+    <div class="course-settings-layout">
+      <section class="panel stack" id="modules" aria-labelledby="modules-title">
+        <div class="stack-small"><h2 id="modules-title">Модули курса</h2>
+          <p class="hint">Выберите, что доступно участникам. При отключении модуля его содержимое и результаты сохраняются.</p></div>
+        <Notice message={saved==='modules' ? 'Настройки модулей сохранены.' : undefined} />
+        <Notice message={failedAction==='modules' ? issue?.message : undefined} error />
+        <form method="post" class="form">
+          <input type="hidden" name="previous" value={moduleSnapshot(course)} />
+          <div class="course-options">
+            {courseModules.map(({key,label,hint})=>{const Icon=icons[key]; return <label class="module-row">
+              <Icon size={19} aria-hidden="true" /><span><strong>{label}</strong><small id={'hint-'+key}>{hint}</small></span>
+              <input type="checkbox" name={key} checked={course[key]} aria-label={label} aria-describedby={'hint-'+key} />
+            </label>;})}
+          </div>
+          {groups.some(group=>group.homework_enabled!==null) && <label class="option">
+            <input type="checkbox" name="inherit_homework" />
+            <span>Применить домашние задания ко всем группам<small class="hint">Отдельные настройки групп сбросятся.</small></span>
+          </label>}
+          <div class="actions"><button class="button" name="action" value="modules">Сохранить модули</button>
+            <a class="crumb" href={base+'/homework#homework-access'}>Доступ к заданиям по группам</a></div>
+        </form>
+        {groups.length>0 && <details class="settings-disclosure" id="consultation-groups" open={saved==='group' || failedAction==='group-consultations'}>
+          <summary>Доступ к консультациям по группам</summary>
+          <Notice message={saved==='group' ? 'Доступ группы сохранен.' : undefined} />
+          <Notice message={failedAction==='group-consultations' ? issue?.message : undefined} error />
+          <p class="hint">Запись открывается при включенном модуле курса и положительном лимите у участника.</p>
+          <ul class="list">{groups.map(group=><li>
+            <form method="post" class="group-access-row">
+              <input type="hidden" name="assignment" value={group.id} />
+              <div class="field"><label for={'consultations-'+group.id}>{group.name}</label><select id={'consultations-'+group.id} name="access">
+                <option value="on" selected={group.consultations_enabled}>Разрешить консультации</option>
+                <option value="off" selected={!group.consultations_enabled}>Закрыть консультации</option>
+              </select></div>
+              <button class="button quiet" name="action" value="group-consultations">Сохранить</button>
+            </form>
+          </li>)}</ul>
+        </details>}
+      </section>
+      {admin && <section class="panel stack" id="managers" aria-labelledby="managers-title">
+        <div class="stack-small"><h2 id="managers-title">Администраторы курса</h2>
+          <p class="hint">Преподаватель сможет настраивать этот курс, публиковать уроки и управлять заданиями, тестами и занятиями его групп.</p></div>
+        <Notice message={saved==='grant' ? 'Преподавателю открыт доступ к управлению курсом.' : saved==='revoke' ? 'Доступ к управлению курсом отозван.' : undefined} />
+        <Notice message={['grant','revoke'].includes(failedAction) ? issue?.message : undefined} error />
+        {managers.length>0 ? <ul class="list">{managers.map(t=><li class="manager-row">
+          <div><strong>{t.name}</strong><small class="hint">{t.email}</small></div>
+          <form method="post"><input type="hidden" name="teacher_id" value={t.id} />
+            <button class="button quiet" name="action" value="revoke" aria-label={'Снять права администратора курса у '+t.name}>Снять права</button></form>
+        </li>)}</ul> : <p class="muted">Преподаватели для управления курсом пока не назначены.</p>}
+        {eligible.length>0 ? <form method="post" class="form">
+          <div class="field"><label for="course-manager">Преподаватель</label><select id="course-manager" name="teacher_id" required>
+            <option value="">Выберите преподавателя</option>
+            {eligible.map(t=><option value={t.id}>{t.name} · {t.email}</option>)}
+          </select></div>
+          <button class="button secondary" name="action" value="grant"><UserRoundPlus size={16} aria-hidden="true" />Назначить администратором</button>
+        </form> : <a class="crumb" href="/admin/team?invite=teacher">Добавить преподавателя в команду</a>}
+      </section>}
+    </div>
+  </div>
+</Shell>

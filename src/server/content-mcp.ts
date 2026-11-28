@@ -1,7 +1,8 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
-import { auth, appearanceScope, contentScope, mailScope, mcpResource } from './auth.ts';
+import { auth, courseManagementScope, appearanceScope, contentScope, mailScope, mcpResource } from './auth.ts';
+import { registerCourseModules } from './course-modules-mcp.ts';
 import { toolResult } from './mcp-result.ts';
 import { appearanceInstructions, appearanceRequestLimit, registerAppearanceTools } from './appearance-mcp.ts';
 import { createCourse, getCourse, listCourses } from './admin.ts';
@@ -64,7 +65,7 @@ const previewUrl = (course:string, lesson:string) => origin + '/admin/courses/' 
 const authMetadata = { securitySchemes:[{type:'oauth2',scopes:[contentScope]}] };
 const read = { readOnlyHint:true, destructiveHint:false, openWorldHint:false };
 const write = { readOnlyHint:false, destructiveHint:false, openWorldHint:false };
-const buildTransport = (includeMail:boolean,includeAppearance:boolean) => createMcpHandler(() => {
+const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId?:string) => createMcpHandler(() => {
   const server = new McpServer({name:'practico-lms',version:'1.2.0'}, {instructions:authoringInstructions+(includeAppearance ? appearanceInstructions : '')});
   server.registerTool('get_authoring_guide', {
     description:'Перед созданием или правкой материала получи правила конспектов Practico, фирменный HTML/CSS-шаблон, ограничения медиа и порядок проверки черновика.',
@@ -121,6 +122,7 @@ const buildTransport = (includeMail:boolean,includeAppearance:boolean) => create
     const saved = await writeLesson(courseId,lessonId,lessonForm(updated,editToken),false);
     return {courseId,lessonId,editToken:saved.editToken,status:'draft',previewUrl:previewUrl(courseId,lessonId)};
   }));
+  if (managerId) registerCourseModules(server,{id:managerId,role:'admin'},contentScope);
   if (includeAppearance) registerAppearanceTools(server);
   if (includeMail) {
     const meta={securitySchemes:[{type:'oauth2',scopes:[contentScope,mailScope]}]};
@@ -138,18 +140,11 @@ const buildTransport = (includeMail:boolean,includeAppearance:boolean) => create
   return server;
 }, {legacy:'stateless',maxRequestBodySize:includeAppearance ? appearanceRequestLimit : undefined});
 
-const transports = [
-  buildTransport(false,false),
-  buildTransport(true,false),
-  buildTransport(false,true),
-  buildTransport(true,true),
-];
-
 export const handleContentMcp = requireMcpAuth(auth, async (request, claims) => {
   if (typeof claims.sub !== 'string') return new Response(null,{status:403});
   const admin = await db.query('SELECT role FROM "user" WHERE id=$1 AND role IN (\'admin\',\'editor\') AND activated_at IS NOT NULL', [claims.sub]);
   if (!admin.rowCount) return new Response(null,{status:403});
   const scopes = admin.rows[0].role==='admin' && typeof claims.scope==='string' ? claims.scope.split(' ') : [];
-  const transport = transports[Number(scopes.includes(mailScope))+2*Number(scopes.includes(appearanceScope))];
+  const transport = buildTransport(scopes.includes(mailScope),scopes.includes(appearanceScope),scopes.includes(courseManagementScope) ? claims.sub : undefined);
   return transport.fetch(request);
-}, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,mailScope,appearanceScope,'offline_access']});
+}, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,mailScope,appearanceScope,courseManagementScope,'offline_access']});

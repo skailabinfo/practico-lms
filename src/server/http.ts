@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { db } from './db.ts';
+import { managedRouteCourse } from './course-settings.ts';
 import { FieldError } from './validation.ts';
 import { themePreferencePath } from '../lib/appearance.ts';
 
@@ -12,7 +13,7 @@ export function safeTarget(target: string | null | undefined) {
   const tests = /^\/manage-tests\/[a-f0-9-]+(?:\/(?:[a-f0-9-]+|new))?$/i;
   const adminAccess = /^\/admin\/(?:appearance|api-keys|team\/[a-f0-9-]+|courses\/[a-f0-9-]+\/(?:tests|appearance|homework(?:\/[a-f0-9-]+)?))$/i;
   const file = /^\/homework-files\/[a-f0-9-]{36}$/i;
-  return target && (teaching.test(target) || tests.test(target) || adminAccess.test(target) || file.test(target) || participant.test(target) || ['/admin/profile','/admin/profile?tab=integrations','/teacher/profile?tab=integrations','/admin/team','/admin/mail','/courses/password','/courses/assistant'].includes(target) || student.test(target) || review.test(target)) ? target : '/courses';
+  return target && (managedRouteCourse(target) || teaching.test(target) || tests.test(target) || adminAccess.test(target) || file.test(target) || participant.test(target) || ['/admin/profile','/admin/profile?tab=integrations','/teacher/profile?tab=integrations','/admin/team','/admin/mail','/courses/password','/courses/assistant'].includes(target) || student.test(target) || review.test(target)) ? target : '/courses';
 }
 
 export function inaccessible() {

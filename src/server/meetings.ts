@@ -1,3 +1,4 @@
+import { checkCourseManager, type CourseActor } from './course-settings.ts';
 import { db, transaction } from './db.ts';
 import { activeAssignment, assignmentTables } from './teaching.ts';
 import { FieldError, field, isUuid, localDate, readText } from './validation.ts';
@@ -69,12 +70,13 @@ export function zoomJoinLink(value: string, fieldName = 'zoom_url') {
   throw new FieldError('Вставьте ссылку для участника из приглашения Zoom.', fieldName);
 }
 
-export async function writeMeeting(courseId: string, form: FormData) {
+export async function writeMeeting(courseId: string, form: FormData, actor?:CourseActor) {
   const assignmentId = field(form,'assignment_id');
   const id = field(form,'meeting_id');
   const action = field(form,'action');
   if (!isUuid(assignmentId) || (id && !isUuid(id))) throw new FieldError('Выберите расписание группы.');
   return transaction(async connection => {
+    await checkCourseManager(actor,courseId,connection);
     const schedule = await connection.query(
       `SELECT 1 FROM course_assignments a JOIN groups g ON g.id=a.group_id
        JOIN courses c ON c.id=a.course_id WHERE a.id=$1 AND a.course_id=$2

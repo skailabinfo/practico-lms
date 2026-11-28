@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, CalendarDays, ClipboardList, Eye, ListTodo, Palette, Plus } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ClipboardList, Eye, ListTodo, Palette, Plus, Settings2 } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
@@ -9,11 +9,13 @@ import { isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.courseId;
 if (!isUuid(id)) return inaccessible();
+const admin = Astro.locals.user?.role==='admin';
+const manage = admin || Astro.locals.managedCourseId===id;
 let issue: FormIssue | undefined;
 if (Astro.request.method === 'POST') {
   const result = await runForm(async () => {
-    if (Astro.locals.user?.role !== 'admin') return inaccessible();
-    await publishCourse(id);
+    if (!manage) return inaccessible();
+    await publishCourse(id,Astro.locals.user!);
     return seeOther(`/admin/courses/${id}?published=course`);
   }, error => { issue = error; });
   if (result) return result;
@@ -26,11 +28,13 @@ const published = Astro.url.searchParams.get('published');
 ---
 <Shell title={course.title}>
   <div class="container page">
-    <a class="crumb" href="/admin/courses"><ArrowLeft size={16} aria-hidden="true" /> Курсы</a>
+    <a class="crumb" href={admin || !Astro.locals.managedCourseId ? "/admin/courses" : "/teacher#managed-courses"}><ArrowLeft size={16} aria-hidden="true" /> {Astro.locals.managedCourseId ? "Мои курсы" : "Курсы"}</a>
     <header class="page-heading">
       <div class="toolbar">
         <h1>{course.title}</h1>
-        {Astro.locals.user?.role === 'admin' && course.status !== 'archived' && <a class="button quiet" href={`/admin/courses/${id}/appearance`}><Palette size={17} aria-hidden="true" /> Оформление курса</a>}
+        {manage && course.status!=='archived' && <div class="actions">
+          <a class="button secondary" href={`/admin/courses/${id}/settings`}><Settings2 size={17} aria-hidden="true" /> Настройки курса</a>
+          {admin && <a class="button quiet" href={`/admin/courses/${id}/appearance`}><Palette size={17} aria-hidden="true" /> Оформление курса</a>}</div>}
       </div>
       {course.description && <p>{course.description}</p>}
       <span class:list={['status',{ good:course.status === 'published' }]}>
@@ -42,9 +46,9 @@ const published = Astro.url.searchParams.get('published');
         <div class="toolbar">
           <h2>Программа</h2>
           {course.status !== 'archived' && <div class="actions">
-            {Astro.locals.user?.role === 'admin' && <a class="button quiet" href={`/admin/courses/${id}/calendar`}><CalendarDays size={16} aria-hidden="true" /> Календарь</a>}
-            {Astro.locals.user?.role === 'admin' && <a class="button quiet" href={`/admin/courses/${id}/tests`}><ListTodo size={16} aria-hidden="true" /> Тесты по группам</a>}
-            {Astro.locals.user?.role === 'admin' && <a class="button quiet" href={`/admin/courses/${id}/homework`}><ClipboardList size={16} aria-hidden="true" /> Домашние задания</a>}
+            {manage && <a class="button quiet" href={`/admin/courses/${id}/calendar`}><CalendarDays size={16} aria-hidden="true" /> Календарь</a>}
+            {manage && <a class="button quiet" href={`/admin/courses/${id}/tests`}><ListTodo size={16} aria-hidden="true" /> Тесты по группам</a>}
+            {manage && <a class="button quiet" href={`/admin/courses/${id}/homework`}><ClipboardList size={16} aria-hidden="true" /> Домашние задания</a>}
             <a class="button secondary" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" /> Добавить урок</a>
           </div>}
         </div>
@@ -66,14 +70,14 @@ const published = Astro.url.searchParams.get('published');
           </li>)}
         </ol> : <p class="empty">Уроков пока нет. Добавьте первый урок с материалами.</p>}
       </section>
-      {Astro.locals.user?.role === 'admin' && <section class="panel stack">
+      {manage && <section class="panel stack">
         <h2>Публикация курса</h2>
         <Notice message={issue?.message} error />
         <Notice message={published === 'course' ? 'Курс опубликован.' : undefined} />
         {course.status === 'draft' ? <>
           <p class="muted">После публикации курс можно назначить группе.</p>
           <form method="post"><button class="button" type="submit">Опубликовать курс</button></form>
-        </> : <a class="button secondary" href="/admin/groups">Перейти к группам</a>}
+        </> : admin && <a class="button secondary" href="/admin/groups">Перейти к группам</a>}
         <DeleteLink kind="course" id={id} />
       </section>}
     </div>

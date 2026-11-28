@@ -115,6 +115,7 @@ try {
   assert.equal((await participant.request.get(accountPath)).status(),404);
   assert.equal((await participant.request.post(accountPath,{form:{confirm:'delete'},headers:{origin}})).status(),404);
   await db.query(`INSERT INTO verification(id,identifier,value,"expiresAt") VALUES($1,$1,$2,now()+interval '1 hour')`,[randomUUID(),student]);
+  await page.getByRole('button',{name:'Открыть навигацию'}).click();
   await page.getByRole('link',{name:'Участники',exact:true}).click();
   const roster=page.locator('[data-roster]');
   const participantRow=roster.getByRole('listitem').filter({hasText:participantEmail});

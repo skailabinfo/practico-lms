@@ -37,6 +37,7 @@ const groups = await listGroups(search);
           <Field name="q" label="Поиск по названию" value={search} max={160} />
           <button class="button quiet" type="submit"><Search size={16} aria-hidden="true" /> Найти</button>
         </form>
+        {search && <a class="crumb" href="/admin/groups">Сбросить поиск</a>}
         {groups.length ? <ul class="directory-list">
           {groups.map(group => <DirectoryRow kind="group" id={group.id} href={`/admin/groups/${group.id}`}
             title={group.name} active={group.status === 'active'}

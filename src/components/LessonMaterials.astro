@@ -7,16 +7,16 @@ import { materialLabels, lessonSections, type LessonView } from '@/server/lesson
 
 interface Props {
   title: string; path: string; videoId: string | null; notes: string; format: NotesFormat;
-  views: LessonView[]; selected: LessonView;
+  views: LessonView[]; selected: LessonView; sections?: readonly LessonView[];
 }
 
-const { title, path, videoId, notes, format, views, selected } = Astro.props;
+const { title, path, videoId, notes, format, views, selected, sections = lessonSections } = Astro.props;
 const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
 const rendered = selected === 'notes' ? renderNotes(notes,format) : '';
 ---
 <section class="panel lesson-materials" id="materials" tabindex="-1" aria-label="Материалы урока">
   <nav class="lesson-views" aria-label="Разделы урока">
-    {lessonSections.map(id => {
+    {sections.map(id => {
       const Icon = icons[id];
       return <a href={`${path}?view=${id}`} aria-current={selected === id ? 'page' : undefined}>
         <Icon size={19} aria-hidden="true" /><span>{materialLabels[id]}{!views.includes(id) && <small>Будет позже</small>}</span>
