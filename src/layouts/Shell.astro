@@ -9,7 +9,7 @@ import '@/styles/assessments.css';
 import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
-  themeArea, themePreferencePath, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
+  themeArea, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
 import { BookOpen, ContactRound, GraduationCap, LogOut, Users, CircleUserRound } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle.astro';
 import { homeFor, isStaff } from '@/server/auth.ts';
@@ -51,7 +51,7 @@ const icon = assetUrl(platform.assets.favicon);
     <meta name="theme-color" content={modeStyles[mode]['--color-nav']} />
     <link rel="icon" href={icon ?? '/favicon.ico'} sizes={icon ? undefined : '16x16 32x32 48x48 64x64'} />
   </head>
-  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/') || pathname===themePreferencePath)}]}>
+  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/'))}]}>
     <a class="skip" href="#main">К содержимому</a>
     {!access && !workspace && <header class="header">
       <div class="container header-inner">
@@ -75,10 +75,10 @@ const icon = assetUrl(platform.assets.favicon);
                 {admin && <a class="nav-link" href="/admin/team" aria-current={pathname.startsWith('/admin/team') ? 'page' : undefined}>
                   <GraduationCap size={16} aria-hidden="true" /> Команда
                 </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys',themePreferencePath].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+                <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : user.role === 'teacher' ? <>
-                <a class="nav-link" href="/teacher" aria-current={![themePreferencePath,'/teacher/profile'].includes(pathname) ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
-                <a class="nav-link" href="/teacher/profile" aria-current={[themePreferencePath,'/teacher/profile'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
+                <a class="nav-link" href="/teacher" aria-current={pathname!=='/teacher/profile' ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
+                <a class="nav-link" href="/teacher/profile" aria-current={pathname==='/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
               </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
                 <BookOpen size={16} aria-hidden="true" /> Программа
               </a>}

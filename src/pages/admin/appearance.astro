@@ -1,21 +1,42 @@
 ---
+import { ChevronDown, Moon, Sun } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import AppearanceEditor from '@/components/AppearanceEditor.astro';
 import SettingsNav from '@/components/SettingsNav.astro';
-import { getPlatformAppearance, readPlatformTheme, savePlatformAppearance } from '@/server/appearance.ts';
+import Notice from '@/components/Notice.astro';
+import PaletteFields from '@/components/PaletteFields.astro';
+import { checkPersonalPalette, getPlatformAppearance, readPersonalPalette, readPlatformTheme,
+  savePlatformAppearance, saveThemePreference } from '@/server/appearance.ts';
 import { readLimitedForm } from '@/server/forms.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { field } from '@/server/validation.ts';
-import { isThemeMode } from '@/lib/appearance.ts';
+import { FieldError, field } from '@/server/validation.ts';
+import { defaultThemePreference, isThemeMode, themeModeLabels, themeModes, themeVariants,
+  type Palette, type ThemeMode } from '@/lib/appearance.ts';
 
-if (Astro.locals.user?.role !== 'admin') return inaccessible();
+const user = Astro.locals.user;
+if (user?.role !== 'admin') return inaccessible();
 const path = '/admin/appearance';
 const platform = Astro.locals.appearance ??= await getPlatformAppearance();
+const account = Astro.locals.themePreference ?? defaultThemePreference;
+const staff = themeVariants(platform.theme,'staff');
+const paletteDraft:Partial<Record<ThemeMode,Palette>> = {};
+const editingAccount = Astro.url.searchParams.get('edit')==='account';
 let draft = platform;
 let issue:FormIssue|undefined;
 if (Astro.request.method==='POST') {
   const response = await runForm(async()=>{
-    const form = await readLimitedForm(Astro.request,14*1024*1024,'Выберите изображения общим размером до 13 МБ.');
+    const form = await readLimitedForm(Astro.request,editingAccount ? 8192 : 14*1024*1024,
+      editingAccount ? 'Проверьте параметры палитры.' : 'Выберите изображения общим размером до 13 МБ.');
+    if (editingAccount) {
+      const action = field(form,'action');
+      if (action!=='save-palette' && action!=='reset-palette') return inaccessible();
+      const mode = field(form,'palette_mode');
+      if (!isThemeMode(mode)) throw new FieldError('Выберите палитру для настройки.');
+      const colors = action==='save-palette' ? paletteDraft[mode]=readPersonalPalette(form,mode) : null;
+      if (colors) checkPersonalPalette(colors,mode);
+      if (!await saveThemePreference(user.id,mode,colors)) return inaccessible();
+      return seeOther(path+'?palette_saved=1#account-palettes');
+    }
     const theme = readPlatformTheme(form,platform.theme);
     draft = {...platform,theme,revision:field(form,'revision')};
     await savePlatformAppearance(theme,form);
@@ -35,6 +56,35 @@ if (Astro.request.method==='POST') {
       <h1>Оформление</h1>
       <p>Настройте темы кабинетов, меню участника, страницу входа и обложки курсов.</p>
     </header>
-    <AppearanceEditor platform={draft} {issue} {path} saved={Astro.url.searchParams.get('saved')==='1' && !issue} />
+    <AppearanceEditor platform={draft} issue={editingAccount ? undefined : issue} {path} saved={Astro.url.searchParams.get('saved')==='1' && !issue} />
+    <section id="account-palettes" class="account-palettes stack" aria-labelledby="account-palettes-title">
+      <h2 id="account-palettes-title">Палитры моего аккаунта</h2>
+      <p class="muted">Эти цвета применяются в вашем кабинете.</p>
+      <Notice message={editingAccount ? issue?.message : undefined} error />
+      <Notice message={Astro.url.searchParams.get('palette_saved')==='1' && !issue ? 'Палитра сохранена.' : undefined} />
+      {themeModes.map(mode=>{
+        const Icon = mode==='light' ? Sun : Moon;
+        const colors = paletteDraft[mode] ?? account[mode] ?? staff[mode];
+        const prefix = 'personal_'+mode;
+        return <details class="panel personal-palette" data-personal-palette={mode} open={editingAccount && issue?.field?.startsWith(prefix)}>
+          <summary>
+            <span class="appearance-symbol"><Icon size={20} aria-hidden="true" /></span>
+            <span class="personal-palette-name">
+              <strong>{themeModeLabels[mode]} палитра</strong>
+              <small>{account[mode] ? 'Свои цвета' : 'Цвета кабинета'}</small>
+            </span>
+            <ChevronDown size={17} className="personal-palette-arrow" aria-hidden="true" />
+          </summary>
+          <form method="post" action={path+'?edit=account#account-palettes'} class="stack-small">
+            <input type="hidden" name="palette_mode" value={mode} />
+            <PaletteFields {prefix} {mode} {colors} issue={editingAccount ? issue : undefined} sample />
+            <div class="actions">
+              <button class="button" type="submit" name="action" value="save-palette">Сохранить палитру</button>
+              {account[mode] && <button class="button quiet" type="submit" name="action" value="reset-palette">Вернуть цвета кабинета</button>}
+            </div>
+          </form>
+        </details>;
+      })}
+    </section>
   </div>
 </Shell>

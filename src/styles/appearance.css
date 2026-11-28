@@ -33,7 +33,7 @@
 .palette-editor:has([name="edit_mode"][value="dark"]:checked) [data-theme-mode="light"] { display: none; }
 .theme-default { max-width: 240px; }
 .palette-fields { gap: 14px; }
-.theme-preferences { max-width: 680px; }
+.account-palettes { max-width: 680px; margin-block-start: var(--ui-section); scroll-margin-block-start: 20px; }
 .personal-palette { padding-block: 0; }
 .personal-palette summary { display: flex; align-items: center; gap: 12px; min-height: 72px; list-style: none; cursor: pointer; }
 .personal-palette summary::-webkit-details-marker { display: none; }

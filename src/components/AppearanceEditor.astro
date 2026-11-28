@@ -37,7 +37,7 @@ const initialCurrent = menuPreview.find(item=>item.id==='program')?.id ?? menuPr
 const sampleTitle = courseTitle ?? 'ИИ в рабочих процессах';
 const previewStyle = { ...themeVariables(current), ...coverVariables(cover,coverUrl), '--preview-login-image':'url("'+(login ?? brandArtwork)+'")', '--preview-login-blend':login ? 'normal' : 'luminosity' };
 ---
-<form method="post" enctype="multipart/form-data" class="appearance-layout" data-appearance-form
+<form method="post" action={path} enctype="multipart/form-data" class="appearance-layout" data-appearance-form
   data-platform={JSON.stringify(platform.theme)} data-course={course ? 'true' : undefined}
   data-platform-cover={assetUrl(platform.assets.cover)} data-logo={logo} data-login={login}>
   <input type="hidden" name="revision" value={course ? course.revision : platform.revision} />

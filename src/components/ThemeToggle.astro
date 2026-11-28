@@ -44,8 +44,6 @@ const back = Astro.url.pathname+Astro.url.search;
           document.querySelector('meta[name=theme-color]')?.setAttribute('content',colors[mode]['--color-nav']);
           button.value = mode==='dark' ? 'light' : 'dark';
           button.setAttribute('aria-label',mode==='dark' ? 'Включить светлую тему' : 'Включить темную тему');
-          const modeInput = document.querySelector<HTMLInputElement>('[data-personal-mode] input[value="'+mode+'"]');
-          if (modeInput) modeInput.checked = true;
           feedback.textContent = themeModeLabels[mode]+' тема включена.';
         } catch {
           feedback.classList.remove('sr-only');
