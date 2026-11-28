@@ -1,24 +1,27 @@
 ---
 import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy, Cable } from 'lucide-react';
-import { appearanceScope, contentScope, mailScope, mcpResource, studentMcpResource, studyScope } from '@/server/auth.ts';
+import { appearanceScope, contentScope, mailScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope } from '@/server/auth.ts';
 import '@/styles/mcp-settings.css';
 
 interface Props { connections: {name:string}[] }
 const { connections } = Astro.props;
 const role = Astro.locals.user?.role;
 const student = role === 'student';
-const resource = student ? studentMcpResource : mcpResource;
-const serverName = student ? 'practico-study' : 'practico';
-const scopes = student ? studyScope + ',offline_access'
-  : [contentScope,...(role==='admin' ? [mailScope,appearanceScope] : []),'offline_access'].join(',');
+const teacher = role === 'teacher';
+const resource = student ? studentMcpResource : teacher ? teacherMcpResource : mcpResource;
+const serverName = student ? 'practico-study' : teacher ? 'practico-teacher' : 'practico';
+const label = teacher ? 'Practico для преподавателя' : 'Practico';
+const grantedScopes = student ? [studyScope] : teacher ? [teachingScope]
+  : [contentScope,...(role==='admin' ? [mailScope,appearanceScope] : [])];
+const scopes = [...grantedScopes,'offline_access'].join(',');
 
 const clients = [
   { key:'chatgpt', name:'ChatGPT', logo:'/brand/clients/chatgpt.svg', title:'Подключение к ChatGPT',
-    setup:'Откройте раздел плагинов в ChatGPT. Нажмите «+», выберите Add custom MCP server и укажите название Practico.',
+    setup:'Откройте раздел плагинов в ChatGPT. Нажмите «+», выберите Add custom MCP server и укажите название '+label+'.',
     finish:'Вставьте адрес в настройки подключения, выберите OAuth и подтвердите доступ в Practico.', command:resource,
     openUrl:'https://chatgpt.com/plugins', openLabel:'Открыть плагины ChatGPT' },
   { key:'claude-chat', name:'Claude', logo:'/brand/clients/claude.svg', title:'Подключение к Claude',
-    setup:'Откройте раздел Connectors в Claude. Нажмите «+ Add», выберите Add custom connector и назовите его Practico.',
+    setup:'Откройте раздел Connectors в Claude. Нажмите «+ Add», выберите Add custom connector и назовите его '+label+'.',
     finish:'Вставьте адрес, выберите вход через OAuth и автоматическую регистрацию клиента (Register automatically). Нажмите Connect и подтвердите доступ в Practico.',
     command:resource, openUrl:'https://claude.ai/customize/connectors', openLabel:'Открыть подключения Claude' },
   { key:'claude', name:'Claude Code', logo:'/brand/clients/claude-code.svg', title:'Подключение к Claude Code',
@@ -39,6 +42,7 @@ const address = selected.command === resource;
     <span class="mcp-symbol"><Cable size={21} aria-hidden="true"/></span>
     <h2 id="mcp-title">{student ? 'Подключите свой чат' : 'Подключите AI-клиент'}</h2>
     <p>{student ? 'Находите нужные уроки, задавайте вопросы по конспектам и получайте ссылки на занятия прямо в чате.'
+      : teacher ? 'Проверяйте работы, готовьте тесты и ведите консультации в назначенных группах.'
       : role === 'admin' ? 'Управляйте курсами, оформлением кабинета и шаблонами писем из своего AI-клиента.'
       : 'Создавайте курсы и готовьте материалы уроков прямо в своем AI-клиенте.'}</p>
   </header>
@@ -83,6 +87,11 @@ const address = selected.command === resource;
       <h3 id="mcp-examples-title">Что спросить в чате</h3>
       <ul><li><BookOpenText size={18} aria-hidden="true"/>В каком уроке мы разбирали оценку результата? Дай ссылку на конспект.</li>
           <li><CalendarClock size={18} aria-hidden="true"/>Когда мой следующий воркшоп и где ссылка на Zoom?</li></ul>
+    </section>}
+    {teacher && <section class="mcp-examples" aria-labelledby="mcp-examples-title">
+      <h3 id="mcp-examples-title">Что поручить помощнику</h3>
+      <ul><li><BookOpenText size={18} aria-hidden="true"/>Покажи работы на проверку по моим группам.</li>
+          <li><CalendarClock size={18} aria-hidden="true"/>Предложи слоты для консультаций в пятницу с 14:00 до 16:00 МСК.</li></ul>
     </section>}
     {connections.length>0 && <p class="mcp-connections"><CircleCheck size={17} aria-hidden="true"/>
       <span>Выдан доступ: {connections.map(c=>c.name).join(', ')}</span></p>}

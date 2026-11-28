@@ -11,7 +11,9 @@ import { FieldError, normalizeEmail } from './validation.ts';
 
 export const mcpResource = origin + '/mcp';
 export const studentMcpResource = mcpResource + '/student';
+export const teacherMcpResource = mcpResource + '/teacher';
 export const studyScope = 'study:read';
+export const teachingScope = 'teaching:manage';
 export const contentScope = 'content:write';
 export const mailScope = 'mail:write';
 export const appearanceScope = 'appearance:write';
@@ -25,12 +27,15 @@ export const auth = betterAuth({
     jwt({ disableSettingJwtHeader:true }),
     mcp({
       resource:mcpResource, loginPage:'/connect/login', consentPage:'/connect/consent',
-      resources:[{identifier:studentMcpResource,allowedScopes:[studyScope,'offline_access']}],
-      clientRegistrationDefaultResources:[studentMcpResource],
-      scopes:[contentScope,mailScope,appearanceScope,studyScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
+      resources:[
+        {identifier:studentMcpResource,allowedScopes:[studyScope,'offline_access']},
+        {identifier:teacherMcpResource,allowedScopes:[teachingScope,'offline_access']},
+      ],
+      clientRegistrationDefaultResources:[studentMcpResource,teacherMcpResource],
+      scopes:[contentScope,mailScope,appearanceScope,studyScope,teachingScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
       allowDynamicClientRegistration:true, allowUnauthenticatedClientRegistration:true,
       clientRegistrationDefaultApplicationType:'infer',
-      clientRegistrationDefaultScopes:[contentScope,mailScope,appearanceScope,studyScope,'offline_access'],
+      clientRegistrationDefaultScopes:[contentScope,mailScope,appearanceScope,studyScope,teachingScope,'offline_access'],
       accessTokenExpiresIn:600, refreshTokenExpiresIn:60 * 60 * 24 * 30,
     }),
   ],

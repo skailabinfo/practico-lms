@@ -22,6 +22,7 @@
     "lesson": "node --env-file-if-exists=.env scripts/lesson.ts",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "test:google-calendar": "node --env-file-if-exists=.env tests/google-calendar.mjs",
+    "test:teacher-mcp": "node --env-file-if-exists=.env tests/teacher-mcp.mjs",
     "test:teacher-consultations": "node --env-file-if-exists=.env tests/teacher-consultations.mjs",
     "test:homework": "node --env-file-if-exists=.env tests/homework.mjs",
     "test:team-mail": "node --env-file-if-exists=.env tests/team-mail.mjs",

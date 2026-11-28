@@ -1,12 +1,21 @@
 ---
 import Shell from '@/layouts/Shell.astro';
-import PasswordFields from '@/components/PasswordFields.astro';
+import McpSettings from '@/components/McpSettings.astro';
 import Notice from '@/components/Notice.astro';
+import PasswordFields from '@/components/PasswordFields.astro';
+import SettingsNav from '@/components/SettingsNav.astro';
+import { teachingScope } from '@/server/auth.ts';
 import { changeOwnPassword } from '@/server/change-password.ts';
-import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
-const user=Astro.locals.user!;
+import { mcpConnections } from '@/server/oauth-form.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+
+const user=Astro.locals.user;
+if (user?.role!=='teacher') return inaccessible();
+const integrations=Astro.url.searchParams.get('tab')==='integrations';
+const title=integrations ? 'Интеграции' : 'Профиль преподавателя';
 let issue:FormIssue|undefined;
 if (Astro.request.method==='POST') {
+  if (integrations) return inaccessible();
   const form=await Astro.request.formData();
   const response=await runForm(async()=>{
     const changed=await changeOwnPassword(form,Astro.request.headers,Astro.clientAddress,user.id);
@@ -15,10 +24,19 @@ if (Astro.request.method==='POST') {
   if (response) return response;
   Astro.response.status=400;
 }
+const connections=integrations ? await mcpConnections(user.id,teachingScope) : [];
 ---
-<Shell title="Профиль преподавателя"><div class="container page"><header class="page-heading"><h1>Профиль преподавателя</h1>
-  <p>{user.name} · {user.email}</p></header>
-  <form class="panel form reading" method="post"><h2>Смена пароля</h2>
-    <Notice message={issue?.message} error/><Notice message={Astro.request.method==='GET' && Astro.url.searchParams.has('saved') ? 'Пароль изменен.' : undefined}/>
-    <PasswordFields email={user.email} {issue}/><button class="button">Сохранить пароль</button>
-  </form></div></Shell>
+<Shell {title}>
+  <div class="container page settings-page">
+    <SettingsNav active={integrations ? 'integrations' : 'profile'} />
+    <header class="page-heading"><h1>{title}</h1>{!integrations && <p>{user.name} · {user.email}</p>}</header>
+    {integrations ? <div class="settings-content"><McpSettings {connections} /></div>
+      : <form class="panel form reading" method="post">
+          <h2>Смена пароля</h2>
+          <Notice message={issue?.message} error />
+          <Notice message={Astro.request.method==='GET' && Astro.url.searchParams.has('saved') ? 'Пароль изменен.' : undefined} />
+          <PasswordFields email={user.email} {issue} />
+          <button class="button">Сохранить пароль</button>
+        </form>}
+  </div>
+</Shell>

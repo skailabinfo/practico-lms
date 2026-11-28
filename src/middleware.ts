@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { auth, isStaff, contentScope, mailScope, appearanceScope, mcpResource, studentMcpResource, studyScope, type Identity } from './server/auth.ts';
+import { auth, isStaff, contentScope, mailScope, appearanceScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope, type Identity } from './server/auth.ts';
 import { origin } from './server/config.ts';
 import { db } from './server/db.ts';
 import { inaccessible } from './server/http.ts';
@@ -21,17 +21,18 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (url.pathname==='/.well-known/oauth-authorization-server/api/auth') return auth.handler(request);
     const metadata='/.well-known/oauth-protected-resource';
     const learner=url.pathname===metadata+'/mcp/student';
-    if (learner || url.pathname===metadata || url.pathname===metadata+'/mcp') {
+    const instructor=url.pathname===metadata+'/mcp/teacher';
+    if (learner || instructor || url.pathname===metadata || url.pathname===metadata+'/mcp') {
       const response=await auth.handler(new Request(origin+metadata+'/mcp'));
       if (!response.ok) return response;
-      const document={...await response.json(),resource:learner?studentMcpResource:mcpResource,
-        scopes_supported:learner?[studyScope]:[contentScope,mailScope,appearanceScope]};
+      const document={...await response.json(),resource:learner ? studentMcpResource : instructor ? teacherMcpResource : mcpResource,
+        scopes_supported:learner ? [studyScope] : instructor ? [teachingScope] : [contentScope,mailScope,appearanceScope]};
       return new Response(request.method==='HEAD'?null:JSON.stringify(document),{
         headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},
       });
     }
   }
-  const machineEndpoint = ['/api/v1/enrollments', '/api/v1/enrollments/', '/mcp', '/mcp/student', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
+  const machineEndpoint = ['/api/v1/enrollments', '/api/v1/enrollments/', '/mcp', '/mcp/student', '/mcp/teacher', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
   const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
   const protectedPage = admin || student || teacher || attachment || testManagement || themeProfile;
   const needsSession = protectedPage || brandingAsset || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
@@ -53,7 +54,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
       }
     }
     if (protectedPage && !locals.user) {
-      let destination=url.pathname==='/admin/profile' && url.searchParams.get('tab')==='integrations' ? '/admin/profile?tab=integrations' : url.pathname;
+      const integrations=['/admin/profile','/teacher/profile'].includes(url.pathname) && url.searchParams.get('tab')==='integrations';
+      let destination=url.pathname+(integrations ? '?tab=integrations' : '');
       if (themeProfile) destination = themePreferencePath;
       if (url.pathname.startsWith('/admin/participants/')) {
         const key=url.searchParams.has('group')?'group':'selected';

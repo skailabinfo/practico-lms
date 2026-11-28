@@ -196,10 +196,10 @@ export async function reviewHomework(teacher:string,assignment:string,task:strin
   });
 }
 
-export async function homeworkFile(user:string,role:'teacher'|'student',id:string) {
+export async function homeworkFile(user:string,role:'teacher'|'student',id:string,assignment?:string) {
   const access=role==='teacher'?'EXISTS (SELECT FROM teaching_assignments ta WHERE ta.assignment_id=a.id AND ta.teacher_id=$2)':'s.student_id=$2';
   return (await db.query<{name:string;contents:Buffer}>(`SELECT f.name,f.contents ${visibleTasks}
     JOIN homework_submissions s ON s.task_id=t.id AND s.assignment_id=a.id
     JOIN group_memberships m ON m.group_id=g.id AND m.user_id=s.student_id AND m.revoked_at IS NULL
-    JOIN homework_files f ON f.submission_id=s.id WHERE ${visible} AND f.id=$1 AND ${access}`,[id,user])).rows[0];
+    JOIN homework_files f ON f.submission_id=s.id WHERE ${visible} AND f.id=$1 AND ($3::uuid IS NULL OR a.id=$3) AND ${access}`,[id,user,assignment ?? null])).rows[0];
 }
