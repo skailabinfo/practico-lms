@@ -174,10 +174,10 @@ async function readUploads(form:FormData,slots:AssetSlot[]) {
     const file = form.get('file_'+slot);
     const spec = appearanceSlots[slot];
     if (file instanceof File && file.name) {
-      if (!file.size || file.size>spec.limit*1024*1024) throw new FieldError(spec.label+'. Загрузите файл до '+spec.limit+' МБ.');
+      if (!file.size || file.size>spec.limit*1024*1024) throw new FieldError(spec.label+'. Загрузите файл до '+spec.limit+' МБ.','file_'+slot);
       const bytes = Buffer.from(await file.arrayBuffer());
       const mime = mimeType(bytes);
-      if (!mime) throw new FieldError(spec.label+'. Выберите файл PNG, JPEG или WebP.');
+      if (!mime) throw new FieldError(spec.label+'. Выберите файл PNG, JPEG или WebP.','file_'+slot);
       changes.push({slot,mime,bytes});
     } else if (form.has('remove_'+slot)) {
       changes.push({slot,remove:true});
@@ -258,11 +258,11 @@ export async function saveThemePreference<K extends keyof ThemePreference>(userI
   return Boolean(result.rowCount);
 }
 
-export async function saveCourseAppearance(courseId:string,theme:CourseTheme,form:FormData) {
+export async function saveCourseAppearance(courseId:string,theme:CourseTheme,form:FormData,connection?:PoolClient) {
   const images = await readUploads(form,['cover']);
   const settings = images.some(change=>'remove' in change) && theme.cover?.mode==='image'
     ? {...theme,cover:{...theme.cover,mode:defaultCover.mode}} : theme;
-  return transaction(async client=>{
+  const save = async (client:PoolClient)=>{
     const course = await client.query("SELECT id FROM courses WHERE id=$1 AND status<>'archived' FOR NO KEY UPDATE",[courseId]);
     if (!course.rowCount) return false;
     const {rows:[saved]} = await client.query<{revision:string}>('SELECT revision FROM course_appearance WHERE course_id=$1',[courseId]);
@@ -275,13 +275,17 @@ export async function saveCourseAppearance(courseId:string,theme:CourseTheme,for
     await applyUploads(client,courseId,images);
     await ensureCover(client,courseId,settings.cover);
     return true;
-  });
+  };
+  return connection ? save(connection) : transaction(save);
 }
 
 export async function appearanceAsset(id:string,user:Identity|null) {
   return (await db.query<{course_id:string|null;mime_type:string;bytes:Buffer}>(
     `SELECT asset.course_id,asset.mime_type,asset.bytes FROM appearance_assets asset WHERE asset.id=$1 AND (
-       asset.course_id IS NULL OR $2::text IN ('admin','editor') OR EXISTS (
+       asset.course_id IS NULL OR $2::text IN ('admin','editor') OR ($2='teacher' AND EXISTS (
+         SELECT 1 FROM course_managers cm JOIN courses c ON c.id=cm.course_id
+         WHERE cm.course_id=asset.course_id AND cm.teacher_id=$3 AND c.status<>'archived'
+       )) OR EXISTS (
          SELECT 1 FROM course_assignments a JOIN courses c ON c.id=a.course_id JOIN groups g ON g.id=a.group_id
          WHERE c.id=asset.course_id AND ${activeAssignment} AND (
            ($2='student' AND EXISTS (SELECT 1 FROM group_memberships m WHERE m.group_id=g.id AND m.user_id=$3 AND m.revoked_at IS NULL))

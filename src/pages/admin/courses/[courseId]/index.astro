@@ -4,6 +4,8 @@ import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
 import { getCourse, publishCourse } from '@/server/admin.ts';
+import { assetUrl } from '@/lib/appearance.ts';
+import { getCourseAppearances } from '@/server/appearance.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { isUuid } from '@/server/validation.ts';
 
@@ -21,15 +23,18 @@ if (Astro.request.method === 'POST') {
   if (result) return result;
   Astro.response.status = 400;
 }
-const data = await getCourse(id);
+const [data,appearances] = await Promise.all([getCourse(id),getCourseAppearances([id])]);
 if (!data) return inaccessible();
 const { course, lessons } = data;
 const published = Astro.url.searchParams.get('published');
+const look=appearances.get(id);
+const cover=look?.theme.cover?.mode==='image' ? assetUrl(look.image) : undefined;
 ---
 <Shell title={course.title}>
   <div class="container page">
     <a class="crumb" href={admin || !Astro.locals.managedCourseId ? "/admin/courses" : "/teacher#managed-courses"}><ArrowLeft size={16} aria-hidden="true" /> {Astro.locals.managedCourseId ? "Мои курсы" : "Курсы"}</a>
     <header class="page-heading">
+      {cover && <img class="admin-course-cover" src={cover} alt="" style={{objectPosition:look?.theme.cover?.position}} />}
       <div class="toolbar">
         <h1>{course.title}</h1>
         {manage && course.status!=='archived' && <div class="actions">

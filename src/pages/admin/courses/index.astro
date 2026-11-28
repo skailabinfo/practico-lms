@@ -1,26 +1,49 @@
 ---
-import { BookOpen, Plus, Search } from 'lucide-react';
+import { BookOpen, ChevronDown, ImagePlus, Plus, Search } from 'lucide-react';
+import AppearanceImage from '@/components/AppearanceImage.astro';
 import DirectoryRow from '@/components/DirectoryRow.astro';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import { createCourse, listCourses } from '@/server/admin.ts';
-import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { field } from '@/server/validation.ts';
+import { getCourseAppearances, getPlatformAppearance, saveCourseAppearance } from '@/server/appearance.ts';
+import { assetUrl } from '@/lib/appearance.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, FieldError, isUuid } from '@/server/validation.ts';
 
+const admin = Astro.locals.user?.role==='admin';
+const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
+const listPath='/admin/courses'+(search ? '?'+new URLSearchParams({q:search}) : '');
+const coverPath=(key:'cover'|'savedCover',id:string)=>listPath+(search ? '&' : '?')+key+'='+id+'#cover-'+id;
+const editId=Astro.url.searchParams.get('cover');
+const savedId=Astro.request.method==='GET' ? Astro.url.searchParams.get('savedCover') : null;
+const platform=Astro.locals.appearance ??= await getPlatformAppearance();
 let issue: FormIssue | undefined;
 let form = new FormData();
 if (Astro.request.method === 'POST') {
-  form = await Astro.request.formData();
+  if (editId!==null && (!admin || !isUuid(editId))) return inaccessible();
   const result = await runForm(async () => {
-    const course = await createCourse(form);
-    return seeOther(`/admin/courses/${course.id}`);
+    form=await readLimitedForm(Astro.request,6*1024*1024,'Выберите обложку размером до 5 МБ.');
+    const file=form.get('file_cover');
+    const upload=file instanceof File && Boolean(file.name);
+    if (upload && !admin) return inaccessible();
+    if (editId) {
+      const appearance=(await getCourseAppearances([editId])).get(editId);
+      if (!appearance) return inaccessible();
+      if (!upload && !form.has('remove_cover')) throw new FieldError('Выберите файл для обложки.','file_cover');
+      const cover=upload ? {...(appearance.theme.cover ?? platform.theme.cover),mode:'image' as const} : null;
+      if (!await saveCourseAppearance(editId,{...appearance.theme,cover},form)) return inaccessible();
+      return seeOther(coverPath('savedCover',editId));
+    }
+    const course = await createCourse(form,upload ? platform.theme.cover : undefined);
+    return seeOther('/admin/courses/'+course.id);
   }, error => { issue = error; });
   if (result) return result;
-  Astro.response.status = 400;
+  Astro.response.status = issue?.field==='revision' ? 409 : 400;
 }
-const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
 const courses = await listCourses(false,search);
+const appearances = await getCourseAppearances(courses.map(course=>course.id));
 const status = { draft:'Черновик', published:'Опубликован', archived:'В архиве' };
 ---
 <Shell title="Курсы">
@@ -40,17 +63,38 @@ const status = { draft:'Черновик', published:'Опубликован', a
         </form>
         {search && <a class="crumb" href="/admin/courses">Сбросить поиск</a>}
         {courses.length ? <ul class="directory-list">
-          {courses.map(course => <DirectoryRow kind="course" id={course.id} href={`/admin/courses/${course.id}`}
-            title={course.title} description={course.description} active={course.status === 'published'}
-            status={status[course.status]} />)}
+          {courses.map(course => {
+            const appearance=appearances.get(course.id);
+            const ownCover=appearance?.theme.cover?.mode==='image' ? appearance.image : undefined;
+            const rowIssue=editId===course.id ? issue : undefined;
+            return <DirectoryRow kind="course" id={course.id} href={'/admin/courses/'+course.id}
+              title={course.title} description={course.description} active={course.status === 'published'}
+              status={status[course.status]} image={assetUrl(ownCover)} imagePosition={appearance?.theme.cover?.position}>
+              {admin && appearance && <div class="directory-cover-tools" id={'cover-'+course.id}>
+                <details class="directory-cover-editor" open={Boolean(rowIssue)}>
+                  <summary><ImagePlus size={15} aria-hidden="true" />{ownCover ? 'Изменить обложку' : 'Добавить обложку'}<ChevronDown className="cover-chevron" size={14} aria-hidden="true" /></summary>
+                  <form method="post" action={coverPath('cover',course.id)} enctype="multipart/form-data" class="form">
+                    <input type="hidden" name="revision" value={appearance.revision} />
+                    <Notice message={rowIssue?.message} error />
+                    <AppearanceImage slotName="cover" catalogId={'file-cover-'+course.id} asset={ownCover}
+                      caption="Обложка курса" removeLabel="Вернуть обложку по умолчанию" issue={rowIssue} />
+                    <button class="button secondary" type="submit">Сохранить обложку</button>
+                  </form>
+                </details>
+                {savedId===course.id && <Notice message={ownCover ? 'Обложка обновлена.' : 'Применена обложка по умолчанию.'} />}
+              </div>}
+            </DirectoryRow>;
+          })}
         </ul> : <p class="empty">{search ? 'По этому запросу ничего не найдено.' : 'Курсов пока нет. Создайте курс и добавьте первый урок.'}</p>}
       </section>
       <section class="panel stack create-panel" id="create-course" tabindex="-1">
         <h2>Новый курс</h2>
-        <form method="post" class="form">
-          <Notice message={issue?.message} error />
-          <Field name="title" label="Название курса" value={field(form,'title')} required max={160} issue={issue} />
-          <Field name="description" label="Описание" value={field(form,'description')} rows={3} max={1800} issue={issue} />
+        <form method="post" action={listPath+'#create-course'} enctype="multipart/form-data" class="form">
+          <Notice message={!editId ? issue?.message : undefined} error />
+          {!editId && issue && issue.field!=='file_cover' && (form.get('file_cover') as File | null)?.name && <p class="hint">После исправления выберите файл обложки еще раз.</p>}
+          <Field name="title" label="Название курса" value={editId ? '' : field(form,'title')} required max={160} issue={editId ? undefined : issue} />
+          <Field name="description" label="Описание" value={editId ? '' : field(form,'description')} rows={3} max={1800} issue={editId ? undefined : issue} />
+          {admin && <AppearanceImage slotName="cover" caption="Обложка курса (необязательно)" catalogId="new-course-cover" issue={editId ? undefined : issue} />}
           <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Создать курс</button>
         </form>
       </section>

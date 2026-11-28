@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { checkCourseManager, type CourseActor, type CourseModules } from './course-settings.ts';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
+import { defaultCourseTheme, type CoverSettings } from '../lib/appearance.ts';
+import { saveCourseAppearance } from './appearance.ts';
 import { homeworkAccess } from './homework-access.ts';
 import { readLimit, type MemberInput } from './member-csv.ts';
 import { dispatch, prepareDispatch } from './mail-templates.ts';
@@ -30,12 +32,16 @@ export async function listCourses(published = false,search = '') {
   )).rows;
 }
 
-export async function createCourse(form: FormData) {
+export async function createCourse(form: FormData, cover?: CoverSettings) {
   const title = readText(form, 'title', 'Название курса');
   const description = readText(form, 'description', 'Описание курса', 1800, false);
-  return (await db.query<Course>(
-    'INSERT INTO courses (title,description) VALUES ($1,$2) RETURNING *', [title, description],
-  )).rows[0];
+  return transaction(async client=>{
+    const {rows:[course]}=await client.query<Course>(
+      'INSERT INTO courses (title,description) VALUES ($1,$2) RETURNING *',[title,description],
+    );
+    if (cover) await saveCourseAppearance(course.id,{...defaultCourseTheme,cover:{...cover,mode:'image'}},form,client);
+    return course;
+  });
 }
 
 export async function getCourse(id: string) {

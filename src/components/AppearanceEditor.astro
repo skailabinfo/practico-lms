@@ -207,11 +207,11 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
     const base:AppearanceTheme = JSON.parse(form.dataset.platform!);
     const preview = form.querySelector<HTMLElement>('[data-preview]')!;
     const course = Boolean(form.dataset.course);
-    const filePreviews = new Map<string,string>();
     const input = (name:string) => form.elements.namedItem(name) as HTMLInputElement | null;
     const value = (name:string) => input(name)?.value ?? '';
     const checked = (name:string) => input(name)?.checked ?? false;
-    const imageUrl = (slot:string,fallback?:string) => checked('remove_'+slot) ? undefined : filePreviews.get(slot) ?? fallback;
+    const imageUrl = (slot:string,fallback?:string) => checked('remove_'+slot) ? undefined :
+      form.querySelector<HTMLImageElement>('[data-image-slot="'+slot+'"] img')?.getAttribute('src') ?? fallback;
     const readColor = (name:string,initial:string) => hexPattern.test(value(name)) ? value(name) : initial;
     const readNumber = (name:string,key:keyof typeof appearanceRanges,initial:number) => {
       const range = appearanceRanges[key];
@@ -294,8 +294,7 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
         width:readNumber('width','width',base.width),sidebar:readNumber('sidebar','sidebar',base.sidebar),
         motion:checked('motion'),showLoginArt:checked('show_login_art'),logoPlate:checked('logo_plate'),
       });
-      const storedCover = form.querySelector<HTMLImageElement>('[data-image-slot="cover"] img')?.getAttribute('src') ?? undefined;
-      const coverImage = localCover ? imageUrl('cover',storedCover) : form.dataset.platformCover;
+      const coverImage = localCover ? imageUrl('cover') : form.dataset.platformCover;
       const logo = imageUrl('logo',form.dataset.logo) ?? brandLogo;
       const login = imageUrl('login',form.dataset.login);
       const properties = {...themeVariables(theme),...coverVariables(cover,coverImage),'--preview-login-image':'url("'+(login ?? brandArtwork)+'")','--preview-login-blend':login ? 'normal' : 'luminosity','--preview-font':theme.fontSize*.82+'px'};
@@ -326,42 +325,7 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
       studentScreen = mode.dataset.previewScreen!;
       updateScreen();
     });
-    const originalImages = new Map<string,string>();
-    for (const box of form.querySelectorAll<HTMLElement>('[data-image-slot]')) {
-      const slot = box.dataset.imageSlot!;
-      const image = box.querySelector<HTMLImageElement>('img')!;
-      const original = image.getAttribute('src');
-      if (original) originalImages.set(slot,original);
-      const file = input('file_'+slot)!;
-      const remove = input('remove_'+slot);
-      const refresh = () => {
-        const url = imageUrl(slot,originalImages.get(slot));
-        if (url) image.src=url;
-        else image.removeAttribute('src');
-        image.hidden = !url;
-        box.querySelector('[data-image-empty]')?.toggleAttribute('hidden',Boolean(url));
-      };
-      file.addEventListener('change',()=>{
-        const old = filePreviews.get(slot);
-        if (old) URL.revokeObjectURL(old);
-        filePreviews.delete(slot);
-        const selected = file.files?.[0];
-        if (selected) {
-          filePreviews.set(slot,URL.createObjectURL(selected));
-          if (remove) remove.checked=false;
-        }
-        refresh();
-        update();
-      });
-      remove?.addEventListener('change',()=>{
-        if (remove.checked) file.value='';
-        const old = filePreviews.get(slot);
-        if (old) URL.revokeObjectURL(old);
-        filePreviews.delete(slot);
-        refresh();
-        update();
-      });
-    }
+    form.addEventListener('imagepreviewchange',update);
     form.addEventListener('input',update);
     update();
   }

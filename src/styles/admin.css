@@ -32,6 +32,26 @@
   min-height: 76px; padding: 12px 8px; color: var(--color-ink); border-radius: 10px;
 }
 .directory-symbol { width: 40px; height: 40px; background: var(--color-canvas); color: var(--ink-blue); }
+.directory-cover-thumb { width: 76px; height: 48px; object-fit: cover; border-radius: var(--radius-input); background: var(--color-canvas); }
+.admin-course-cover { width: 100%; height: clamp(100px,15vw,200px); object-fit: cover; margin-bottom: .75rem; border-radius: var(--radius-panel); }
+.directory-cover-tools { padding: 0 .5rem .55rem; scroll-margin-block: 6rem; }
+.directory-cover-editor > summary { display: flex; align-items: center; gap: .45rem; min-height: 44px; width: fit-content; color: var(--color-action); cursor: pointer; font-size: .8125rem; font-weight: 650; }
+.directory-cover-editor > summary::-webkit-details-marker { display: none; }
+.directory-cover-editor[open] .cover-chevron { transform: rotate(180deg); }
+.directory-cover-editor form { max-width: 32rem; margin-bottom: .5rem; }
+.appearance-file.catalog-cover-field { display: grid; grid-template-columns: clamp(3rem,12%,5.75rem) minmax(0,1fr); align-items: center; gap: .8rem; padding: .75rem; border: 1px dashed var(--color-input); border-radius: var(--radius-input); background: var(--color-surface); }
+.catalog-cover-field .appearance-file-preview { display: grid; place-items: center; width: 100%; height: auto; aspect-ratio: 4/3; overflow: hidden; color: var(--color-action); background: var(--color-blue-soft); border-radius: .45rem; }
+.catalog-cover-field .appearance-file-preview img { width: 100%; height: 100%; object-fit: cover; }
+.catalog-cover-field:has(img:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+.catalog-cover-field .appearance-file-preview:has(img:not([hidden])) { aspect-ratio: 4/1; max-height: 9rem; }
+.catalog-file-choice { position: relative; display: flex; align-items: center; min-height: 44px; width: fit-content; max-width: 100%; padding-inline: .8rem; border: 1px solid var(--surface-edge); border-radius: var(--radius-input); background: var(--color-canvas); font-size: .8125rem; font-weight: 650; }
+.catalog-file-name { overflow-wrap: anywhere; }
+.catalog-file-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catalog-file-choice input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.catalog-file-choice:has(input[aria-invalid=true]) { border-color: var(--color-ink); background: var(--color-orange-soft); }
+.catalog-file-choice:focus-within { outline: 3px solid var(--color-violet); outline-offset: 2px; }
+.catalog-cover-field .appearance-remove { display: flex; align-items: center; gap: .45rem; min-height: 32px; font-size: .8125rem; color: var(--color-muted); }
+.catalog-cover-field .appearance-remove input { flex: none; width: 1rem; height: 1rem; min-height: 0; accent-color: var(--color-action); }
 .directory-copy { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .directory-copy strong { font-size: 1rem; font-weight: 680; letter-spacing: -.02em; }
 .directory-copy small { font-size: .8125rem; line-height: 1.5; color: var(--color-muted); }
@@ -73,6 +93,9 @@
     align-items: start; gap: 8px 12px; padding: 14px 4px;
   }
   .directory-symbol { display: none; }
+  .directory-row.has-cover { grid-template-columns: minmax(0,1fr) auto; grid-template-areas: 'copy thumb' 'status thumb'; }
+  .directory-row.has-cover .row-arrow { display: none; }
+  .directory-cover-thumb { grid-area: thumb; align-self: start; width: clamp(48px,17cqw,76px); height: auto; aspect-ratio: 1.58; }
   .directory-copy { grid-area: copy; }
   .directory-row > .status { grid-area: status; }
   .row-arrow { grid-area: arrow; margin-block-start: .25rem; }

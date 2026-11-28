@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { contrast, palettes } from '../src/lib/appearance.ts';
+import { activateAssignment, assignCourse, publishCourse } from '../src/server/admin.ts';
 import { passwordHash, setCredential } from '../src/server/auth.ts';
 import { db, transaction } from '../src/server/db.ts';
 import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
@@ -65,6 +67,97 @@ async function shot(page,name) {
   await mkdir(process.env.DEMO_DIR,{recursive:true});
   await page.locator('html').evaluate(async el=>{await el.ownerDocument.fonts.ready; el.ownerDocument.defaultView.scrollTo(0,0);});
   await page.screenshot({path:join(process.env.DEMO_DIR,name+'.png'),animations:'disabled'});
+}
+
+async function checkCatalogCovers() {
+  const catalog='/admin/courses';
+  const title='Основы продуктовой аналитики · '+randomUUID().slice(0,6);
+  const form=admin.locator('#create-course');
+  const input=form.getByLabel('Обложка курса (необязательно)',{exact:true});
+  const submit=form.getByRole('button',{name:'Создать курс',exact:true});
+  const plainFile={name:'cover.png',mimeType:'image/png',buffer:Buffer.from('not an image')};
+  await admin.setViewportSize({width:1440,height:980});
+  await admin.goto(catalog);
+  await switchTheme(admin,'light');
+  await form.getByLabel('Название курса',{exact:true}).fill(title);
+  await input.setInputFiles(plainFile);
+  await submit.click();
+  await form.getByRole('alert').filter({hasText:'PNG, JPEG или WebP'}).waitFor();
+  assert.equal(await input.getAttribute('aria-invalid'),'true');
+  assert.equal((await db.query('SELECT id FROM courses WHERE title=$1',[title])).rowCount,0);
+  assert.equal(await form.getByLabel('Название курса',{exact:true}).inputValue(),title);
+
+  await input.setInputFiles(file);
+  await form.locator('img[src^="blob:"]').evaluate(image=>image.decode());
+  assert.equal(await form.locator('[data-file-name]').textContent(),'access-folds.webp');
+  assert.ok(await form.getByRole('alert').isHidden());
+  await shot(admin,'catalog-create-cover');
+  await submit.click();
+  const banner=admin.locator('.admin-course-cover');
+  await banner.waitFor();
+  const detail=new URL(admin.url()).pathname;
+  const id=detail.split('/').at(-1);
+  const firstCover=await banner.getAttribute('src');
+  assert.match(firstCover,/^\/appearance-assets\//);
+  assert.equal((await admin.request.get(firstCover)).headers()['content-type'],'image/webp');
+  for (const outsider of [anonymous,student]) assert.equal((await outsider.request.get(firstCover)).status(),404);
+  await writeLesson(id,null,lessonForm({title:'Знакомство с курсом',video:'',notes:'Материалы урока',notesFormat:'markdown',quiz:[]},''),true);
+  await publishCourse(id);
+  const enrollment=await assignCourse(groupId,id);
+  await activateAssignment(groupId,enrollment.id);
+  await student.goto('/courses');
+  const choice=student.locator('.course-choice[href="/courses/'+enrollment.id+'"]');
+  assert.ok((await style(choice.locator('.course-choice-art'),'--cover-image')).includes(firstCover));
+  await choice.click();
+  const studentCover=()=>student.locator('.course-overview').evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).backgroundImage);
+  assert.ok((await studentCover()).includes(firstCover));
+
+  const search=catalog+'?q='+encodeURIComponent(title);
+  await admin.goto(search);
+  const thumb=admin.locator('.directory-row[href="'+detail+'"] .directory-cover-thumb');
+  const edit=admin.locator('#cover-'+id);
+  const change=edit.getByLabel('Обложка курса',{exact:true});
+  const saveCover=edit.getByRole('button',{name:'Сохранить обложку',exact:true});
+  const editPath=catalog+'?cover='+id;
+  assert.equal(await thumb.getAttribute('src'),firstCover);
+  await edit.locator('summary').click();
+  const revision=await edit.locator('[name=revision]').inputValue();
+  const oversized={name:'large.webp',mimeType:'image/webp',buffer:Buffer.alloc(5*1024*1024+1)};
+  const tooLarge=await admin.request.post(editPath,{multipart:{revision,file_cover:oversized},headers:{origin},maxRedirects:0});
+  assert.equal(tooLarge.status(),400);
+  assert.match(await tooLarge.text(),/до 5 МБ/);
+  await switchTheme(admin,'dark');
+  await admin.setViewportSize({width:320,height:820});
+  assert.equal(await html(admin).evaluate(el=>el.scrollWidth),320);
+  if (process.env.DEMO_DIR) await edit.screenshot({path:join(process.env.DEMO_DIR,'catalog-cover-mobile.png'),animations:'disabled'});
+  await change.setInputFiles('public/brand/practico-logo.png');
+  await saveCover.click();
+  await edit.getByRole('status').filter({hasText:'Обложка обновлена.'}).waitFor();
+  assert.equal(new URL(admin.url()).searchParams.get('q'),title);
+  const replacement=await thumb.getAttribute('src');
+  assert.notEqual(replacement,firstCover);
+  assert.equal((await student.request.get(replacement)).headers()['content-type'],'image/png');
+  assert.equal((await admin.request.get(firstCover)).status(),404);
+  await student.reload();
+  assert.ok((await studentCover()).includes(replacement));
+  const stale=await admin.request.post(editPath,{form:{revision,remove_cover:'on'},headers:{origin},maxRedirects:0});
+  assert.equal(stale.status(),409);
+  assert.equal((await admin.request.get(replacement)).status(),200);
+  await editor.goto(search);
+  assert.equal(await editor.locator('input[name=file_cover]').count(),0);
+  const unauthorized=await editor.request.post(editPath,{form:{revision,remove_cover:'on'},headers:{origin},maxRedirects:0});
+  assert.equal(unauthorized.status(),404);
+
+  await edit.locator('summary').click();
+  await edit.getByLabel('Вернуть обложку по умолчанию').check();
+  await saveCover.click();
+  await edit.getByRole('status').filter({hasText:'Применена обложка по умолчанию.'}).waitFor();
+  assert.equal(await thumb.count(),0);
+  assert.equal((await admin.request.get(replacement)).status(),404);
+  await student.reload();
+  assert.ok(!(await studentCover()).includes(replacement));
+  assert.equal((await db.query('SELECT config FROM course_appearance WHERE course_id=$1',[id])).rows[0].config.cover,null);
+  console.log('Course catalog covers passed: atomic creation, preview, size and access checks, mobile editing, replacement and reset');
 }
 
 try {
@@ -344,6 +437,7 @@ try {
   await admin.getByText('Палитра сохранена.',{exact:true}).waitFor();
   assert.equal(await style(html(admin),'--color-accent'),'#c4a9ff');
   assert.equal(await style(html(student),'--color-accent'),'#096c56');
+  await checkCatalogCovers();
   console.log('Appearance preview, dark control contrast, admin-only styling, header-only theme switching and persistence, mobile layout and stale edits passed');
 } finally {
   await browser.close();
