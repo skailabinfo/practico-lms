@@ -1,11 +1,12 @@
 ---
-interface Props { assignment: string; homeworkEnabled: boolean; active: 'homework' | 'students' | 'tests' }
+interface Props { assignment: string; homeworkEnabled: boolean; active: 'homework' | 'students' | 'tests' | 'consultations' }
 const {assignment,active,homeworkEnabled} = Astro.props;
 const base = '/teacher/'+assignment;
 const tabs = [
   {name:'Домашние задания',key:'homework',href:base},
   {name:'Участники',key:'students',href:base+'/students'},
   {name:'Тесты',key:'tests',href:'/manage-tests/'+assignment},
+  {name:'Консультации',key:'consultations',href:base+'/consultations'},
 ];
 ---
 <nav class="teacher-course-nav" aria-label="Разделы группы">

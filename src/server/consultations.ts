@@ -2,14 +2,22 @@ import type { PoolClient } from 'pg';
 import { availabilityWindows, splitAvailability } from '../lib/availability.ts';
 import { calendarBlocks, requireCalendarCheck } from './google-calendar.ts';
 import { db, transaction } from './db.ts';
-import { zoomJoinLink } from './meetings.ts';
+import { consultationZoomUrl, zoomJoinLink } from './meetings.ts';
 import { studentAssignment, type Assignment } from './student.ts';
+import { teachingCourse } from './teaching.ts';
 import { FieldError, field, isUuid, localDate, readText } from './validation.ts';
 
 type Slot = { id:string; starts_at:Date; ends_at:Date };
 type HostedSlot = Slot & {host_id:string};
-type History = Slot & { booking_id:string; zoom_url:string|null };
-type AdminSlot = HostedSlot & { closed_at:Date|null; participant:string|null; booking_id:string|null };
+type NamedSlot = HostedSlot & { host_name:string };
+type History = Slot & { booking_id:string; zoom_url:string|null; host_name:string };
+type ManagedSlot = NamedSlot & { closed_at:Date|null; participant:string|null; booking_id:string|null };
+
+const bookableHost = (lock = false) => `(h.role='admin' OR (
+  h.role='teacher' AND h.activated_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM teaching_assignments ta WHERE ta.teacher_id=h.id AND ta.assignment_id=$3 ${lock ? 'FOR KEY SHARE' : ''}
+  )
+))`;
 
 export function bookingStatus(booking: Pick<Slot,'starts_at'|'ends_at'>, now=Date.now()) {
   if (booking.ends_at.getTime() <= now) return 'Завершена';
@@ -18,17 +26,19 @@ export function bookingStatus(booking: Pick<Slot,'starts_at'|'ends_at'>, now=Dat
 
 export async function consultationCalendar(userId:string, assignment:Assignment) {
   const [available, history] = await Promise.all([
-    db.query<HostedSlot>(
-      `SELECT s.id,s.host_id,s.starts_at,s.ends_at FROM consultation_slots s
-       WHERE s.group_id=$1 AND s.closed_at IS NULL AND s.starts_at>now()
+    db.query<NamedSlot>(
+      `SELECT s.id,s.host_id,h.name AS host_name,s.starts_at,s.ends_at FROM consultation_slots s
+       JOIN "user" h ON h.id=s.host_id
+       WHERE s.group_id=$1 AND s.closed_at IS NULL AND s.starts_at>now() AND ${bookableHost()}
        AND NOT EXISTS (SELECT 1 FROM consultation_bookings b WHERE b.slot_id=s.id AND b.cancelled_at IS NULL)
        AND NOT EXISTS (SELECT 1 FROM consultation_bookings b JOIN consultation_slots booked ON booked.id=b.slot_id
          WHERE b.user_id=$2 AND b.cancelled_at IS NULL AND booked.starts_at<s.ends_at AND booked.ends_at>s.starts_at)
-       ORDER BY s.starts_at,s.id`, [assignment.group_id,userId],
+       ORDER BY s.starts_at,h.name,s.id`, [assignment.group_id,userId,assignment.id],
     ),
     db.query<History>(
-      `SELECT s.id,s.starts_at,s.ends_at,COALESCE(g.consultation_zoom_url,s.zoom_url) AS zoom_url,b.id AS booking_id
+      `SELECT s.id,s.starts_at,s.ends_at,${consultationZoomUrl} AS zoom_url,b.id AS booking_id,h.name AS host_name
        FROM consultation_bookings b JOIN consultation_slots s ON s.id=b.slot_id
+       JOIN "user" h ON h.id=s.host_id
        JOIN groups g ON g.id=b.group_id
        WHERE b.user_id=$1 AND b.group_id=$2 AND b.cancelled_at IS NULL
        ORDER BY (s.ends_at>now()) DESC,CASE WHEN s.ends_at>now() THEN s.starts_at END,s.starts_at DESC,b.booked_at DESC`, [userId,assignment.group_id],
@@ -68,8 +78,9 @@ export async function changeBooking(userId:string, assignmentId:string, form:For
       return booking.slot_id === slotId && booking.group_id === assignment.group_id ? booking.id : false;
     }
     const slot = (await connection.query<HostedSlot>(
-      'SELECT id,host_id,starts_at,ends_at FROM consultation_slots WHERE id=$1 AND group_id=$2 AND closed_at IS NULL AND starts_at>now() FOR UPDATE',
-      [slotId,assignment.group_id],
+      `SELECT s.id,s.host_id,s.starts_at,s.ends_at FROM consultation_slots s JOIN "user" h ON h.id=s.host_id
+       WHERE s.id=$1 AND s.group_id=$2 AND s.closed_at IS NULL AND s.starts_at>now() AND ${bookableHost(true)} FOR UPDATE OF s`,
+      [slotId,assignment.group_id,assignment.id],
     )).rows[0];
     if (!slot) throw new FieldError('Это время уже недоступно.');
     const used = await connection.query<{ count:number }>(
@@ -106,24 +117,29 @@ export async function setConsultationRoom(groupId:string, form:FormData) {
   if (!result.rowCount) throw new FieldError('Группа недоступна.');
 }
 
-export async function adminSlots(groupId:string) {
-  const slots = (await db.query<AdminSlot>(
-    `SELECT s.id,s.host_id,s.starts_at,s.ends_at,s.closed_at,b.id AS booking_id,u.name AS participant FROM consultation_slots s
+export async function managedSlots(groupId:string, hostId?:string) {
+  const slots = (await db.query<ManagedSlot>(
+    `SELECT s.id,s.host_id,h.name AS host_name,s.starts_at,s.ends_at,s.closed_at,b.id AS booking_id,u.name AS participant
+     FROM consultation_slots s JOIN "user" h ON h.id=s.host_id
      LEFT JOIN consultation_bookings b ON b.slot_id=s.id AND b.cancelled_at IS NULL
-     LEFT JOIN "user" u ON u.id=b.user_id WHERE s.group_id=$1 ORDER BY s.starts_at,s.id`, [groupId],
+     LEFT JOIN "user" u ON u.id=b.user_id
+     WHERE s.group_id=$1 AND ($2::text IS NULL OR s.host_id=$2) ORDER BY s.starts_at,h.name,s.id`, [groupId,hostId ?? null],
   )).rows;
   const blocked = await calendarBlocks(slots.filter(slot=>!slot.closed_at && !slot.booking_id && +slot.starts_at>Date.now()));
   return slots.map(slot=>({...slot,calendarBlock:blocked.get(slot)}));
 }
 
-export async function writeSlot(hostId:string, groupId:string, form:FormData) {
+export async function writeSlot(hostId:string, groupId:string, form:FormData, teacherAssignment?:string) {
   return transaction(async connection => {
+    if (teacherAssignment && (await teachingCourse(hostId,teacherAssignment,connection))?.group_id !== groupId) return false;
     const action = field(form,'action');
     if (action === 'close-slot' || action === 'cancel-slot-booking') {
       const slotId = field(form,'slot_id');
       if (!isUuid(slotId)) throw new FieldError('Выберите время консультации.');
       const locked = await connection.query(
-        'SELECT id FROM consultation_slots WHERE id=$1 AND group_id=$2 AND starts_at>now() FOR UPDATE',[slotId,groupId]);
+        `SELECT id FROM consultation_slots WHERE id=$1 AND group_id=$2
+         AND ($3::text IS NULL OR host_id=$3) AND starts_at>now() FOR UPDATE`,
+        [slotId,groupId,teacherAssignment ? hostId : null]);
       if (!locked.rowCount) throw new FieldError('Это время уже нельзя закрыть.');
       const {rows:[booked]} = await connection.query<{id:string}>(
         'SELECT id FROM consultation_bookings WHERE slot_id=$1 AND cancelled_at IS NULL FOR UPDATE',[slotId]);
@@ -137,7 +153,7 @@ export async function writeSlot(hostId:string, groupId:string, form:FormData) {
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,2))',[hostId]);
     const {slots} = await availableIntervals(hostId,form,connection);
     if (!slots.length) throw new FieldError('В выбранное время календарь занят. Укажите другой интервал.');
-    const zoom = zoomJoinLink(field(form,'slot_zoom'));
+    const zoom = zoomJoinLink(readText(form,'slot_zoom','Ссылка Zoom',1000,false),'slot_zoom');
     const starts = slots.map(slot => slot.starts_at);
     const ends = slots.map(slot => slot.ends_at);
     await connection.query(
@@ -146,6 +162,22 @@ export async function writeSlot(hostId:string, groupId:string, form:FormData) {
       [hostId,groupId,starts,ends,zoom]);
     return slots.length;
   });
+}
+
+export async function availabilityPreview(hostId:string, form:FormData) {
+  try {
+    const plan = await availableIntervals(hostId,form);
+    return Response.json({slots:plan.slots.map(slot=>({start:slot.starts_at,end:slot.ends_at})),remainder:plan.remainder});
+  } catch (error) {
+    if (error instanceof FieldError) return Response.json({error:error.message},{status:400});
+    throw error;
+  }
+}
+
+export function slotNotice(saved:string|null, count:number) {
+  if (saved === 'add-availability' && Number.isSafeInteger(count) && count > 0) return `Открыто слотов для записи: ${count}.`;
+  if (saved === 'add-slot') return 'Время открыто для записи.';
+  if (saved === 'close-slot' || saved === 'cancel-slot-booking') return 'Время закрыто.';
 }
 
 export async function availableIntervals(hostId:string,form:FormData,connection:typeof db | PoolClient=db) {

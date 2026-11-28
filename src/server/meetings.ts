@@ -4,6 +4,7 @@ import { FieldError, field, isUuid, localDate, readText } from './validation.ts'
 export type Meeting = {
   id: string; title: string; starts_at: Date; ends_at: Date; zoom_url: string | null; cancelled_at: Date | null; lesson_id: string | null;
 };
+export const consultationZoomUrl = "COALESCE(CASE WHEN h.role='teacher' THEN s.zoom_url END,g.consultation_zoom_url,s.zoom_url)";
 type Schedule = { id: string; group_id: string; name: string; status: string; consultation_zoom_url: string | null };
 
 export async function courseSchedules(courseId: string) {

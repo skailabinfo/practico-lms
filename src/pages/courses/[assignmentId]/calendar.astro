@@ -88,6 +88,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
             <a class="crumb" href={`${courseCalendarPath(id,month.month,{view})}#day-${selected.day}`}>К программе</a></div>
           <h2 id="event-title">{selected.title}</h2>
           <p class="event-when">{calendarDay(selected.starts_at)} · {selected.time}</p>
+          {selected.host_name && <p class="hint">{selected.host_name}</p>}
           {selected.lesson && <p class="hint">Урок · <a href={`/courses/${id}/lessons/${selected.lesson.id}`}>{selected.lesson.title}</a></p>}
           {!selected.has_ended && (selected.zoom_url ? <div class="actions"><a class="button" href={selected.zoom_url} target="_blank" rel="noopener noreferrer">
               Открыть Zoom <ArrowUpRight size={16} aria-hidden="true" /></a></div>
@@ -105,7 +106,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
                   <div class="stack-small">
                     <p class="hint">{event.lesson ? 'Воркшоп' : event.label}</p>
                     <h4><a class="agenda-event-link" href={eventUrl(event)} aria-current={event.key === selectedKey ? 'true' : undefined}>{event.title}</a></h4>
-                    <p class="meta">{event.time}</p>
+                    <p class="meta">{event.time}{event.host_name && ' · '+event.host_name}</p>
                   </div>
                 </li>)}
               </ul>

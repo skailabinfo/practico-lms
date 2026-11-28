@@ -1,5 +1,5 @@
 ---
-import { CalendarClock, CalendarX, Check, Video } from 'lucide-react';
+import { CalendarClock, CalendarX, Check, UserRound, Video } from 'lucide-react';
 import { randomUUID } from 'node:crypto';
 import ConsultationPicker from '@/components/ConsultationPicker';
 import DateTile from '@/components/DateTile.astro';
@@ -34,7 +34,17 @@ if (Astro.request.method === 'POST') {
   Astro.response.status=400;
 }
 const {available,history,remaining,calendarUnavailable} = await consultationCalendar(userId,assignment);
-const days = Map.groupBy(available,slot => dayKey(slot.starts_at));
+const hosts = Array.from(Map.groupBy(available,slot=>slot.host_id), ([hostId,slots]) => ({
+  id:hostId,
+  name:slots[0].host_name,
+  days:Array.from(Map.groupBy(slots,slot=>dayKey(slot.starts_at)), ([key,daySlots]) => ({
+    key, label:calendarDay(daySlots[0].starts_at),
+    slots:daySlots.map(slot=>({
+      id:slot.id, start:calendarTime(slot.starts_at), range:meetingTime(slot.starts_at,slot.ends_at).replace(/ МСК$/, ''),
+      minutes:(+slot.ends_at - +slot.starts_at)/60000,
+    })),
+  })),
+}));
 const now = Date.now();
 const bookedId = Astro.url.searchParams.get('booked');
 const cancelId = Astro.url.searchParams.get('cancel');
@@ -54,7 +64,11 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
           const anchor = `booking-${item.booking_id}`;
           return <li id={anchor} tabindex="-1" class:list={['booking-entry',{'just-booked':booked}]}>
             {booked && <p class="booking-success" role="status"><Check size={18} aria-hidden="true" />Вы записаны на консультацию</p>}
-            <div class="toolbar booking-date-row"><DateTile date={item.starts_at} /><strong><time datetime={item.starts_at.toISOString()}>{date(item.starts_at,item.ends_at)}</time></strong>
+            <div class="toolbar booking-date-row"><DateTile date={item.starts_at} />
+              <div class="booking-identity">
+                <strong><time datetime={item.starts_at.toISOString()}>{date(item.starts_at,item.ends_at)}</time></strong>
+                <p class="booking-host"><UserRound size={15} aria-hidden="true" />{item.host_name}</p>
+              </div>
               <span class="status">{bookingStatus(item,now)}</span></div>
             {active && !item.zoom_url && <p class="hint booking-zoom-hint">Ссылка Zoom появится здесь, когда ее добавит организатор.</p>}
             {active && (item.zoom_url || (canCancel && !confirming)) && <div class="actions booking-actions">
@@ -82,12 +96,7 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
         {calendarUnavailable && <p class="hint" role="status">Часть расписания временно недоступна. <a href={path+'?choose=1#choose-time'}>Проверить еще раз</a></p>}
         {remaining > 0 && available.length > 0 ? choosing ? <ConsultationPicker client:load
           path={path} requestId={randomUUID()} requestedDay={Astro.url.searchParams.get('day')} today={dayKey(new Date(now))}
-          days={Array.from(days, ([key, slots]) => ({
-            key, label: calendarDay(slots[0].starts_at), slots: slots.map(slot => ({
-              id: slot.id, start: calendarTime(slot.starts_at), range: meetingTime(slot.starts_at,slot.ends_at).replace(/ МСК$/, ''),
-              minutes: (slot.ends_at.getTime()-slot.starts_at.getTime())/60000,
-            })),
-          }))}
+          requestedHost={Astro.url.searchParams.get('host')} {hosts}
         /> : <div class="actions"><a class="button" href={`${path}?choose=1#choose-time`}>Записаться</a></div>
         : !calendarUnavailable && <p class="muted">{remaining ? 'Свободного времени для записи пока нет.' : 'Доступных консультаций для новой записи нет.'}</p>}
       </section>}

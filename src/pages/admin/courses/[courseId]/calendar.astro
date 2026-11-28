@@ -2,16 +2,17 @@
 import { ArrowLeft, CalendarDays, CalendarClock, ChevronDown, Clock3, Plus, Video } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import AvailabilityForm from '@/components/AvailabilityForm.astro';
+import ConsultationSchedule from '@/components/ConsultationSchedule.astro';
 import DateTile from '@/components/DateTile.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
-import { adminSlots, availableIntervals, setConsultationRoom, writeSlot } from '@/server/consultations.ts';
+import { availabilityPreview, managedSlots, setConsultationRoom, slotNotice, writeSlot } from '@/server/consultations.ts';
 import { getCourse } from '@/server/admin.ts';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
 import { dateInput } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { courseSchedules, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
-import { FieldError, field, isUuid } from '@/server/validation.ts';
+import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.courseId;
 if (!isUuid(id)) return inaccessible();
@@ -30,13 +31,7 @@ if (Astro.request.method === 'POST') {
     const action = field(input,'action');
     if (action==='preview-availability') {
       if (!schedules.some(item=>item.id===field(input,'assignment_id'))) return inaccessible();
-      try {
-        const plan=await availableIntervals(Astro.locals.user!.id,input);
-        return Response.json({slots:plan.slots.map(slot=>({start:slot.starts_at,end:slot.ends_at})),remainder:plan.remainder});
-      } catch (error) {
-        if (error instanceof FieldError) return Response.json({error:error.message},{status:400});
-        throw error;
-      }
+      return availabilityPreview(Astro.locals.user!.id,input);
     }
     if (consultationActions.includes(action)) {
       const target = schedules.find(item => item.id === field(input,'assignment_id'));
@@ -56,10 +51,10 @@ const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get
 const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
 const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
 const action = form ? field(form,'action') : '';
-const closingSlot = Astro.url.searchParams.get('cancel_slot');
-const onConsultations = form ? consultationActions.includes(action) : Astro.url.searchParams.get('view') === 'consultations' || !!closingSlot;
+const onConsultations = form ? consultationActions.includes(action)
+  : Astro.url.searchParams.get('view') === 'consultations' || Astro.url.searchParams.has('cancel_slot');
 const meetings = schedule && !onConsultations ? await scheduledMeetings(schedule.id) : [];
-const slots = schedule && onConsultations ? await adminSlots(schedule.group_id) : [];
+const slots = schedule && onConsultations ? await managedSlots(schedule.group_id) : [];
 const edit = form ? field(form,'meeting_id') : Astro.url.searchParams.get('edit');
 const meeting = meetings.find(item => item.id === edit && !item.cancelled_at);
 const requestedLesson = Astro.url.searchParams.get('lesson') ?? '';
@@ -73,11 +68,7 @@ const editingTime = Astro.url.searchParams.get('new') === 'availability' || acti
 const now = Date.now();
 const futureMeetings = meetings.filter(item => !item.cancelled_at && item.ends_at.getTime() > now);
 const pastMeetings = meetings.filter(item => item.cancelled_at || item.ends_at.getTime() <= now).reverse();
-const futureSlots = slots.filter(item => !item.closed_at && item.ends_at.getTime() > now);
-const pastSlots = slots.filter(item => item.closed_at || item.ends_at.getTime() <= now).reverse();
-const count = Number(Astro.url.searchParams.get('count'));
-const slotMessage = saved === 'add-availability' && Number.isSafeInteger(count) && count > 0 ? `Открыто слотов для записи: ${count}.`
-  : saved === 'add-slot' ? 'Время открыто для записи.' : ['close-slot','cancel-slot-booking'].includes(saved ?? '') ? 'Время закрыто.' : undefined;
+const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count')));
 ---
 <Shell title={`Календарь · ${data.course.title}`}>
   <div class="container page calendar-admin">
@@ -156,34 +147,16 @@ const slotMessage = saved === 'add-availability' && Number.isSafeInteger(count) 
         <Notice message={saved === 'save-room' ? 'Настройки Zoom сохранены.' : slotMessage} />
         {action !== 'add-availability' && <Notice message={issue?.message} error />}
         <a class="crumb" href="/admin/profile#google-calendar"><CalendarDays size={16} aria-hidden="true" />Мой Google Календарь</a>
-        {editingTime ? <AvailabilityForm path={path} assignment={schedule.id} back={consultations} form={form} issue={issue} /> : <>
-          <section class="panel stack"><div class="toolbar"><h2>Расписание консультаций</h2>
-            <a class="button" href={consultations+'&new=availability'}><Plus size={16} aria-hidden="true" />Открыть время для записи</a></div>
-            {futureSlots.length ? <ul class="list">{futureSlots.map(slot => <li class="toolbar" id={'slot-'+slot.id}>
-              <div class="schedule-copy"><strong>{meetingTime(slot.starts_at,slot.ends_at)}</strong><p class="hint">{calendarDay(slot.starts_at)}</p></div>
-              <div class="actions"><span class:list={['status',slot.booking_id && 'pending']}>{slot.booking_id ? slot.participant : slot.calendarBlock === 'busy' ? 'Занято в Google Календаре' : slot.calendarBlock === 'unavailable' ? 'Календарь недоступен' : 'Свободно'}</span>
-                {slot.starts_at.getTime()>now && (slot.booking_id && closingSlot !== slot.booking_id
-                  ? <a class="button quiet" href={consultations+'&cancel_slot='+slot.booking_id+'#slot-'+slot.id}>Отменить консультацию</a>
-                  : <form method="post" action={path} class="stack-small">
-                    <input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="slot_id" value={slot.id} />
-                    {slot.booking_id && <><input type="hidden" name="booking_id" value={slot.booking_id} /><strong>Отменить консультацию участника {slot.participant}?</strong></>}
-                    <div class="actions">
-                      {slot.booking_id && <a class="button secondary" href={consultations+'#slot-'+slot.id}>Оставить запись</a>}
-                      <button class="button quiet" type="submit" name="action" value={slot.booking_id ? 'cancel-slot-booking' : 'close-slot'}>{slot.booking_id ? 'Да, отменить' : 'Закрыть время'}</button>
-                    </div></form>)}
-              </div></li>)}</ul> : <p class="empty">Свободного времени и предстоящих записей пока нет.</p>}
-          </section>
-          <details class="panel schedule-disclosure" open={action === 'save-room'}><summary>
+        {editingTime ? <AvailabilityForm path={path} assignment={schedule.id} back={consultations} form={form} issue={issue} /> :
+          <ConsultationSchedule {path} scheduleUrl={consultations} assignment={schedule.id} {slots} showHosts>
+          <details slot="settings" class="panel schedule-disclosure" open={action === 'save-room'}><summary>
             <span><Video size={17} aria-hidden="true" />Комната Zoom</span><span class="room-state">{schedule.consultation_zoom_url ? 'Ссылка добавлена' : 'Добавить ссылку'}<ChevronDown size={18} aria-hidden="true" /></span></summary>
             <form method="post" class="form schedule-editor" action={path}><input type="hidden" name="assignment_id" value={schedule.id} />
               <Field name="room_url" type="url" label="Постоянная ссылка Zoom" max={1000} hint="Участники увидят ссылку после записи на консультацию."
                 value={form && action === 'save-room' ? field(form,'room_url') : schedule.consultation_zoom_url ?? ''} issue={issue} />
               <button class="button secondary" type="submit" name="action" value="save-room">Сохранить ссылку</button></form>
           </details>
-          {pastSlots.length > 0 && <details class="panel schedule-disclosure"><summary><span>История консультаций</span><ChevronDown size={18} aria-hidden="true" /></summary>
-            <ul class="list">{pastSlots.map(slot => <li class="toolbar"><strong>{calendarDay(slot.starts_at)} · {meetingTime(slot.starts_at,slot.ends_at)}</strong>
-              <span class="hint">{slot.closed_at ? 'Закрыто' : slot.participant ?? 'Записей нет'}</span></li>)}</ul></details>}
-        </>}
+          </ConsultationSchedule>}
       </div>}
     </> : <section class="panel reading stack-small"><h2>Курс пока без группы</h2><p>Назначьте курс группе, чтобы задать ее расписание.</p><a class="crumb" href="/admin/groups">Открыть группы</a></section>}
   </div>

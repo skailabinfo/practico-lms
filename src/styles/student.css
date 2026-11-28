@@ -367,6 +367,21 @@
 .agenda-event-link::after { content: ''; position: absolute; inset: 0; }
 .consultation-section { container-type: inline-size; }
 .slot-picker { min-width: 0; width: 100%; margin-top: 10px; }
+.picker-hosts { display: grid; gap: 8px; padding-block: 2px 16px; }
+.picker-hosts h3 { display: flex; align-items: center; gap: 7px; color: var(--color-muted); font-size: .8125rem; font-weight: 700; }
+.picker-hosts h3 svg { color: var(--color-action); flex: none; }
+.picker-host-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.picker-host-option {
+  display: inline-flex; min-height: 44px; max-width: 100%; align-items: center; gap: 8px; padding: 8px 13px;
+  border: 1px solid var(--surface-edge); border-radius: var(--radius-input);
+  background: var(--color-surface); color: var(--color-ink); font-size: .875rem; font-weight: 650;
+}
+.picker-host-option span, .picker-host-name { overflow-wrap: anywhere; }
+.picker-host-option svg { flex: none; visibility: hidden; }
+.picker-host-option:hover { border-color: var(--color-action); text-decoration: none; }
+.picker-host-option[aria-current] { border-color: var(--color-action); background: var(--color-blue-soft); color: var(--color-action); }
+.picker-host-option[aria-current] svg { visibility: visible; }
+.picker-host-name { color: var(--color-ink); font-size: .9rem; font-weight: 650; }
 .picker-panes { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); border-block: 1px solid var(--surface-edge); }
 .picker-calendar, .picker-times { min-width: 0; padding-block: 20px; }
 .picker-calendar { padding-inline-end: 24px; }
@@ -446,6 +461,9 @@
 }
 
 .booking-date-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; justify-content: start; align-items: center; gap: 8px 14px; }
+.booking-identity { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.booking-host { display: flex; align-items: start; gap: 6px; color: var(--color-muted); font-size: .875rem; }
+.booking-host svg { flex: none; margin-top: 3px; }
 .booking-actions, .booking-zoom-hint { padding-inline-start: 71px; }
 @media (max-width:700px) {
   .booking-date-row { grid-template-columns: auto minmax(0,1fr); }

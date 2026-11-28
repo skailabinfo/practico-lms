@@ -6,7 +6,7 @@ export function safeTarget(target: string | null | undefined) {
   const student = /^\/courses(?:\/[a-f0-9-]+(?:\/calendar|\/consultations|\/feedback|\/(?:homework|tests)(?:\/[a-f0-9-]+)?|\/(?:lessons|workshops)\/[a-f0-9-]+)?)?$/i;
   const review = /^\/admin\/courses\/[a-f0-9-]+\/lessons\/[a-f0-9-]+\/preview$/i;
   const participant = /^\/admin\/participants(?:\/[a-f0-9-]{36}(?:\?(?:group|selected)=[a-f0-9-]{36})?)?$/i;
-  const teaching = /^\/teacher(?:\/profile|\/[a-f0-9-]+(?:\/[a-f0-9-]+|\/students(?:\/[a-f0-9-]+)?)?)?$/i;
+  const teaching = /^\/teacher(?:\/profile|\/[a-f0-9-]+(?:\/consultations|\/[a-f0-9-]+|\/students(?:\/[a-f0-9-]+)?)?)?$/i;
   const tests = /^\/manage-tests\/[a-f0-9-]+(?:\/(?:[a-f0-9-]+|new))?$/i;
   const adminAccess = /^\/admin\/(?:appearance|api-keys|team\/[a-f0-9-]+|courses\/[a-f0-9-]+\/(?:tests|appearance|homework(?:\/[a-f0-9-]+)?))$/i;
   const file = /^\/homework-files\/[a-f0-9-]{36}$/i;

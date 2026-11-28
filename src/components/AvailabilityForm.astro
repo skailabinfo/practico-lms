@@ -1,11 +1,12 @@
 ---
 import { Plus, Trash2 } from 'lucide-react';
+import Field from './Field.astro';
 import Notice from './Notice.astro';
 import type { FormIssue } from '@/server/http.ts';
 import { field } from '@/server/validation.ts';
 import { dateInput } from '@/server/display.ts';
-interface Props { path:string; assignment:string; back:string; form?:FormData; issue?:FormIssue }
-const {path,assignment,back,form,issue} = Astro.props;
+interface Props { path:string; assignment:string; back:string; form?:FormData; issue?:FormIssue; withZoom?:boolean }
+const {path,assignment,back,form,issue,withZoom} = Astro.props;
 const postedDates = form?.getAll('window_date') ?? [];
 const dates = postedDates.length ? postedDates : [dateInput(new Date()).slice(0,10)];
 const starts = form?.getAll('window_from') ?? [];
@@ -33,6 +34,8 @@ const ends = form?.getAll('window_until') ?? [];
         </fieldset>)}
       </div>
       <button class="button secondary" type="button" data-add hidden><Plus size={16} aria-hidden="true" />Еще интервал</button>
+      {withZoom && <Field name="slot_zoom" label="Ссылка Zoom" type="url" max={1000}
+        hint="Если укажете свою ссылку, участник увидит ее после записи." value={form ? field(form,'slot_zoom') : ''} {issue} />}
     </div>
     <div class="availability-preview" hidden data-preview>
       <h3>Предпросмотр интервалов</h3>

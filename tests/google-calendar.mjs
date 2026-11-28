@@ -17,7 +17,7 @@ const originalFetch=globalThis.fetch;
 try {
   execFileSync(process.execPath,['scripts/migrate.ts'],{env:process.env});
   const {beginCalendarConsent,finishCalendarConsent,configureCalendarClient,calendarSettings,disconnectCalendar}=await import('../src/server/google-calendar.ts');
-  const {availableIntervals,consultationCalendar,changeBooking,writeSlot,adminSlots}=await import('../src/server/consultations.ts');
+  const {availableIntervals,consultationCalendar,changeBooking,writeSlot,managedSlots}=await import('../src/server/consultations.ts');
   const {studentAssignment}=await import('../src/server/student.ts');
   const form=values=>{
     const data=new globalThis.FormData();
@@ -86,7 +86,7 @@ try {
   const request=form({action:'book',slot_id:slot.id,request_id:randomUUID()});
   busy=[interval('10:00','10:30')];
   assert.equal((await list()).available.some(item=>item.id===slot.id),false);
-  assert.equal((await adminSlots(group)).find(item=>item.id===slot.id).calendarBlock,'busy');
+  assert.equal((await managedSlots(group)).find(item=>item.id===slot.id).calendarBlock,'busy');
   await assert.rejects(changeBooking(user,assignmentId,request),/время занято/);
   assert.equal((await list()).remaining,1);
   for (mode of ['partial','offline']) {

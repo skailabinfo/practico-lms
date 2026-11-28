@@ -3,7 +3,7 @@ import { db, transaction } from './db.ts';
 import { homeworkAccess } from './homework-access.ts';
 import { gradeQuiz, publicQuiz, quizMaximum, quizReview, type QuizAnswers, type QuizQuestion } from './quiz.ts';
 import type { NotesFormat } from './notes.ts';
-import type { Meeting } from './meetings.ts';
+import { consultationZoomUrl, type Meeting } from './meetings.ts';
 import type { LessonView } from './lesson-views.ts';
 import { FieldError, isUuid } from './validation.ts';
 
@@ -34,15 +34,16 @@ const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.name 
 
 // A personal booking belongs to the group and is visible only to the person who booked it.
 const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.lesson_id,e.cancelled_at,
-    a.id AS assignment_id,c.title AS course_title,false AS personal
+    a.id AS assignment_id,c.title AS course_title,false AS personal,NULL::text AS host_name
     ${authorized} JOIN course_meetings e ON e.assignment_id=a.id WHERE ${active} AND e.cancelled_at IS NULL
   UNION ALL
-  SELECT b.id,'Индивидуальная консультация',s.starts_at,s.ends_at,COALESCE(g.consultation_zoom_url,s.zoom_url),NULL,NULL,
-    a.id,c.title,true
+  SELECT b.id,'Индивидуальная консультация',s.starts_at,s.ends_at,${consultationZoomUrl},NULL,NULL,
+    a.id,c.title,true,h.name
     ${authorized} JOIN consultation_bookings b ON b.group_id=g.id AND b.user_id=m.user_id
-    JOIN consultation_slots s ON s.id=b.slot_id WHERE ${active} AND ${consultationAccess} AND b.cancelled_at IS NULL AND s.closed_at IS NULL`;
+    JOIN consultation_slots s ON s.id=b.slot_id JOIN "user" h ON h.id=s.host_id
+    WHERE ${active} AND ${consultationAccess} AND b.cancelled_at IS NULL AND s.closed_at IS NULL`;
 
-export type StudentMeeting = Meeting & { in_progress:boolean; has_ended:boolean; assignment_id:string; personal:boolean };
+export type StudentMeeting = Meeting & { in_progress:boolean; has_ended:boolean; assignment_id:string; personal:boolean; host_name:string|null };
 
 export async function courseMeetings(userId: string, assignmentId: string, options: { lessonId?: string } = {}) {
   return (await db.query<StudentMeeting>(

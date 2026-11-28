@@ -1,0 +1,67 @@
+---
+import { ChevronDown, Plus } from 'lucide-react';
+import { calendarDay, meetingTime } from '@/server/calendar.ts';
+import type { managedSlots } from '@/server/consultations.ts';
+
+interface Props {
+  path: string;
+  scheduleUrl: string;
+  assignment: string;
+  slots: Awaited<ReturnType<typeof managedSlots>>;
+  showHosts?: boolean;
+}
+const {path,scheduleUrl,assignment,slots,showHosts=false} = Astro.props;
+const now = Date.now();
+const future = slots.filter(slot=>!slot.closed_at && +slot.ends_at>now);
+const past = slots.filter(slot=>slot.closed_at || +slot.ends_at<=now).reverse();
+const closingBooking = Astro.url.searchParams.get('cancel_slot');
+const scheduleLink = (key:string, value:string, anchor='') => {
+  const url = new URL(scheduleUrl,Astro.url);
+  url.searchParams.set(key,value);
+  return url.pathname+url.search+anchor;
+};
+---
+<section class="panel stack" aria-labelledby="consultation-schedule-title">
+  <div class="toolbar">
+    <h2 id="consultation-schedule-title">Расписание консультаций</h2>
+    <a class="button" href={scheduleLink('new','availability')}><Plus size={16} aria-hidden="true" />Открыть время для записи</a>
+  </div>
+  {future.length ? <ul class="list">
+    {future.map(slot=>{
+      const anchor = 'slot-'+slot.id;
+      const confirming = slot.booking_id !== null && closingBooking === slot.booking_id;
+      return <li class="toolbar" id={anchor}>
+        <div class="schedule-copy">
+          <strong>{meetingTime(slot.starts_at,slot.ends_at)}</strong>
+          <p class="hint">{calendarDay(slot.starts_at)}{showHosts && ' · '+slot.host_name}</p>
+        </div>
+        <div class="actions">
+          <span class:list={['status',slot.booking_id && 'pending']}>
+            {slot.booking_id ? slot.participant : slot.calendarBlock === 'busy' ? 'Занято в Google Календаре' : slot.calendarBlock === 'unavailable' ? 'Календарь недоступен' : 'Свободно'}
+          </span>
+          {+slot.starts_at>now && (slot.booking_id && !confirming
+            ? <a class="button quiet" href={scheduleLink('cancel_slot',slot.booking_id,'#'+anchor)}>Отменить консультацию</a>
+            : <form method="post" action={path} class="stack-small">
+              <input type="hidden" name="assignment_id" value={assignment} /><input type="hidden" name="slot_id" value={slot.id} />
+              {confirming && <><input type="hidden" name="booking_id" value={slot.booking_id} /><strong>Отменить консультацию участника {slot.participant}?</strong></>}
+              <div class="actions">
+                {confirming && <a class="button secondary" href={scheduleUrl+'#'+anchor}>Оставить запись</a>}
+                <button class="button quiet" type="submit" name="action" value={confirming ? 'cancel-slot-booking' : 'close-slot'}>{confirming ? 'Да, отменить' : 'Закрыть время'}</button>
+              </div>
+            </form>)}
+        </div>
+      </li>;
+    })}
+  </ul> : <p class="empty">Свободного времени и предстоящих записей пока нет.</p>}
+</section>
+<slot name="settings" />
+{past.length > 0 && <details class="panel schedule-disclosure">
+  <summary><span>История консультаций</span><ChevronDown size={18} aria-hidden="true" /></summary>
+  <ul class="list">{past.map(slot => <li class="toolbar">
+    <div class="schedule-copy">
+      <strong>{calendarDay(slot.starts_at)} · {meetingTime(slot.starts_at,slot.ends_at)}</strong>
+      {showHosts && <p class="hint">{slot.host_name}</p>}
+    </div>
+    <span class="hint">{slot.closed_at ? 'Закрыто' : slot.participant ?? 'Записей нет'}</span>
+  </li>)}</ul>
+</details>}
