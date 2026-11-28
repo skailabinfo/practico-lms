@@ -12,7 +12,7 @@ import { participantLearning } from '../src/server/participants.ts';
 
 const origin=process.env.APP_ORIGIN;
 for (const url of [origin,process.env.DATABASE_URL]) assert.ok(['localhost','127.0.0.1'].includes(new URL(url).hostname));
-const [course,otherCourse,groupA,groupB,assignmentA,assignmentB,studentA,studentB]=Array.from({length:8},()=>randomUUID());
+const [course,otherCourse,groupA,groupB,assignmentA,assignmentB,studentA,studentB,adminId]=Array.from({length:9},()=>randomUUID());
 const password=randomUUID();
 const email=id=>id+'@practico.test';
 const settings='/admin/courses/'+course+'/settings';
@@ -50,8 +50,8 @@ async function screenshot(name) {
 try {
   const hash=await passwordHash(password);
   await transaction(async client=>{
-    for (const [id,name] of [[studentA,'Анна'],[studentB,'Борис']]) {
-      await client.query('INSERT INTO "user" (id,name,email,role,"emailVerified",activated_at) VALUES ($1,$2,$3,\'student\',true,now())',[id,name,email(id)]);
+    for (const [id,name,role] of [[studentA,'Анна','student'],[studentB,'Борис','student'],[adminId,'Администратор материалов','admin']]) {
+      await client.query('INSERT INTO "user" (id,name,email,role,"emailVerified",activated_at) VALUES ($1,$2,$3,$4,true,now())',[id,name,email(id),role]);
       await setCredential(client,id,hash);
     }
     await client.query("INSERT INTO groups(id,name,timezone) VALUES ($1,'Утренний поток','Europe/Moscow'),($2,'Вечерний поток','Europe/Moscow')",[groupA,groupB]);
@@ -62,9 +62,9 @@ try {
   const first=(await publish(course,'Подготовка')).id;
   const second=(await publish(course,'Практика')).id;
   const otherLesson=(await publish(otherCourse,'Другой урок')).id;
-  await login(admin,process.env.ADMIN_EMAIL,process.env.ADMIN_PASSWORD);
+  await login(admin,email(adminId),password);
   await Promise.all([login(anna,email(studentA),password),login(boris,email(studentB),password)]);
-  const {rows:[actor]}=await db.query('SELECT id,role FROM "user" WHERE email=$1',[process.env.ADMIN_EMAIL]);
+  const actor={id:adminId,role:'admin'};
   await checkViews(anna,assignmentA,first,true,true);
   await checkViews(boris,assignmentB,first,true,true);
   await anna.goto(studentLesson(assignmentA,first)+'?view=quiz');
