@@ -15,6 +15,7 @@ import { submitTest, takeTest } from '../src/server/course-tests.ts';
 import { db, transaction } from '../src/server/db.ts';
 import { saveCourseHomework, submitHomework } from '../src/server/homework.ts';
 import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
+import { writeMeeting } from '../src/server/meetings.ts';
 
 const origin = process.env.APP_ORIGIN;
 for (const url of [origin,process.env.DATABASE_URL]) assert.ok(['localhost','127.0.0.1'].includes(new URL(url).hostname));
@@ -153,6 +154,17 @@ try {
   assert.deepEqual((await result('list_my_groups')).items.map(item=>item.assignmentId),[assignment]);
   const groupKey={assignmentId:assignment};
   assert.equal((await result('get_group',groupKey)).lessons[0].id,lessonId);
+  const classDay=dayKey(new Date(Date.now()+3*86400000));
+  const classZoom='https://zoom.us/my/practico-teacher-class-qa';
+  await writeMeeting(course,formOf({action:'save',assignment_id:assignment,teacher_id:teacher,lesson_id:lessonId,title:'Воркшоп преподавателя',
+    starts_at:classDay+'T14:00',ends_at:classDay+'T15:00',zoom_url:classZoom}));
+  const classes=await result('list_my_classes',groupKey);
+  assert.equal(classes.total,1);
+  assert.equal(classes.timeZone,'Europe/Moscow');
+  assert.equal(classes.items[0].startsAt,classDay+'T14:00');
+  assert.equal(classes.items[0].lesson,'Рабочий сценарий');
+  assert.equal(classes.items[0].zoomUrl,classZoom);
+  await denied('list_my_classes',{assignmentId:otherAssignment});
   await denied('get_group',{assignmentId:otherAssignment});
   assert.deepEqual((await result('list_group_students',{...groupKey,query:'Анна'})).items.map(item=>item.studentId),[student]);
   await denied('get_student_feedback',{...groupKey,studentId:peer});
@@ -267,6 +279,7 @@ try {
   await denied('preview_consultation_slots',{...schedule,assignmentId:otherAssignment});
   await db.query('DELETE FROM teaching_assignments WHERE teacher_id=$1 AND assignment_id=$2',[teacher,assignment]);
   assert.deepEqual((await result('list_my_groups')).items,[]);
+  assert.deepEqual((await result('list_my_classes')).items,[]);
   await denied('get_homework',taskKey);
   await denied('get_homework_file',{...groupKey,fileId,offset:0});
   await denied('create_homework',{...groupKey,requestId:randomUUID(),title:'Нет доступа',instructions:'Нет доступа.'});

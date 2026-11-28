@@ -88,7 +88,86 @@ try {
   assert.equal((await post(teacher,teacherPath,{action:'close-slot',assignment_id:otherAssignment,slot_id:firstSlots[0].id})).status(),404);
   assert.equal((await post(teacher,teacherPath,{action:'close-slot',assignment_id:assignment,slot_id:secondSlots[0].id})).status(),400);
 
+  const schedulePath='/teacher/schedule';
+  const admin=await page();
+  await admin.goto('/login');
+  await admin.getByLabel('Email',{exact:true}).fill(process.env.ADMIN_EMAIL);
+  await admin.getByLabel('Пароль',{exact:true}).fill(process.env.ADMIN_PASSWORD);
+  await Promise.all([admin.waitForURL('**/admin/groups'),admin.getByRole('button',{name:'Войти',exact:true}).click()]);
+  const adminCalendar='/admin/courses/'+firstCourse+'/calendar?assignment='+assignment;
+  const lessonZoom='https://zoom.us/my/practico-qa-class';
+  const scheduledTitle='Занятие с преподавателем';
+  const legacyTitle='Занятие до назначения преподавателя';
+  await db.query(`INSERT INTO course_meetings(assignment_id,title,starts_at,ends_at,zoom_url)
+    VALUES ($1,$2,$3,$4,$5)`,[assignment,legacyTitle,day+'T14:00:00+03:00',day+'T15:00:00+03:00',lessonZoom]);
+  await teacher.getByRole('link',{name:'Расписание',exact:true}).click();
+  assert.equal(new URL(teacher.url()).pathname,schedulePath);
+  assert.equal(await teacher.getByRole('link',{name:'Расписание',exact:true}).getAttribute('aria-current'),'page');
+  assert.equal(await teacher.getByRole('heading',{name:legacyTitle,exact:true}).count(),0);
+  await admin.goto(adminCalendar);
+  await admin.getByText('Преподаватель не назначен',{exact:true}).waitFor();
+  await admin.getByRole('link',{name:'Назначить занятие',exact:true}).click();
+  await admin.getByLabel('Преподаватель',{exact:true}).selectOption(firstHost);
+  await admin.getByLabel('Название встречи',{exact:true}).fill(scheduledTitle);
+  await admin.getByLabel('Начало (МСК)',{exact:true}).fill(day+'T16:00');
+  await admin.getByLabel('Окончание (МСК)',{exact:true}).fill(day+'T17:00');
+  await admin.getByLabel('Ссылка Zoom',{exact:true}).fill(lessonZoom);
+  await admin.getByRole('button',{name:'Добавить встречу',exact:true}).click();
+  await admin.getByText('Встреча сохранена.',{exact:true}).waitFor();
+  const row=(target,title)=>target.locator('li').filter({has:target.getByRole('heading',{name:title,exact:true})});
+  await row(admin,scheduledTitle).getByText(firstName,{exact:true}).waitFor();
+  await teacher.reload();
+  await row(teacher,scheduledTitle).getByText(/16:00 – 17:00 МСК/u).waitFor();
+  await row(teacher,scheduledTitle).getByText('Группа практики · Практический курс',{exact:true}).waitFor();
+  assert.equal(await row(teacher,scheduledTitle).getByRole('link',{name:'Открыть Zoom'}).getAttribute('href'),lessonZoom);
+  await screenshot(teacher,'teacher-schedule');
+  await teacher.setViewportSize({width:320,height:820});
+  await teacher.reload();
+  await teacher.getByRole('heading',{name:'Расписание',exact:true}).waitFor();
+  assert.equal(await teacher.locator('html').evaluate(root=>root.scrollWidth),320);
+  await screenshot(teacher,'teacher-schedule-mobile');
+  await teacher.getByRole('button',{name:'Включить темную тему',exact:true}).click();
+  await teacher.locator('html[data-theme="dark"]').waitFor({state:'attached'});
+  await row(teacher,scheduledTitle).getByRole('link',{name:'Открыть Zoom'}).waitFor();
+  await screenshot(teacher,'teacher-schedule-mobile-dark');
+  await teacher.setViewportSize({width:1280,height:900});
+  await second.goto(schedulePath);
+  assert.equal(await second.getByRole('heading',{name:scheduledTitle,exact:true}).count(),0);
+  await row(admin,scheduledTitle).getByRole('link',{name:'Изменить',exact:true}).click();
+  assert.equal(await admin.getByLabel('Преподаватель',{exact:true}).inputValue(),firstHost);
+  await admin.getByLabel('Преподаватель',{exact:true}).selectOption(secondHost);
+  await admin.getByLabel('Начало (МСК)',{exact:true}).fill(nextDay+'T09:30');
+  await admin.getByLabel('Окончание (МСК)',{exact:true}).fill(nextDay+'T10:30');
+  await admin.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+  await row(admin,scheduledTitle).getByText(secondName,{exact:true}).waitFor();
+  await teacher.reload();
+  assert.equal(await teacher.getByRole('heading',{name:scheduledTitle,exact:true}).count(),0);
+  await second.reload();
+  await row(second,scheduledTitle).getByText(/09:30 – 10:30 МСК/u).waitFor();
+  await row(admin,scheduledTitle).getByRole('button',{name:'Отменить встречу',exact:true}).click();
+  await admin.getByText('Встреча отменена.',{exact:true}).waitFor();
+  await second.reload();
+  assert.equal(await second.getByRole('heading',{name:scheduledTitle,exact:true}).count(),0);
+  await second.getByRole('link',{name:'Архив',exact:true}).click();
+  await row(second,scheduledTitle).getByText('Отменено',{exact:true}).waitFor();
+  assert.equal(await second.getByRole('link',{name:'Открыть Zoom'}).count(),0);
+
+  await row(admin,legacyTitle).getByRole('link',{name:'Изменить',exact:true}).click();
+  await admin.getByLabel('Преподаватель',{exact:true}).selectOption(firstHost);
+  await admin.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+  await row(admin,legacyTitle).getByText(firstName,{exact:true}).waitFor();
+  await teacher.reload();
+  await row(teacher,legacyTitle).getByText(/14:00 – 15:00 МСК/u).waitFor();
+  const forbidden=await post(admin,'/admin/courses/'+secondCourse+'/calendar',{
+    action:'save',assignment_id:otherAssignment,teacher_id:firstHost,title:'Занятие в другой группе курса',
+    starts_at:day+'T18:00',ends_at:day+'T19:00',
+  });
+  assert.equal(forbidden.status(),400);
+  assert.match(await forbidden.text(),/преподавателя с доступом/u);
+  console.log('PASS teacher schedule: assignment picker, existing meetings, Moscow time, mobile layout, reassignment and cancelled archive');
+
   await login(student,studentId,studentPath);
+  assert.equal((await student.request.get(schedulePath)).status(),404);
   await student.getByRole('link',{name:'Записаться',exact:true}).click();
   const hosts = student.getByRole('navigation',{name:'Преподаватель'});
   const firstChoice = hosts.getByRole('link',{name:firstName,exact:true});
@@ -133,6 +212,8 @@ try {
   await db.query('DELETE FROM teaching_assignments WHERE teacher_id=$1 AND assignment_id=$2',[firstHost,assignment]);
   assert.equal((await post(student,studentPath,book(firstSlots[0].id))).status(),400);
   assert.equal((await teacher.request.get(teacherPath)).status(),404);
+  await teacher.goto(schedulePath);
+  assert.equal(await teacher.getByRole('heading',{name:legacyTitle,exact:true}).count(),0);
   await student.goto(studentPath+'?choose=1');
   assert.equal(await student.locator('.picker-host-name').innerText(),secondName);
   await student.getByText('Доступно 2 из 2',{exact:true}).waitFor();

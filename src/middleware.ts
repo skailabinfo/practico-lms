@@ -55,7 +55,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
     if (protectedPage && !locals.user) {
       const integrations=['/admin/profile','/teacher/profile'].includes(url.pathname) && url.searchParams.get('tab')==='integrations';
-      let destination=url.pathname+(integrations ? '?tab=integrations' : '');
+      const scheduleArchive=url.pathname==='/teacher/schedule' && url.searchParams.get('view')==='archive';
+      let destination=url.pathname+(integrations ? '?tab=integrations' : scheduleArchive ? '?view=archive' : '');
       if (themeProfile) destination = themePreferencePath;
       if (url.pathname.startsWith('/admin/participants/')) {
         const key=url.searchParams.has('group')?'group':'selected';

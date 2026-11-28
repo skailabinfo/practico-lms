@@ -11,7 +11,7 @@ import { getCourse } from '@/server/admin.ts';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
 import { dateInput } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { courseSchedules, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
+import { courseSchedules, meetingTeachers, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.courseId;
@@ -53,14 +53,22 @@ const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
 const action = form ? field(form,'action') : '';
 const onConsultations = form ? consultationActions.includes(action)
   : Astro.url.searchParams.get('view') === 'consultations' || Astro.url.searchParams.has('cancel_slot');
-const meetings = schedule && !onConsultations ? await scheduledMeetings(schedule.id) : [];
-const slots = schedule && onConsultations ? await managedSlots(schedule.group_id) : [];
+const [meetings,teachers,slots] = await Promise.all([
+  schedule && !onConsultations ? scheduledMeetings(schedule.id) : [],
+  schedule && !onConsultations ? meetingTeachers(schedule.id) : [],
+  schedule && onConsultations ? managedSlots(schedule.group_id) : [],
+]);
+const teacherIds = new Set(teachers.map(teacher=>teacher.id));
 const edit = form ? field(form,'meeting_id') : Astro.url.searchParams.get('edit');
 const meeting = meetings.find(item => item.id === edit && !item.cancelled_at);
 const requestedLesson = Astro.url.searchParams.get('lesson') ?? '';
 const preselectedLesson = lessons.get(requestedLesson);
 const saved = Astro.url.searchParams.get('saved');
 const values = (name: string, fallback: string) => form && action === 'save' ? field(form,name) : fallback;
+const selectedTeacher = form?.has('teacher_id') && action==='save' ? field(form,'teacher_id') : meeting?.teacher_id ?? '';
+const teacherLabel = (item:typeof meetings[number]) => item.teacher_name
+  ? item.teacher_name+(item.teacher_id && !teacherIds.has(item.teacher_id) ? ' · доступ закрыт' : '')
+  : 'Преподаватель не назначен';
 const base = `${path}?assignment=${schedule?.id ?? ''}`;
 const consultations = base+'&view=consultations';
 const editingMeeting = !!meeting || !!preselectedLesson || Astro.url.searchParams.get('new') === 'meeting' || action === 'save';
@@ -110,6 +118,20 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
                   selected={values('lesson_id',meeting ? meeting.lesson_id ?? '' : preselectedLesson?.id ?? '') === lesson.id}>{lesson.title}</option>)}
               </select>
             </div>
+            <div class="field">
+              <label for="meeting-teacher">Преподаватель</label>
+              <select id="meeting-teacher" name="teacher_id" aria-invalid={issue?.field==='teacher_id' || undefined}
+                aria-describedby={issue?.field==='teacher_id' ? 'form-error meeting-teacher-hint' : 'meeting-teacher-hint'}>
+                <option value="" selected={!selectedTeacher}>Не назначен</option>
+                {meeting?.teacher_id && !teacherIds.has(meeting.teacher_id) && <option value={meeting.teacher_id}
+                  selected={selectedTeacher===meeting.teacher_id}>{teacherLabel(meeting)}</option>}
+                {teachers.map(teacher=><option value={teacher.id} selected={selectedTeacher===teacher.id}>
+                  {teacher.name} · {teacher.email}
+                </option>)}
+              </select>
+              <p id="meeting-teacher-hint" class="hint">{teachers.length ? 'Занятие появится в расписании выбранного преподавателя.'
+                : <>Сначала назначьте преподавателю эту группу на курсе. <a href="/admin/team">Открыть «Команду»</a></>}</p>
+            </div>
             <Field name="title" label="Название встречи" value={values('title',meeting?.title ?? preselectedLesson?.title ?? '')} required max={160} issue={issue} />
             <Field name="starts_at" label="Начало (МСК)" type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null))} required issue={issue} />
             <Field name="ends_at" label="Окончание (МСК)" type="datetime-local" value={values('ends_at',dateInput(meeting?.ends_at ?? null))} required issue={issue} />
@@ -125,7 +147,8 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
             {futureMeetings.length ? <ul class="list">{futureMeetings.map(item => <li class="schedule-row">
               <DateTile date={item.starts_at} />
               <div class="schedule-copy"><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p><h3>{item.title}</h3>
-                <p class="hint">{item.lesson_id ? 'Урок · '+lessons.get(item.lesson_id)?.title : 'Весь курс'}{item.zoom_url && ' · Zoom'}</p></div>
+                <p class="hint">{item.lesson_id ? 'Урок · '+lessons.get(item.lesson_id)?.title : 'Весь курс'}{item.zoom_url && ' · Zoom'}</p>
+                <p class="hint">{teacherLabel(item)}</p></div>
               <div class="actions"><a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>
                 <form method="post" action={path}><input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="meeting_id" value={item.id} />
                   <button class="meeting-shortcut" type="submit" name="action" value="cancel">Отменить встречу</button>
@@ -139,7 +162,7 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
             </li>)}</ul> : <p class="empty">У курса пока нет уроков.</p>}
           </details>
           {pastMeetings.length > 0 && <details class="panel schedule-disclosure"><summary><span>Архив занятий</span><ChevronDown size={18} aria-hidden="true" /></summary><ul class="list">
-            {pastMeetings.map(item => <li class="toolbar"><div class="schedule-copy"><strong>{item.title}</strong><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p></div>
+            {pastMeetings.map(item => <li class="toolbar"><div class="schedule-copy"><strong>{item.title}</strong><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p><p class="hint">{teacherLabel(item)}</p></div>
               {item.cancelled_at ? <span class="status">Отменена</span> : <a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>}</li>)}
           </ul></details>}
         </>}

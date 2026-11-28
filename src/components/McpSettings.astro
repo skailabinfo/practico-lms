@@ -91,7 +91,7 @@ const address = selected.command === resource;
     {teacher && <section class="mcp-examples" aria-labelledby="mcp-examples-title">
       <h3 id="mcp-examples-title">Что поручить помощнику</h3>
       <ul><li><BookOpenText size={18} aria-hidden="true"/>Покажи работы на проверку по моим группам.</li>
-          <li><CalendarClock size={18} aria-hidden="true"/>Предложи слоты для консультаций в пятницу с 14:00 до 16:00 МСК.</li></ul>
+          <li><CalendarClock size={18} aria-hidden="true"/>Когда мое ближайшее занятие? Дай ссылку Zoom.</li></ul>
     </section>}
     {connections.length>0 && <p class="mcp-connections"><CircleCheck size={17} aria-hidden="true"/>
       <span>Выдан доступ: {connections.map(c=>c.name).join(', ')}</span></p>}

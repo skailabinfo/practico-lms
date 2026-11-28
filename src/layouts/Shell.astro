@@ -10,7 +10,7 @@ import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
   themeArea, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
-import { BookOpen, ContactRound, GraduationCap, LogOut, Users, CircleUserRound } from 'lucide-react';
+import { BookOpen, CalendarDays, ContactRound, GraduationCap, LogOut, Users, CircleUserRound } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle.astro';
 import { homeFor, isStaff } from '@/server/auth.ts';
 import { supportEmail } from '@/server/config.ts';
@@ -77,7 +77,8 @@ const icon = assetUrl(platform.assets.favicon);
                 </a>}
                 <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : user.role === 'teacher' ? <>
-                <a class="nav-link" href="/teacher" aria-current={pathname!=='/teacher/profile' ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
+                <a class="nav-link" href="/teacher" aria-current={!['/teacher/profile','/teacher/schedule'].includes(pathname) ? 'location' : undefined}><BookOpen size={16} aria-hidden="true" /> Мои группы</a>
+                <a class="nav-link" href="/teacher/schedule" aria-current={pathname==='/teacher/schedule' ? 'page' : undefined}><CalendarDays size={16} aria-hidden="true" /> Расписание</a>
                 <a class="nav-link" href="/teacher/profile" aria-current={pathname==='/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
               </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
                 <BookOpen size={16} aria-hidden="true" /> Программа

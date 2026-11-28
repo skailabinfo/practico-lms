@@ -1,9 +1,17 @@
 import { db, transaction } from './db.ts';
+import { activeAssignment, assignmentTables } from './teaching.ts';
 import { FieldError, field, isUuid, localDate, readText } from './validation.ts';
 
 export type Meeting = {
   id: string; title: string; starts_at: Date; ends_at: Date; zoom_url: string | null; cancelled_at: Date | null; lesson_id: string | null;
 };
+type ScheduledMeeting = Meeting & {teacher_id:string|null;teacher_name:string|null};
+type TeacherMeeting = Omit<Meeting,'cancelled_at'> & {
+  assignment_id:string;course_title:string;group_name:string;lesson_title:string|null;
+  state:'cancelled'|'ended'|'in_progress'|'upcoming';
+};
+export type MeetingPeriod = 'upcoming'|'archive'|'all';
+
 export const consultationZoomUrl = "COALESCE(CASE WHEN h.role='teacher' THEN s.zoom_url END,g.consultation_zoom_url,s.zoom_url)";
 type Schedule = { id: string; group_id: string; name: string; status: string; consultation_zoom_url: string | null };
 
@@ -15,9 +23,36 @@ export async function courseSchedules(courseId: string) {
 }
 
 export async function scheduledMeetings(assignmentId: string) {
-  return (await db.query<Meeting>(
-    'SELECT id,title,starts_at,ends_at,zoom_url,cancelled_at,lesson_id FROM course_meetings WHERE assignment_id=$1 ORDER BY starts_at,id',
-    [assignmentId],
+  return (await db.query<ScheduledMeeting>(
+    `SELECT m.id,m.title,m.starts_at,m.ends_at,m.zoom_url,m.cancelled_at,m.lesson_id,m.teacher_id,t.name AS teacher_name
+     FROM course_meetings m LEFT JOIN "user" t ON t.id=m.teacher_id
+     WHERE m.assignment_id=$1 ORDER BY m.starts_at,m.id`,[assignmentId],
+  )).rows;
+}
+
+export async function meetingTeachers(assignmentId:string) {
+  return (await db.query<{id:string;name:string;email:string}>(
+    `SELECT t.id,t.name,t.email FROM teaching_assignments ta JOIN "user" t ON t.id=ta.teacher_id
+     WHERE ta.assignment_id=$1 AND t.role='teacher' ORDER BY lower(t.name),t.email,t.id`,[assignmentId],
+  )).rows;
+}
+
+export async function teacherMeetings(teacherId:string,period:MeetingPeriod='upcoming',assignmentId?:string) {
+  const archived = '(m.cancelled_at IS NOT NULL OR m.ends_at<=now())';
+  const filter = period==='all' ? '' : period==='archive' ? ' AND '+archived : ' AND NOT '+archived;
+  const order = period==='archive' ? 'DESC' : 'ASC';
+  return (await db.query<TeacherMeeting>(
+    `SELECT m.id,a.id AS assignment_id,m.title,m.starts_at,m.ends_at,m.lesson_id,r.title AS lesson_title,
+       c.title AS course_title,g.name AS group_name,
+       CASE WHEN m.cancelled_at IS NULL AND m.ends_at>now() THEN m.zoom_url END AS zoom_url,
+       CASE WHEN m.cancelled_at IS NOT NULL THEN 'cancelled' WHEN m.ends_at<=now() THEN 'ended'
+         WHEN m.starts_at<=now() THEN 'in_progress' ELSE 'upcoming' END AS state
+     ${assignmentTables} JOIN course_meetings m ON m.assignment_id=a.id AND m.teacher_id=$1
+     JOIN teaching_assignments ta ON ta.assignment_id=a.id AND ta.teacher_id=m.teacher_id
+     JOIN "user" t ON t.id=ta.teacher_id AND t.role='teacher' AND t.activated_at IS NOT NULL
+     LEFT JOIN lessons l ON l.id=m.lesson_id LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
+     WHERE ${activeAssignment} AND ($2::uuid IS NULL OR a.id=$2)${filter}
+     ORDER BY m.starts_at ${order},m.id ${order}`,[teacherId,assignmentId ?? null],
   )).rows;
 }
 
@@ -68,16 +103,28 @@ export async function writeMeeting(courseId: string, form: FormData) {
       if (!result.rowCount) throw new FieldError('Выберите урок этого курса.', 'lesson_id');
     }
     const lessonCourse = lesson ? courseId : null;
+    const previous = id ? (await connection.query<{teacher_id:string|null}>(
+      'SELECT teacher_id FROM course_meetings WHERE id=$1 AND assignment_id=$2 AND cancelled_at IS NULL FOR UPDATE',[id,assignmentId],
+    )).rows[0] : undefined;
+    if (id && !previous) throw new FieldError('Встреча недоступна.');
+    const teacher = form.has('teacher_id') ? readText(form,'teacher_id','Преподаватель',160,false)||null : previous?.teacher_id ?? null;
+    if (teacher && teacher!==previous?.teacher_id) {
+      const linked = await connection.query(
+        `SELECT 1 FROM teaching_assignments ta JOIN "user" t ON t.id=ta.teacher_id
+         WHERE ta.assignment_id=$1 AND t.id=$2 AND t.role='teacher' FOR KEY SHARE OF ta,t`,[assignmentId,teacher],
+      );
+      if (!linked.rowCount) throw new FieldError('Выберите преподавателя с доступом к этой группе на курсе.','teacher_id');
+    }
     if (id) {
       const result = await connection.query(
-        `UPDATE course_meetings SET title=$3,starts_at=$4,ends_at=$5,zoom_url=$6,lesson_id=$7,lesson_course_id=$8
-         WHERE id=$1 AND assignment_id=$2 AND cancelled_at IS NULL`, [id,assignmentId,title,start,end,zoom,lesson,lessonCourse],
+        `UPDATE course_meetings SET title=$3,starts_at=$4,ends_at=$5,zoom_url=$6,lesson_id=$7,lesson_course_id=$8,teacher_id=$9
+         WHERE id=$1 AND assignment_id=$2 AND cancelled_at IS NULL`, [id,assignmentId,title,start,end,zoom,lesson,lessonCourse,teacher],
       );
       if (!result.rowCount) throw new FieldError('Встреча недоступна.');
     } else {
       await connection.query(
-        'INSERT INTO course_meetings(assignment_id,title,starts_at,ends_at,zoom_url,lesson_id,lesson_course_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [assignmentId,title,start,end,zoom,lesson,lessonCourse],
+        `INSERT INTO course_meetings(assignment_id,title,starts_at,ends_at,zoom_url,lesson_id,lesson_course_id,teacher_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[assignmentId,title,start,end,zoom,lesson,lessonCourse,teacher],
       );
     }
     return assignmentId;
