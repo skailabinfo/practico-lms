@@ -348,6 +348,16 @@
 .study-shell .booking-cancel.button:hover { border-color: var(--color-ink); }
 .cancel-confirm { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-canvas); }
 .cancel-confirm p { color: var(--color-muted); font-size: .875rem; }
+.booking-confirm-cancel {
+  --color-accent: #c12337;
+  --color-action-hover: #a41a2e;
+  --color-on-action: var(--color-white);
+}
+[data-dark="true"] .booking-confirm-cancel {
+  --color-accent: #f37380;
+  --color-action-hover: #ff8996;
+  --color-on-action: #290d13;
+}
 .material-name { flex: 1; }
 .material-placeholder { display: grid; gap: 8px; padding: 16px 4px 24px; }
 .material-placeholder p { color: var(--color-muted); }

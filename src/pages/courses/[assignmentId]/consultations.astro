@@ -84,7 +84,7 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
                 <a class="button secondary" href={path+'#'+anchor}>Оставить запись</a>
                 <form method="post" action={path}>
                   <input type="hidden" name="booking_id" value={item.booking_id} />
-                  <button class="button quiet" name="action" value="confirm-cancel" type="submit">Да, отменить</button>
+                  <button class="button booking-confirm-cancel" name="action" value="confirm-cancel" type="submit">Да, отменить</button>
                 </form>
               </div>
             </section>}
