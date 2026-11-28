@@ -14,6 +14,7 @@ export const studentMcpResource = mcpResource + '/student';
 export const studyScope = 'study:read';
 export const contentScope = 'content:write';
 export const mailScope = 'mail:write';
+export const appearanceScope = 'appearance:write';
 
 export const auth = betterAuth({
   database: db,
@@ -26,10 +27,10 @@ export const auth = betterAuth({
       resource:mcpResource, loginPage:'/connect/login', consentPage:'/connect/consent',
       resources:[{identifier:studentMcpResource,allowedScopes:[studyScope,'offline_access']}],
       clientRegistrationDefaultResources:[studentMcpResource],
-      scopes:[contentScope,mailScope,studyScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
+      scopes:[contentScope,mailScope,appearanceScope,studyScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
       allowDynamicClientRegistration:true, allowUnauthenticatedClientRegistration:true,
       clientRegistrationDefaultApplicationType:'infer',
-      clientRegistrationDefaultScopes:[contentScope,mailScope,studyScope,'offline_access'],
+      clientRegistrationDefaultScopes:[contentScope,mailScope,appearanceScope,studyScope,'offline_access'],
       accessTokenExpiresIn:600, refreshTokenExpiresIn:60 * 60 * 24 * 30,
     }),
   ],

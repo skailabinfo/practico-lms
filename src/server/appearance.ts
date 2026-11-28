@@ -10,6 +10,11 @@ import {
   hexPattern, insufficientText, paletteLabels, type AppearanceTheme, type CourseTheme, type Palette,
 } from '../lib/appearance.ts';
 
+import {
+  defaultNavigation, defaultStudentHome, homeLabels, homeLayouts, homeworkPlacements, menuDensities,
+  menuIcons, menuKeys, menuPositions, menuStyles, type StudentHome,
+} from '../lib/student-appearance.ts';
+
 export const appearanceSlots = {
   logo:{label:'Логотип',limit:2},
   favicon:{label:'Иконка вкладки',limit:1},
@@ -26,18 +31,36 @@ const color = z.string().regex(hexPattern).transform(value=>value.toLowerCase())
 const number = (key:keyof typeof appearanceRanges) => z.number().int().min(appearanceRanges[key].min).max(appearanceRanges[key].max);
 const paletteKeys = Object.keys(paletteLabels) as (keyof Palette)[];
 const palette = z.strictObject(Object.fromEntries(paletteKeys.map(key=>[key,color])) as Record<keyof Palette,typeof color>);
-const cover = z.strictObject({
+export const coverConfig = z.strictObject({
   mode:z.enum(['art','solid','image']),
   color,
   position:z.enum(['center','top','bottom','left','right']),
   shade:number('shade'),
 });
-const platformConfig = z.strictObject({
+const keys = <T extends object>(options:T) => Object.keys(options) as (Extract<keyof T,string>)[];
+export const navigationOptions = z.strictObject({
+  position:z.enum(keys(menuPositions)),style:z.enum(keys(menuStyles)),density:z.enum(keys(menuDensities)),
+  showIcons:z.boolean(),expandProgram:z.boolean(),homeworkPlacement:z.enum(keys(homeworkPlacements)),
+});
+export const menuItemConfig = z.strictObject({
+  id:z.enum(menuKeys),label:z.string().trim().min(1).max(48),visible:z.boolean(),icon:z.enum(keys(menuIcons)),
+});
+export const navigationConfig = navigationOptions.extend({
+  items:z.array(menuItemConfig).length(menuKeys.length).refine(items=>new Set(items.map(item=>item.id)).size===menuKeys.length,
+    'Каждый пункт меню должен быть указан один раз.'),
+});
+const homeFields = Object.fromEntries(keys(homeLabels).map(key=>[key,z.boolean()])) as Record<keyof typeof homeLabels,z.ZodBoolean>;
+export const studentHomeConfig = z.strictObject({layout:z.enum(keys(homeLayouts)),...homeFields});
+export const platformConfig = z.strictObject({
   name:z.string().trim().min(1).max(64),palette,density:z.enum(['compact','standard','roomy']),radius:number('radius'),
   fontSize:number('fontSize'),width:number('width'),sidebar:number('sidebar'),motion:z.boolean(),
-  cover,showLoginArt:z.boolean(),logoPlate:z.boolean().default(true),
+  cover:coverConfig,showLoginArt:z.boolean(),logoPlate:z.boolean().default(true),
+  navigation:navigationConfig.default(defaultNavigation),studentHome:studentHomeConfig.default(defaultStudentHome),
 });
-const courseConfig = z.strictObject({accent:color.nullable(),cover:cover.nullable()});
+export const courseConfig = z.strictObject({
+  accent:color.nullable(),cover:coverConfig.nullable(),
+  navigation:navigationConfig.nullable().default(null),studentHome:studentHomeConfig.nullable().default(null),
+});
 const settingsConflict = 'Настройки уже изменились. Обновите страницу перед сохранением.';
 
 export async function getPlatformAppearance():Promise<PlatformAppearance> {
@@ -54,7 +77,7 @@ export async function getCourseAppearances(ids:string[]) {
   const {rows} = await db.query<{id:string;config:unknown;revision:string|null;image:string|null}>(
     `SELECT c.id,s.config,s.revision,a.id AS image FROM courses c
      LEFT JOIN course_appearance s ON s.course_id=c.id
-     LEFT JOIN appearance_assets a ON a.course_id=c.id AND a.slot='cover' WHERE c.id=ANY($1::uuid[])`,[ids],
+     LEFT JOIN appearance_assets a ON a.course_id=c.id AND a.slot='cover' WHERE c.id=ANY($1::uuid[]) AND c.status<>'archived'`,[ids],
   );
   return new Map<string,CourseAppearance>(rows.map(row=>{
     const parsed = courseConfig.safeParse(row.config);
@@ -69,23 +92,48 @@ function readCover(form:FormData) {
   return {mode,position,color:field(form,'cover_color'),shade:Number(field(form,'cover_shade'))};
 }
 
-export function readPlatformTheme(form:FormData):AppearanceTheme {
+function readNavigation(form:FormData) {
+  const items = form.getAll('nav_order').map(raw=>{
+    const id = String(raw);
+    return {id,label:field(form,'nav_label_'+id),visible:form.has('nav_visible_'+id),icon:field(form,'nav_icon_'+id)};
+  });
+  const parsed = navigationConfig.safeParse({
+    position:field(form,'nav_position'),style:field(form,'nav_style'),density:field(form,'nav_density'),
+    showIcons:form.has('nav_icons'),expandProgram:form.has('nav_expand'),homeworkPlacement:field(form,'nav_homework'),items,
+  });
+  if (!parsed.success) throw new FieldError('Проверьте настройки и названия пунктов меню.','navigation');
+  return parsed.data;
+}
+
+function readStudentHome(form:FormData):StudentHome {
+  const parsed = studentHomeConfig.safeParse({
+    layout:field(form,'home_layout'),...Object.fromEntries(keys(homeLabels).map(key=>[key,form.has('home_'+key)])),
+  });
+  if (!parsed.success) throw new FieldError('Выберите вид страницы программы.','studentHome');
+  return parsed.data;
+}
+
+export function readPlatformTheme(form:FormData,initial:AppearanceTheme):AppearanceTheme {
   const values = {
     name:readText(form,'name','Название кабинета',64),
     palette:Object.fromEntries(paletteKeys.map(key=>[key,field(form,'color_'+key)])),
     density:field(form,'density'),radius:Number(field(form,'radius')),fontSize:Number(field(form,'fontSize')),
     width:Number(field(form,'width')),sidebar:Number(field(form,'sidebar')),motion:form.has('motion'),
     showLoginArt:form.has('show_login_art'),logoPlate:form.has('logo_plate'),cover:readCover(form),
+    navigation:form.has('nav_position') ? readNavigation(form) : initial.navigation,
+    studentHome:form.has('home_layout') ? readStudentHome(form) : initial.studentHome,
   };
   const parsed = platformConfig.safeParse(values);
   if (!parsed.success) throw new FieldError('Проверьте цвета, размеры и настройки оформления.');
   return parsed.data;
 }
 
-export function readCourseTheme(form:FormData):CourseTheme {
+export function readCourseTheme(form:FormData,initial:CourseTheme):CourseTheme {
   const parsed = courseConfig.safeParse({
     accent:form.has('own_accent') ? field(form,'color_accent') : null,
     cover:form.has('own_cover') ? readCover(form) : null,
+    navigation:form.has('nav_position') ? form.has('own_navigation') ? readNavigation(form) : null : initial.navigation,
+    studentHome:form.has('home_layout') ? form.has('own_home') ? readStudentHome(form) : null : initial.studentHome,
   });
   if (!parsed.success) throw new FieldError('Проверьте акцент и параметры обложки.');
   return parsed.data;

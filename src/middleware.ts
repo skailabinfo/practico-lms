@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { auth, isStaff, contentScope, mailScope, mcpResource, studentMcpResource, studyScope, type Identity } from './server/auth.ts';
+import { auth, isStaff, contentScope, mailScope, appearanceScope, mcpResource, studentMcpResource, studyScope, type Identity } from './server/auth.ts';
 import { origin } from './server/config.ts';
 import { db } from './server/db.ts';
 import { inaccessible } from './server/http.ts';
@@ -22,7 +22,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       const response=await auth.handler(new Request(origin+metadata+'/mcp'));
       if (!response.ok) return response;
       const document={...await response.json(),resource:learner?studentMcpResource:mcpResource,
-        scopes_supported:learner?[studyScope]:[contentScope,mailScope]};
+        scopes_supported:learner?[studyScope]:[contentScope,mailScope,appearanceScope]};
       return new Response(request.method==='HEAD'?null:JSON.stringify(document),{
         headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},
       });

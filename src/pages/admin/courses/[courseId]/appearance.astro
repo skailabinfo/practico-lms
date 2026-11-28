@@ -25,7 +25,7 @@ let issue:FormIssue|undefined;
 if (Astro.request.method==='POST') {
   const response = await runForm(async()=>{
     const form = await readLimitedForm(Astro.request,6*1024*1024,'Выберите обложку размером до 5 МБ.');
-    const theme = readCourseTheme(form);
+    const theme = readCourseTheme(form,initial.theme);
     draft = {...initial,theme,revision:field(form,'revision')};
     if (!await saveCourseAppearance(id,theme,form)) return inaccessible();
     return seeOther(path+'?saved=1');

@@ -9,6 +9,7 @@ import Notice from '@/components/Notice.astro';
 import { inaccessible, seeOther } from '@/server/http.ts';
 import { courseMeetings, program, setMaterialDone, visitLesson } from '@/server/student.ts';
 import { homeworkList } from '@/server/homework.ts';
+import { getCourseAppearances, getPlatformAppearance } from '@/server/appearance.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.assignmentId;
@@ -41,31 +42,38 @@ if (Astro.request.method === 'POST') {
 const [data,meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
 if (!data) return inaccessible();
 const { assignment, lessons, next, completed } = data;
-const meeting = meetings.find(item => !item.has_ended);
-const homework = assignment.homework_enabled ? await homeworkList(id,userId) : [];
+const [platform, appearances, homework] = await Promise.all([
+  Astro.locals.appearance ?? getPlatformAppearance(),
+  getCourseAppearances([assignment.course_id]),
+  assignment.homework_enabled ? homeworkList(id,userId) : [],
+]);
+Astro.locals.appearance = platform;
+const appearance = appearances.get(assignment.course_id);
+const home = appearance?.theme.studentHome ?? platform.theme.studentHome;
+const meeting = home.nextMeeting ? meetings.find(item => !item.has_ended) : undefined;
 const courseTasks = homework.filter(task => !task.lesson_id);
 const calendarPath = `/courses/${id}/calendar`;
 ---
-<StudentLayout course={assignment} {lessons} {meetings} {homework} section="Программа курса" title={assignment.title}>
+<StudentLayout course={assignment} {appearance} {lessons} {meetings} {homework} section="Программа курса" title={assignment.title}>
   <div class="container page">
     <div class="stack">
       <section class="course-summary" aria-label="Обзор курса">
         <header class="panel course-overview">
           <div class="stack-small">
             <h1>{assignment.title}</h1>
-            {assignment.description && <p class="muted reading">{assignment.description}</p>}
+            {home.description && assignment.description && <p class="muted reading">{assignment.description}</p>}
           </div>
           <div class="actions">
             {next ? <form method="post" class="actions">
               <input type="hidden" name="lesson_id" value={next.id} />
               <button class="button" type="submit">Продолжить обучение <ArrowRight size={16} aria-hidden="true" /></button>
             </form> : completed > 0 && completed === lessons.length && <p class="status good">Курс пройден</p>}
-            <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>
+            {home.calendarLink && <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>}
           </div>
         </header>
-        {lessons.length > 0 && <Progress heading="Мой прогресс" completed={completed} total={lessons.length} />}
+        {home.progress && lessons.length > 0 && <Progress heading="Мой прогресс" completed={completed} total={lessons.length} />}
       </section>
-      <div class:list={['program-columns', {'without-meeting': !meeting}]}>
+      <div class:list={['program-columns', {'without-meeting': !meeting, 'stacked':home.layout==='stacked'}]}>
         <section class="panel program-panel">
           <h2>Программа курса</h2>
           <Notice message={notice} error />
@@ -77,7 +85,7 @@ const calendarPath = `/courses/${id}/calendar`;
           <UpcomingMeeting {meeting} workshop={lessons.some(lesson => lesson.id === meeting?.lesson_id)} />
         </aside>}
       </div>
-      {assignment.homework_enabled && <section class="panel stack" aria-labelledby="course-homework">
+      {home.homework && assignment.homework_enabled && <section class="panel stack" aria-labelledby="course-homework">
         <div class="toolbar">
           <div class="panel-header"><ClipboardList size={21} aria-hidden="true" /><h2 id="course-homework">Домашние задания</h2></div>
           <a class="crumb" href={`/courses/${id}/homework`}>Все задания <ArrowRight size={16} aria-hidden="true" /></a>

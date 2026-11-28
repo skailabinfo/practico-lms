@@ -1,3 +1,5 @@
+import { defaultNavigation, defaultStudentHome, type StudentHome, type StudentNavigation } from './student-appearance.ts';
+
 export const brandArtwork = '/brand/access-folds.webp';
 export const brandLogo = '/brand/practico-logo.png';
 export const paletteLabels = {
@@ -20,14 +22,18 @@ export type CoverSettings = {mode:keyof typeof coverModes; color:string; positio
 export type AppearanceTheme = {
   name:string; palette:Palette; density:keyof typeof densityLabels; radius:number; fontSize:number; width:number;
   sidebar:number; motion:boolean; cover:CoverSettings; showLoginArt:boolean; logoPlate:boolean;
+  navigation:StudentNavigation; studentHome:StudentHome;
 };
-export type CourseTheme = {accent:string|null; cover:CoverSettings|null};
+export type CourseTheme = {
+  accent:string|null; cover:CoverSettings|null; navigation:StudentNavigation|null; studentHome:StudentHome|null;
+};
 export const defaultCover: CoverSettings = {mode:'art',color:'#173456',position:'center',shade:18};
 export const defaultTheme: AppearanceTheme = {
   name:'Practico',palette:palettes.practico.colors,density:'standard',radius:22,fontSize:16,width:1240,sidebar:280,
   motion:true,cover:defaultCover,showLoginArt:true,logoPlate:true,
+  navigation:defaultNavigation,studentHome:defaultStudentHome,
 };
-export const defaultCourseTheme: CourseTheme = {accent:null,cover:null};
+export const defaultCourseTheme: CourseTheme = {accent:null,cover:null,navigation:null,studentHome:null};
 export const appearanceRanges = {
   radius:{min:8,max:32,step:1},fontSize:{min:14,max:19,step:1},width:{min:1040,max:1600,step:20},
   sidebar:{min:236,max:332,step:4}, shade:{min:0,max:85,step:1},
@@ -129,6 +135,12 @@ export function coverVariables(cover: CoverSettings,image?: string) {
   };
 }
 export function resolveCourseTheme(platform: AppearanceTheme,course: CourseTheme) {
-  return {...platform,palette:{...platform.palette,accent:course.accent ?? platform.palette.accent},cover:course.cover ?? platform.cover};
+  return {
+    ...platform,
+    palette:{...platform.palette,accent:course.accent ?? platform.palette.accent},
+    cover:course.cover ?? platform.cover,
+    navigation:course.navigation ?? platform.navigation,
+    studentHome:course.studentHome ?? platform.studentHome,
+  };
 }
 export const assetUrl = (id: string|undefined) => id ? '/appearance-assets/'+id : undefined;

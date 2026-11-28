@@ -1,5 +1,5 @@
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
-import { auth, mailScope, studentMcpResource, studyScope } from './auth.ts';
+import { auth, appearanceScope, mailScope, studentMcpResource, studyScope } from './auth.ts';
 import { authSecret, origin } from './config.ts';
 import { seeOther } from './http.ts';
 import { db } from './db.ts';
@@ -19,7 +19,7 @@ export async function connectionRequest(url: URL) {
   if (learner && resources.length!==1) return null;
   const scopes=(url.searchParams.get('scope') ?? '').split(' ');
   return { learner, canRead:scopes.includes(studyScope), signedQuery, name:client.clientName || 'MCP-клиент', destination:new URL(redirect).origin,
-    mail:scopes.includes(mailScope),
+    mail:scopes.includes(mailScope),appearance:scopes.includes(appearanceScope),scopes,
     offline:scopes.includes('offline_access') };
 }
 

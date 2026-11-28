@@ -57,7 +57,7 @@ try {
       await setCredential(client,id,hashed);
     }
     await client.query("INSERT INTO groups(id,name,timezone) VALUES ($1,'Демонстрационная группа','Europe/Moscow')",[groupId]);
-    await client.query("INSERT INTO courses(id,title,status) VALUES ($1,'ИИ в рабочих процессах','published'),($2,'Практика с AI-агентами','published')",[courseId,plainCourse]);
+    await client.query("INSERT INTO courses(id,title,status,homework_enabled) VALUES ($1,'ИИ в рабочих процессах','published',true),($2,'Практика с AI-агентами','published',false)",[courseId,plainCourse]);
     await client.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES ($1,$2,$3,'active'),($4,$5,$3,'active')",[assignment,courseId,groupId,plainAssignment,plainCourse]);
     await client.query('INSERT INTO group_memberships(user_id,group_id) VALUES ($1,$2)',[studentId,groupId]);
   });
@@ -79,6 +79,22 @@ try {
   await admin.getByLabel('Ширина меню',{exact:true}).fill('308');
   await admin.getByLabel('Плавные переходы и анимации').uncheck();
   await admin.getByLabel('Название кабинета',{exact:true}).fill('Practico Lab');
+  await admin.getByLabel('Расположение меню').selectOption('right');
+  await admin.getByLabel('Активный пункт').selectOption('solid');
+  await admin.getByRole('button',{name:'Поднять «AI-помощник»'}).click();
+  await admin.locator('[data-menu-edit="calendar"] summary').click();
+  await admin.getByLabel('Название пункта «Календарь»').fill('Расписание');
+  await admin.getByLabel('Показывать пункт «Обратная связь»').uncheck();
+  await admin.getByLabel('Мой прогресс',{exact:true}).uncheck();
+  await admin.getByLabel('Компоновка страницы').selectOption('stacked');
+  assert.equal(await preview.locator('.look-program').getAttribute('data-menu-position'),'right');
+  assert.equal(await preview.locator('[data-preview-menu-item=calendar] [data-preview-label]').textContent(),'Расписание');
+  assert.equal(await preview.locator('[data-preview-menu-item]:not([hidden])').nth(1).getAttribute('data-preview-menu-item'),'assistant');
+  assert.ok(await preview.locator('[data-home-block=progress]').isHidden());
+  if (process.env.DEMO_DIR) {
+    const path=join(process.env.DEMO_DIR,'menu-appearance.png');
+    await admin.locator('section[aria-labelledby=appearance-menu]').screenshot({path,animations:'disabled'});
+  }
   await admin.getByLabel('Логотип',{exact:true}).setInputFiles('public/brand/practico-logo.png');
   await admin.getByLabel('Иконка вкладки',{exact:true}).setInputFiles('public/brand/practico-logo.png');
   await admin.getByLabel('Изображение на входе',{exact:true}).setInputFiles(file);
@@ -125,6 +141,11 @@ try {
   await admin.getByLabel('Свой акцент для курса').check();
   await admin.locator('#color_accent').fill('#7ae5bf');
   await admin.getByLabel('Своя обложка для курса').check();
+  await admin.getByLabel('Свое меню для курса').check();
+  await admin.getByLabel('Расположение меню').selectOption('drawer');
+  await admin.getByLabel('Раздел домашних заданий').selectOption('menu');
+  await admin.getByLabel('Свои блоки программы для курса').check();
+  await admin.getByLabel('Мой прогресс',{exact:true}).check();
   await admin.getByLabel('Вид обложки').selectOption('image');
   await admin.getByLabel('Изображение обложки',{exact:true}).setInputFiles(file);
   await admin.getByLabel('Положение рисунка').selectOption('top');
@@ -143,9 +164,25 @@ try {
   assert.equal(await style(student.locator('html'),'--cover-position'),'top');
   assert.equal(await style(student.locator('html'),'--color-accent'),'#7ae5bf');
   assert.match(await student.locator('.course-overview').evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).backgroundImage),new RegExp(coverPath));
+  const studyMenu=student.locator('.study-shell');
+  assert.equal(await studyMenu.getAttribute('data-menu-position'),'drawer');
+  assert.ok(await student.locator('.study-sidebar').isHidden());
+  assert.ok(await student.getByRole('heading',{name:'Мой прогресс',exact:true}).isVisible());
+  await student.getByRole('button',{name:'Открыть навигацию'}).click();
+  const drawer=student.locator('#study-menu');
+  await drawer.getByRole('link',{name:'Расписание',exact:true}).waitFor();
+  assert.equal(await drawer.locator('[data-menu-item=feedback]').count(),0);
+  assert.equal(await drawer.locator('[data-menu-item=consultations]').count(),0);
+  assert.equal(await drawer.locator('.study-destinations > li > [data-menu-item=homework]').getAttribute('href'),program+'/homework');
   await shot(student,'student-program-night');
   await student.goto('/courses/'+plainAssignment);
   assert.equal(await style(student.locator('html'),'--color-accent'),'#92bcff');
+  assert.equal(await studyMenu.getAttribute('data-menu-position'),'right');
+  const sidebar=await student.locator('.study-sidebar').boundingBox();
+  const content=await student.locator('.study-body').boundingBox();
+  assert.ok(sidebar.x >= content.x + content.width - 1);
+  assert.ok(await student.locator('.program-columns.stacked').isVisible());
+  assert.equal(await student.getByRole('heading',{name:'Мой прогресс',exact:true}).count(),0);
   assert.doesNotMatch(await style(student.locator('html'),'--cover-image'),new RegExp(coverPath));
 
   await student.goto('/courses/assistant?course='+assignment);
@@ -164,10 +201,15 @@ try {
   await admin.goto(custom);
   await admin.getByLabel('Свой акцент для курса').uncheck();
   await admin.getByLabel('Своя обложка для курса').uncheck();
+  await admin.getByLabel('Свое меню для курса').uncheck();
+  await admin.getByLabel('Свои блоки программы для курса').uncheck();
   await admin.getByRole('button',{name:save}).click();
   await admin.getByText(hello,{exact:true}).waitFor();
   await student.goto(program);
   assert.equal(await style(student.locator('html'),'--color-accent'),'#92bcff');
+  assert.equal(await studyMenu.getAttribute('data-menu-position'),'right');
+  assert.ok(await student.locator('.program-columns.stacked').isVisible());
+  assert.equal(await student.getByRole('heading',{name:'Мой прогресс',exact:true}).count(),0);
   assert.doesNotMatch(await style(student.locator('html'),'--cover-image'),new RegExp(coverPath));
 
   await admin.goto(config);
@@ -175,7 +217,7 @@ try {
   await admin.getByRole('button',{name:save}).click();
   await admin.getByRole('link',{name:'Загрузить актуальные настройки'}).waitFor();
   assert.match(await admin.getByRole('alert').innerText(),/уже изменились/);
-  console.log('Appearance preview, persisted branding and themes, asset access, inheritance, mobile layout and stale edits passed');
+  console.log('Appearance preview, menu ordering and labels, mobile drawer, program blocks, image access, inheritance and stale edits passed');
 } finally {
   await browser.close();
   if (snapshot && originalAssets) {

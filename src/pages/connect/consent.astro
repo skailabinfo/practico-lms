@@ -1,6 +1,6 @@
 ---
 import AccessCard from '@/layouts/AccessCard.astro';
-import { studyScope } from '@/server/auth.ts';
+import { appearanceScope, studyScope } from '@/server/auth.ts';
 import Notice from '@/components/Notice.astro';
 import { connectionRequest, submitConnection } from '@/server/oauth-form.ts';
 import { inaccessible } from '@/server/http.ts';
@@ -15,9 +15,12 @@ if (!allowed) Astro.response.status = 403;
 if (allowed && Astro.request.method === 'POST') {
   const decision = (await Astro.request.formData()).get('decision');
   if (decision === 'allow' || decision === 'deny') {
+    const scopes = connection.learner
+      ? [studyScope,...(connection.offline ? ['offline_access'] : [])]
+      : connection.appearance && user?.role!=='admin' ? connection.scopes.filter(scope=>scope!==appearanceScope) : undefined;
     const result = await submitConnection('oauth2/consent', Astro.request, {
       accept:decision === 'allow', oauth_query:connection.signedQuery,
-      ...(connection.learner ? {scope:[studyScope,...(connection.offline ? ['offline_access'] : [])].join(' ')} : {}),
+      ...(scopes ? {scope:scopes.join(' ')} : {}),
     });
     if (result) return result;
   }
@@ -30,6 +33,7 @@ if (allowed && Astro.request.method === 'POST') {
     {connection.learner ? <p>Приложение получит доступ на чтение к программе, опубликованным материалам, вашему прогрессу и расписанию аккаунта {user!.email}, включая ссылки Zoom на занятия группы и ваши консультации.</p> :
     <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>}
     {connection.mail && user?.role==='admin' && <p>Приложение также сможет читать, создавать и изменять шаблоны писем, включая автоматические приглашения. Получателей и отправку вы выбираете в админке.</p>}
+    {connection.appearance && user?.role==='admin' && <p>Приложение сможет менять оформление кабинета и курсов, меню участника и изображения. Сохраненные изменения будут сразу видны участникам.</p>}
     <p>Адрес возврата: <strong>{connection.destination}</strong></p>
     {connection.offline && <p>Доступ сохранится после закрытия приложения.</p>}
     <Notice message={error} error />

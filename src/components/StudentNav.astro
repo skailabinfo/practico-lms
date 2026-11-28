@@ -1,14 +1,17 @@
 ---
-import { ClipboardList, ListTodo, MessageSquareText, CalendarDays, MessagesSquare, Sparkles, Check, ChevronDown, BookOpen, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
+import { ClipboardList, Check, ChevronDown, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
 import type { Assignment, CourseOption, LessonRow, StudentMeeting } from '@/server/student.ts';
 import type { HomeworkRow } from '@/server/homework.ts';
 import WorkshopLink from './WorkshopLink.astro';
+import { studentMenuIcons } from './student-menu-icons.ts';
+import type { StudentNavigation } from '@/lib/student-appearance.ts';
 import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
 
 type Course = Pick<Assignment,'id'|'title'|'has_consultation_access'|'homework_enabled'>;
 interface Props {
   course?: Course;
   courses: CourseOption[];
+  navigation: StudentNavigation;
   lessons?: LessonRow[];
   currentLessonId?: string;
   selected?: LessonView;
@@ -16,7 +19,7 @@ interface Props {
   workshopId?: string;
   homework?: HomeworkRow[];
 }
-const { course, courses, lessons = [], currentLessonId, selected, meetings = [], workshopId, homework = [] } = Astro.props;
+const { course, courses, navigation, lessons = [], currentLessonId, selected, meetings = [], workshopId, homework = [] } = Astro.props;
 const currentOption = courses.find(option => option.id === course?.id);
 const sameTitle = currentOption && courses.some(option => option.id !== currentOption.id && option.title === currentOption.title);
 const icons = {video:CirclePlay, notes:BookOpenText, quiz:ListChecks};
@@ -27,6 +30,17 @@ const homeworkPath = base+'/homework';
 const inHomework = path === homeworkPath || path.startsWith(homeworkPath+'/');
 const byHomeworkLesson = Map.groupBy(homework,task => task.lesson_id);
 const activeTask = homework.find(task => path === homeworkPath+'/'+task.id);
+const homeworkItem = navigation.items.find(item=>item.id==='homework');
+const nestedHomework = course?.homework_enabled && homeworkItem?.visible && navigation.homeworkPlacement==='program' ? homeworkItem : undefined;
+const showOutline = lessons.length > 0 || Boolean(nestedHomework);
+const programContext = path===base || Boolean(currentLessonId) || Boolean(nestedHomework && inHomework);
+const hasConsultations = Boolean(course?.has_consultation_access);
+const entries = navigation.items.filter(item=>item.visible
+  && (item.id!=='consultations' || hasConsultations)
+  && (item.id!=='homework' || course?.homework_enabled && navigation.homeworkPlacement==='menu'));
+const linkIcon = (icon:keyof typeof studentMenuIcons) => navigation.showIcons ? studentMenuIcons[icon] : null;
+const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
+
 ---
 {course && <nav class="study-nav" aria-label="Основная навигация">
   {courses.length > 1 && <details class="course-switcher">
@@ -38,64 +52,55 @@ const activeTask = homework.find(task => path === homeworkPath+'/'+task.id);
     </a></li>)}</ul>
   </details>}
   <ul class="study-destinations">
-    <li><a class="study-link" href={base+'/calendar'} aria-current={path === base+'/calendar' ? 'page' : undefined}>
-      <CalendarDays size={19} aria-hidden="true" /> Календарь
-    </a></li>
-    {course.has_consultation_access && <li>
-      <a class="study-link" href={base+'/consultations'} aria-current={path === base+'/consultations' ? 'page' : undefined}>
-        <MessagesSquare size={19} aria-hidden="true" /> Консультации
-      </a>
-    </li>}
-    <li><a class="study-link" href={'/courses/assistant?course='+course.id} aria-current={path === '/courses/assistant' ? 'page' : undefined}>
-      <Sparkles size={19} aria-hidden="true" /> AI-помощник
-    </a></li>
-    <li><a class="study-link" href={base+'/tests'} aria-current={path === base+'/tests' ? 'page' : path.startsWith(base+'/tests/') ? 'location' : undefined}>
-      <ListTodo size={19} aria-hidden="true" /> Тесты
-    </a></li>
-    <li><a class="study-link" href={base+'/feedback'} aria-current={path === base+'/feedback' ? 'page' : undefined}>
-      <MessageSquareText size={19} aria-hidden="true" /> Обратная связь
-    </a></li>
-    <li class="program-branch">
-      <a class="study-link" href={base} aria-current={path === base ? 'page' : (currentLessonId || inHomework) ? 'location' : undefined}>
-        <BookOpen size={19} aria-hidden="true" /> Программа
-      </a>
-      {(lessons.length > 0 || course.homework_enabled) && <details class="study-outline-panel" open={path === base || Boolean(currentLessonId) || inHomework}>
-        <summary class="program-toggle" aria-label="Уроки программы"><ChevronDown size={16} aria-hidden="true" /></summary>
-        {course.homework_enabled && <a class="study-link study-homework-link" href={homeworkPath}
-          aria-current={path === homeworkPath ? 'page' : inHomework && !activeTask?.lesson_id ? 'location' : undefined}>
-          <ClipboardList size={17} aria-hidden="true" /> Домашние задания
-        </a>}
-        {lessons.length > 0 && <ol class="nav-outline" aria-label="Содержание курса">
-          {lessons.map(lesson => {
-            const href = `${base}/lessons/${lesson.id}`;
-            const current = lesson.id === currentLessonId || lesson.id === activeTask?.lesson_id;
-            return <li class:list={['outline-item',{'current-lesson':current}]}>
-              <a class="outline-lesson" href={href} aria-current={current ? 'location' : undefined}>
-                <small>Урок {lesson.position}</small><span>{lesson.title}</span>
-              </a>
-              <details open data-outline-key={`practico:outline:${course.id}:${lesson.id}`}>
-                <summary aria-label={`Разделы урока ${lesson.position}`}><ChevronDown className="outline-chevron" size={14} aria-hidden="true" /></summary>
-                <ul class="nav-materials">
-                  {byLesson.get(lesson.id)?.map(meeting => <li><WorkshopLink {meeting} compact current={meeting.id === workshopId} /></li>)}
-                  {lessonSections.map(material => {
-                    const Icon = icons[material];
-                    return <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
-                      <span class="resource-name"><Icon size={14} aria-hidden="true" />{materialLabels[material]}</span>
-                      {!lesson.materials.includes(material) ? <small>Будет позже</small> : lesson.done_materials.includes(material) && <Check size={14} aria-label="Пройдено" />}
-                    </a></li>;
-                  })}
-                  {byHomeworkLesson.get(lesson.id)?.map(task => <li>
-                    <a class="study-homework-task" href={homeworkPath+'/'+task.id} aria-current={task.id === activeTask?.id ? 'page' : undefined}>
-                      <span class="resource-name"><ClipboardList size={14} aria-hidden="true" />{task.title}</span>
-                    </a>
-                  </li>)}
-                </ul>
-              </details>
-            </li>;
-          })}
-        </ol>}
-      </details>}
-    </li>
+    {entries.map(item=>{
+      const Icon = linkIcon(item.icon);
+      const href = item.id==='program' ? base : item.id==='assistant' ? '/courses/assistant?course='+course.id : base+'/'+item.id;
+      const current = path===(item.id==='assistant' ? '/courses/assistant' : href) ? 'page'
+        : item.id==='program' ? programContext ? 'location' : undefined
+        : path.startsWith(href+'/') ? 'location' : undefined;
+      const program = item.id==='program';
+      return <li class:list={{'program-branch':program}}>
+        <a class="study-link" data-menu-item={item.id} {href} aria-current={current}>
+          {Icon && <Icon size={19} aria-hidden="true" />}<span>{item.label}</span>
+        </a>
+        {program && showOutline && <details class="study-outline-panel" open={navigation.expandProgram || programContext}>
+          <summary class="program-toggle" aria-label="Уроки программы"><ChevronDown size={16} aria-hidden="true" /></summary>
+          {nestedHomework && <a class="study-link study-homework-link" data-menu-item="homework" href={homeworkPath}
+            aria-current={path===homeworkPath ? 'page' : inHomework && !activeTask?.lesson_id ? 'location' : undefined}>
+            {HomeworkIcon && <HomeworkIcon size={17} aria-hidden="true" />}<span>{nestedHomework.label}</span>
+          </a>}
+          {lessons.length > 0 && <ol class="nav-outline" aria-label="Содержание курса">
+            {lessons.map(lesson => {
+              const href = `${base}/lessons/${lesson.id}`;
+              const current = lesson.id === currentLessonId || lesson.id === activeTask?.lesson_id;
+              return <li class:list={['outline-item',{'current-lesson':current}]}>
+                <a class="outline-lesson" href={href} aria-current={current ? 'location' : undefined}>
+                  <small>Урок {lesson.position}</small><span>{lesson.title}</span>
+                </a>
+                <details open data-outline-key={`practico:outline:${course.id}:${lesson.id}`}>
+                  <summary aria-label={`Разделы урока ${lesson.position}`}><ChevronDown className="outline-chevron" size={14} aria-hidden="true" /></summary>
+                  <ul class="nav-materials">
+                    {byLesson.get(lesson.id)?.map(meeting => <li><WorkshopLink {meeting} compact current={meeting.id === workshopId} /></li>)}
+                    {lessonSections.map(material => {
+                      const Icon = icons[material];
+                      return <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
+                        <span class="resource-name"><Icon size={14} aria-hidden="true" />{materialLabels[material]}</span>
+                        {!lesson.materials.includes(material) ? <small>Будет позже</small> : lesson.done_materials.includes(material) && <Check size={14} aria-label="Пройдено" />}
+                      </a></li>;
+                    })}
+                    {homeworkItem?.visible && byHomeworkLesson.get(lesson.id)?.map(task => <li>
+                      <a class="study-homework-task" href={homeworkPath+'/'+task.id} aria-current={task.id === activeTask?.id ? 'page' : undefined}>
+                        <span class="resource-name"><ClipboardList size={14} aria-hidden="true" />{task.title}</span>
+                      </a>
+                    </li>)}
+                  </ul>
+                </details>
+              </li>;
+            })}
+          </ol>}
+        </details>}
+      </li>;
+    })}
   </ul>
 </nav>}
 

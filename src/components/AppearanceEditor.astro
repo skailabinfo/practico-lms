@@ -1,7 +1,10 @@
 ---
-import { ArrowDown, BookOpen, CalendarDays, ChevronRight, Eye, Image, MousePointer2, Palette, Save, Settings2 } from 'lucide-react';
+import { ArrowDown, ChevronRight, Eye, Menu, Image, MousePointer2, Palette, Save, Settings2 } from 'lucide-react';
 import AppearanceColor from './AppearanceColor.astro';
 import AppearanceImage from './AppearanceImage.astro';
+import StudentAppearanceFields from './StudentAppearanceFields.astro';
+import { studentMenuIcons } from './student-menu-icons.ts';
+import { menuKeys, menuPreviewItems } from '@/lib/student-appearance.ts';
 import Field from './Field.astro';
 import Notice from './Notice.astro';
 import { appearanceRanges, assetUrl, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, isDark, paletteLabels, palettes, resolveCourseTheme, themeVariables } from '@/lib/appearance.ts';
@@ -20,6 +23,8 @@ const login = assetUrl(platform.assets.login);
 const paletteKeys = Object.keys(paletteLabels) as (keyof typeof paletteLabels)[];
 const dimensions = { radius:['Скругление','px'],fontSize:['Размер текста','px'],width:['Ширина страницы','px'],sidebar:['Ширина меню','px'] } as const;
 const sizes = Object.keys(dimensions) as (keyof typeof dimensions)[];
+const menuPreview = menuPreviewItems(current.navigation);
+const initialCurrent = menuPreview.find(item=>item.id==='program')?.id ?? menuPreview[0]?.id;
 const sampleTitle = courseTitle ?? 'ИИ в рабочих процессах';
 const previewStyle = { ...themeVariables(current), ...coverVariables(cover,coverUrl), '--preview-login-image':'url("'+(login ?? brandArtwork)+'")', '--preview-login-blend':login ? 'normal' : 'luminosity' };
 ---
@@ -76,6 +81,8 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
         </div>
       </section>
     </>}
+    <StudentAppearanceFields navigation={current.navigation} home={current.studentHome} course={Boolean(course)}
+      ownNavigation={Boolean(course?.theme.navigation)} ownHome={Boolean(course?.theme.studentHome)} />
     <section class="panel appearance-card stack" aria-labelledby="appearance-cover">
       <div class="panel-header"><span class="appearance-symbol"><Image size={20} aria-hidden="true" /></span><h2 id="appearance-cover">{course ? 'Обложка курса' : 'Обложка по умолчанию'}</h2></div>
       {course ? <label class="appearance-toggle"><input type="checkbox" name="own_cover" checked={Boolean(course.theme.cover)} /> Своя обложка для курса</label>
@@ -112,22 +119,41 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
         </div>}
       </div>
       <div class="look-preview" style={previewStyle} data-preview data-dark={isDark(current.palette) ? 'true' : undefined} data-logo-plate={current.logoPlate ? 'true' : undefined} aria-hidden="true">
-        <div class="look-program" data-look="program">
+        <div class="look-program" data-look="program" data-menu-position={current.navigation.position}
+          data-menu-style={current.navigation.style} data-menu-density={current.navigation.density} data-home-layout={current.studentHome.layout}>
           <div class="look-nav">
             <img class="brand-image" data-preview-logo data-default-brand={!platform.assets.logo ? 'true' : undefined} src={logo} alt="" />
-            <span><CalendarDays size={14} /> Календарь</span>
-            <span class="look-current"><BookOpen size={14} /> Программа</span>
+            <div class="look-drawer"><Menu size={14} /> Меню</div>
+            <div class="look-menu" data-preview-menu>
+              {[...menuPreview.map(item=>item.id),...menuKeys.filter(id=>!menuPreview.some(item=>item.id===id))].map(id=>{
+                const item = current.navigation.items.find(item=>item.id===id)!;
+                const Icon = current.navigation.showIcons ? studentMenuIcons[item.icon] : null;
+                return <span class:list={{'look-current':id===initialCurrent,'look-nested':id==='homework' && current.navigation.homeworkPlacement==='program'}}
+                  data-preview-menu-item={id} hidden={!menuPreview.some(item=>item.id===id)}>
+                  <span data-preview-icon={current.navigation.showIcons ? item.icon : 'none'}>{Icon && <Icon size={14} />}</span>
+                  <span data-preview-label>{item.label}</span>
+                </span>;
+              })}
+            </div>
+            {Object.entries(studentMenuIcons).map(([key,Icon])=><template data-menu-icon={key}>{Icon && <Icon size={14} />}</template>)}
           </div>
           <div class="look-workspace">
             <div class="look-cover">
               <strong>{sampleTitle}</strong>
-              <span>Продолжить <ChevronRight size={14} /></span>
+              <small data-home-block="description" hidden={!current.studentHome.description}>Описание курса</small>
+              <div class="look-actions"><span>Продолжить <ChevronRight size={14} /></span>
+                <span data-home-block="calendarLink" hidden={!current.studentHome.calendarLink}>Календарь</span></div>
             </div>
-            <div class="look-section">
+            <div class="look-section" data-home-block="progress" hidden={!current.studentHome.progress}>
               <strong>Мой прогресс</strong>
               <small>1 из 3 уроков пройден</small>
               <progress max="3" value="1"></progress>
             </div>
+            <div class="look-sections">
+              <div class="look-section"><strong>Программа курса</strong></div>
+              <div class="look-section" data-home-block="nextMeeting" hidden={!current.studentHome.nextMeeting}><strong>Ближайшее занятие</strong></div>
+            </div>
+            <div class="look-section" data-home-block="homework" hidden={!current.studentHome.homework}><strong>Домашние задания</strong></div>
           </div>
         </div>
         {!course && <div class="look-login" data-look="login" hidden>
@@ -152,6 +178,8 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
 <script>
   import { appearanceRanges, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, hexPattern, insufficientText, isDark, paletteLabels, palettes, themeVariables, type AppearanceTheme, type CoverSettings, type Palette } from '@/lib/appearance.ts';
 
+  import { homeLabels, menuLabels, menuPreviewItems, type MenuIcon, type MenuKey, type StudentHome, type StudentNavigation } from '@/lib/student-appearance.ts';
+
   const colors = Object.keys(paletteLabels) as (keyof Palette)[];
   for (const form of document.querySelectorAll<HTMLFormElement>('[data-appearance-form]')) {
     const base:AppearanceTheme = JSON.parse(form.dataset.platform!);
@@ -168,6 +196,47 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
       const range = appearanceRanges[key];
       const number = Number(value(name));
       return value(name) && Number.isInteger(number) && number >= range.min && number <= range.max ? number : initial;
+    };
+    const program = preview.querySelector<HTMLElement>('.look-program')!;
+    const previewMenu = program.querySelector<HTMLElement>('[data-preview-menu]')!;
+    const previewRows = [...previewMenu.querySelectorAll<HTMLElement>('[data-preview-menu-item]')];
+    const iconTemplates = new Map([...program.querySelectorAll<HTMLTemplateElement>('[data-menu-icon]')].map(template=>[template.dataset.menuIcon,template.content]));
+    const homeKeys = Object.keys(homeLabels) as (keyof typeof homeLabels)[];
+    const updateStudentPreview = () => {
+      const items = [...form.querySelectorAll<HTMLInputElement>('[name=nav_order]')].map(({value:id})=>{
+        const key = id as MenuKey;
+        const label = value('nav_label_'+key).trim() || menuLabels[key];
+        form.querySelector<HTMLElement>('[data-menu-edit="'+id+'"] [data-menu-heading]')!.textContent=label;
+        return {id:key,label,visible:checked('nav_visible_'+key),icon:value('nav_icon_'+key) as MenuIcon};
+      });
+      const nav:StudentNavigation = course && !checked('own_navigation') ? base.navigation : {
+        position:value('nav_position') as StudentNavigation['position'],style:value('nav_style') as StudentNavigation['style'],
+        density:value('nav_density') as StudentNavigation['density'],homeworkPlacement:value('nav_homework') as StudentNavigation['homeworkPlacement'],
+        showIcons:checked('nav_icons'),expandProgram:checked('nav_expand'),items,
+      };
+      program.dataset.menuPosition = nav.position;
+      program.dataset.menuStyle = nav.style;
+      program.dataset.menuDensity = nav.density;
+      const entries = menuPreviewItems(nav);
+      const active = entries.find(item=>item.id==='program') ?? entries[0];
+      for (const row of previewRows) row.hidden = true;
+      for (const item of entries) {
+        const row = previewRows.find(row=>row.dataset.previewMenuItem===item.id)!;
+        const icon = row.querySelector<HTMLElement>('[data-preview-icon]')!;
+        const iconId = nav.showIcons ? item.icon : 'none';
+        if (icon.dataset.previewIcon!==iconId) {
+          icon.replaceChildren(iconTemplates.get(iconId)!.cloneNode(true));
+          icon.dataset.previewIcon=iconId;
+        }
+        row.querySelector<HTMLElement>('[data-preview-label]')!.textContent=item.label;
+        row.classList.toggle('look-current',item===active);
+        row.classList.toggle('look-nested',item.id==='homework' && nav.homeworkPlacement==='program');
+        row.hidden=false;
+        previewMenu.append(row);
+      }
+      const inherit = course && !checked('own_home');
+      program.dataset.homeLayout=inherit ? base.studentHome.layout : value('home_layout') as StudentHome['layout'];
+      for (const key of homeKeys) program.querySelector<HTMLElement>('[data-home-block="'+key+'"]')!.hidden=!(inherit ? base.studentHome[key] : checked('home_'+key));
     };
     const update = () => {
       const localCover = !course || checked('own_cover');
@@ -219,6 +288,7 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
       for (const section of form.querySelectorAll<HTMLElement>('[data-dependent]')) section.hidden = !checked(section.dataset.dependent!);
       for (const section of form.querySelectorAll<HTMLElement>('[data-cover-art]')) section.hidden = mode==='solid';
       form.querySelector<HTMLElement>('[data-custom-cover]')!.hidden = mode!=='image';
+      updateStudentPreview();
       const warning = form.querySelector<HTMLElement>('[data-contrast]');
       if (warning) {
         const poor = insufficientText(palette);

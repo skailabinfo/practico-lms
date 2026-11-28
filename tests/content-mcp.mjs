@@ -1,5 +1,6 @@
 import { URLSearchParams } from 'node:url';
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
@@ -47,7 +48,7 @@ try {
   assert.ok(server.code_challenge_methods_supported.includes('S256'));
   const registration = await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Проверка Practico', redirect_uris:[redirect], grant_types:['authorization_code','refresh_token'],
-      response_types:['code'], scope:'content:write mail:write offline_access', token_endpoint_auth_method:'none'})}));
+      response_types:['code'], scope:'content:write mail:write appearance:write offline_access', token_endpoint_auth_method:'none'})}));
   const webClient = await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Проверка веб-клиента', redirect_uris:['https://chatgpt.com/connector_platform_oauth_redirect'],
       token_endpoint_auth_method:'client_secret_post',grant_types:['authorization_code','refresh_token'],response_types:['code']})}));
@@ -59,7 +60,7 @@ try {
     await setCredential(connection,id,await passwordHash(password));
   });
 
-  async function authorize(decision, login, scope='content:write offline_access', {target=resource,clientId=registration.client_id,account=email}={}) {
+  async function authorize(decision, login, scope='content:write offline_access', {target=resource,clientId=registration.client_id,account=email,allowsAppearance=true}={}) {
     const verifier = randomBytes(32).toString('base64url');
     const state = randomUUID();
     const params = new URLSearchParams({client_id:clientId, redirect_uri:redirect, resource:target,
@@ -75,6 +76,10 @@ try {
     if (decision === 'forbidden') {
       assert.equal(await page.getByRole('button',{name:'Разрешить доступ'}).count(),0);
       return;
+    }
+    if (scope.includes('appearance:write')) {
+      const visible = await page.getByText(/Приложение сможет менять оформление/).isVisible();
+      assert.equal(visible,allowsAppearance);
     }
     await page.getByRole('button',{name:decision === 'allow' ? 'Разрешить доступ' : 'Отказать'}).click();
     await page.waitForURL(redirect + '**');
@@ -192,9 +197,68 @@ try {
     assert.equal(JSON.parse((await invoke('get_mail_template',{id:template.id})).content[0].text).body,updated.body);
     assert.ok(JSON.parse((await invoke('list_mail_templates',{})).content[0].text).some(t=>t.id===template.id));
   } finally { await mailClient.close(); }
-  await db.query('UPDATE "user" SET role=$2 WHERE id=$1',[id,'editor']);
-  const editorGrant = await authorize('allow',false,'content:write mail:write offline_access');
+  const appearanceGrant=await authorize('allow',false,'content:write appearance:write offline_access');
+  const appearanceTokens=await read(await exchange({...codeRequest,code:appearanceGrant.code,code_verifier:appearanceGrant.verifier}));
+  assert.ok(appearanceTokens.scope.split(' ').includes('appearance:write'));
+  const appearanceClient=new Client({name:'qa-appearance',version:'1'});
+  const {rows:[beforeAppearance]}=await db.query('SELECT config,revision FROM platform_appearance WHERE singleton');
+  try {
+    await appearanceClient.connect(new StreamableHTTPClientTransport(new URL(resource),{requestInit:{headers:{Authorization:'Bearer '+appearanceTokens.access_token}}}));
+    assert.match(appearanceClient.getInstructions(),/get_appearance/);
+    const tools=(await appearanceClient.listTools()).tools;
+    assert.ok(tools.some(tool=>tool.name==='update_platform_appearance' && tool._meta?.securitySchemes[0].scopes.includes('appearance:write')));
+    assert.ok(!tools.some(tool=>tool.name==='update_mail_template'));
+    const invoke=(name,args)=>appearanceClient.callTool({name,arguments:args});
+    const result=async(name,args)=>{
+      const reply=await invoke(name,args);
+      assert.ok(!reply.isError,reply.content[0].text);
+      return JSON.parse(reply.content[0].text);
+    };
+    const options=await result('get_appearance_options',{});
+    assert.equal(options.navigation.positions.right,'Справа');
+    const base=await result('get_appearance',{});
+    const changes={palette:{accent:'#096c56'},navigation:{
+      position:'right',style:'solid',order:['program','calendar'],items:[{id:'calendar',label:'Расписание',icon:'clock'}],
+    },studentHome:{progress:false}};
+    const changed=await result('update_platform_appearance',{revision:base.revision,changes});
+    assert.equal(changed.theme.palette.accent,'#096c56');
+    assert.equal(changed.theme.palette.text,base.theme.palette.text);
+    assert.deepEqual(changed.theme.navigation.items.slice(0,2).map(item=>item.id),['program','calendar']);
+    assert.equal(changed.theme.navigation.items[1].label,'Расписание');
+    assert.equal(changed.theme.studentHome.progress,false);
+    assert.ok((await invoke('update_platform_appearance',{revision:base.revision,changes:{name:'Старая версия'}})).isError);
+    assert.ok((await invoke('update_platform_appearance',{revision:changed.revision,changes:{palette:{text:'#ffffff'}}})).isError);
+    assert.equal((await result('get_appearance',{})).revision,changed.revision);
+    assert.equal((await page.goto(changed.settingsUrl)).status(),200);
+    assert.equal(await page.getByLabel('Расположение меню').inputValue(),'right');
+    const inherited=await result('get_appearance',{courseId});
+    assert.equal(inherited.overrides.navigation,null);
+    assert.equal(inherited.theme.navigation.position,'right');
+    const customized=await result('update_course_appearance',{courseId,revision:inherited.revision,changes:{
+      accent:'#17715c',navigation:{position:'drawer',items:[{id:'feedback',visible:false}]},studentHome:{progress:true},
+    }});
+    assert.equal(customized.theme.navigation.position,'drawer');
+    assert.equal(customized.theme.studentHome.progress,true);
+    const base64=(await readFile('public/brand/access-folds.webp')).toString('base64');
+    const uploaded=await result('set_appearance_image',{courseId,revision:customized.revision,slot:'cover',base64});
+    assert.equal(uploaded.theme.cover.mode,'image');
+    assert.equal((await fetch(uploaded.coverImage)).status,404);
+    assert.equal((await page.request.get(uploaded.coverImage)).status(),200);
+    const removed=await result('set_appearance_image',{courseId,revision:uploaded.revision,slot:'cover',base64:null});
+    assert.equal(removed.coverImage,null);
+    const reset=await result('update_course_appearance',{courseId,revision:removed.revision,changes:{accent:null,cover:null,navigation:null,studentHome:null}});
+    assert.equal(reset.theme.navigation.position,'right');
+    assert.equal(reset.theme.studentHome.progress,false);
+    await db.query('UPDATE "user" SET role=$2 WHERE id=$1',[id,'editor']);
+    assert.ok(!(await appearanceClient.listTools()).tools.some(tool=>tool.name==='update_platform_appearance'));
+  } finally {
+    await appearanceClient.close();
+    await db.query('UPDATE platform_appearance SET config=$1,revision=$2 WHERE singleton',[JSON.stringify(beforeAppearance.config),beforeAppearance.revision]);
+  }
+  console.log('Admin appearance scope, partial changes, revisions, course inheritance, private cover and live role check passed');
+  const editorGrant = await authorize('allow',false,'content:write mail:write appearance:write offline_access',{allowsAppearance:false});
   const editorTokens = await read(await exchange({...codeRequest,code:editorGrant.code,code_verifier:editorGrant.verifier}));
+  assert.ok(!editorTokens.scope.split(' ').includes('appearance:write'));
   const editorClient = new Client({name:'practico-editor',version:'1.0.0'});
   try {
     await editorClient.connect(new StreamableHTTPClientTransport(new URL(resource),{
@@ -219,7 +283,7 @@ try {
   const studyMetadata=await read(await fetch(studyChallenge.headers.get('www-authenticate').match(/resource_metadata="([^"]+)"/)[1]));
   assert.equal(studyMetadata.resource,study);
   assert.deepEqual(studyMetadata.scopes_supported,['study:read']);
-  assert.deepEqual(metadata.scopes_supported,['content:write','mail:write']);
+  assert.deepEqual(metadata.scopes_supported,['content:write','mail:write','appearance:write']);
   const studyRegistration=await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Учебный чат',redirect_uris:[redirect],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'})}));
   const studentGrant=async(login=false,account=email)=>{

@@ -1,8 +1,9 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
-import { auth, contentScope, mailScope, mcpResource } from './auth.ts';
+import { auth, appearanceScope, contentScope, mailScope, mcpResource } from './auth.ts';
 import { toolResult } from './mcp-result.ts';
+import { appearanceInstructions, appearanceRequestLimit, registerAppearanceTools } from './appearance-mcp.ts';
 import { createCourse, getCourse, listCourses } from './admin.ts';
 import { getTemplate, listTemplates, saveTemplate } from './mail-templates.ts';
 import { origin } from './config.ts';
@@ -63,8 +64,8 @@ const previewUrl = (course:string, lesson:string) => origin + '/admin/courses/' 
 const authMetadata = { securitySchemes:[{type:'oauth2',scopes:[contentScope]}] };
 const read = { readOnlyHint:true, destructiveHint:false, openWorldHint:false };
 const write = { readOnlyHint:false, destructiveHint:false, openWorldHint:false };
-const buildTransport = (includeMail:boolean) => createMcpHandler(() => {
-  const server = new McpServer({name:'practico-lms',version:'1.1.0'}, {instructions:authoringInstructions});
+const buildTransport = (includeMail:boolean,includeAppearance:boolean) => createMcpHandler(() => {
+  const server = new McpServer({name:'practico-lms',version:'1.2.0'}, {instructions:authoringInstructions+(includeAppearance ? appearanceInstructions : '')});
   server.registerTool('get_authoring_guide', {
     description:'Перед созданием или правкой материала получи правила конспектов Practico, фирменный HTML/CSS-шаблон, ограничения медиа и порядок проверки черновика.',
     inputSchema:z.strictObject({}), _meta:authMetadata, annotations:read,
@@ -120,6 +121,7 @@ const buildTransport = (includeMail:boolean) => createMcpHandler(() => {
     const saved = await writeLesson(courseId,lessonId,lessonForm(updated,editToken),false);
     return {courseId,lessonId,editToken:saved.editToken,status:'draft',previewUrl:previewUrl(courseId,lessonId)};
   }));
+  if (includeAppearance) registerAppearanceTools(server);
   if (includeMail) {
     const meta={securitySchemes:[{type:'oauth2',scopes:[contentScope,mailScope]}]};
     const copy={subject:z.string().min(1).max(160),body:z.string().min(1).max(120000),format:z.enum(['text','html'])};
@@ -134,15 +136,20 @@ const buildTransport = (includeMail:boolean) => createMcpHandler(() => {
       inputSchema:z.strictObject({...copy,id:z.uuid(),revision:z.uuid()}),_meta:meta,annotations:{...write,destructiveHint:true}},input=>toolResult(()=>saveTemplate(input)));
   }
   return server;
-}, {legacy:'stateless'});
+}, {legacy:'stateless',maxRequestBodySize:includeAppearance ? appearanceRequestLimit : undefined});
 
-const contentTransport=buildTransport(false);
-const mailTransport=buildTransport(true);
+const transports = [
+  buildTransport(false,false),
+  buildTransport(true,false),
+  buildTransport(false,true),
+  buildTransport(true,true),
+];
 
 export const handleContentMcp = requireMcpAuth(auth, async (request, claims) => {
   if (typeof claims.sub !== 'string') return new Response(null,{status:403});
   const admin = await db.query('SELECT role FROM "user" WHERE id=$1 AND role IN (\'admin\',\'editor\') AND activated_at IS NOT NULL', [claims.sub]);
   if (!admin.rowCount) return new Response(null,{status:403});
-  const canManageMail=admin.rows[0].role==='admin' && typeof claims.scope==='string' && claims.scope.split(' ').includes(mailScope);
-  return (canManageMail?mailTransport:contentTransport).fetch(request);
-}, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,mailScope,'offline_access']});
+  const scopes = admin.rows[0].role==='admin' && typeof claims.scope==='string' ? claims.scope.split(' ') : [];
+  const transport = transports[Number(scopes.includes(mailScope))+2*Number(scopes.includes(appearanceScope))];
+  return transport.fetch(request);
+}, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,mailScope,appearanceScope,'offline_access']});

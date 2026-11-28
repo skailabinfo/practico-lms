@@ -1,0 +1,116 @@
+---
+import { ArrowDown, ArrowUp, ChevronDown, LayoutDashboard, PanelLeft } from 'lucide-react';
+import {
+  homeLabels, homeLayouts, homeworkPlacements, menuDensities, menuIcons, menuLabels, menuPositions, menuStyles,
+  type StudentHome, type StudentNavigation,
+} from '@/lib/student-appearance.ts';
+import { studentMenuIcons } from './student-menu-icons.ts';
+
+interface Props { navigation:StudentNavigation; home:StudentHome; course:boolean; ownNavigation:boolean; ownHome:boolean }
+const {navigation,home,course,ownNavigation,ownHome} = Astro.props;
+const navFields = [
+  {id:'nav_position',label:'Расположение меню',value:navigation.position,options:menuPositions},
+  {id:'nav_style',label:'Активный пункт',value:navigation.style,options:menuStyles},
+  {id:'nav_density',label:'Размер пунктов',value:navigation.density,options:menuDensities},
+  {id:'nav_homework',label:'Раздел домашних заданий',value:navigation.homeworkPlacement,options:homeworkPlacements},
+];
+---
+<section class="panel appearance-card stack" aria-labelledby="appearance-menu">
+  <div class="panel-header"><span class="appearance-symbol"><PanelLeft size={20} aria-hidden="true" /></span><h2 id="appearance-menu">Меню участника</h2></div>
+  {course && <label class="appearance-toggle"><input type="checkbox" name="own_navigation" checked={ownNavigation} /> Свое меню для курса</label>}
+  <div class="stack" data-dependent={course ? 'own_navigation' : undefined}>
+    <div class="appearance-dimensions">
+      {navFields.map(({id,label,value,options})=><div class="field">
+        <label for={id}>{label}</label>
+        <select {id} name={id}>{Object.entries(options).map(([key,text])=><option value={key} selected={value===key}>{text}</option>)}</select>
+      </div>)}
+    </div>
+    <div class="appearance-dimensions">
+      <label class="appearance-toggle"><input type="checkbox" name="nav_icons" checked={navigation.showIcons} /> Показывать иконки</label>
+      <label class="appearance-toggle"><input type="checkbox" name="nav_expand" checked={navigation.expandProgram} /> Раскрывать программу во всех разделах</label>
+    </div>
+    <div class="stack-small">
+      <h3>Пункты меню</h3>
+      <p class="hint">Стрелки меняют порядок. Раскройте пункт, чтобы изменить название и иконку.</p>
+      <div class="appearance-menu-columns" aria-hidden="true"><span>Пункт</span><span>В меню</span><span>Порядок</span></div>
+      <ol class="appearance-menu-items" data-menu-order>
+        {navigation.items.map(item=>{
+          const Icon = studentMenuIcons[item.icon];
+          return <li class="appearance-menu-item" data-menu-edit={item.id}>
+            <input type="hidden" name="nav_order" value={item.id} />
+            <div class="appearance-menu-row">
+              <details class="appearance-menu-details">
+                <summary>
+                  {Icon && <Icon size={17} aria-hidden="true" />}
+                  <span data-menu-heading>{item.label}</span><ChevronDown className="appearance-menu-chevron" size={15} aria-hidden="true" />
+                </summary>
+                <div class="appearance-menu-fields">
+                  <div class="field">
+                    <label for={'nav_label_'+item.id}>Название пункта «{menuLabels[item.id]}»</label>
+                    <input id={'nav_label_'+item.id} name={'nav_label_'+item.id} value={item.label} type="text" maxlength="48" />
+                  </div>
+                  <div class="field">
+                    <label for={'nav_icon_'+item.id}>Иконка</label>
+                    <select id={'nav_icon_'+item.id} name={'nav_icon_'+item.id}>{Object.entries(menuIcons).map(([value,label])=>
+                      <option {value} selected={item.icon===value}>{label}</option>)}</select>
+                  </div>
+                </div>
+              </details>
+              <label class="appearance-toggle menu-visibility">
+                <input type="checkbox" name={'nav_visible_'+item.id} checked={item.visible} aria-label={'Показывать пункт «'+menuLabels[item.id]+'»'} />
+              </label>
+              <div class="appearance-menu-arrows">
+                <button type="button" data-move-menu="up" aria-label={'Поднять «'+menuLabels[item.id]+'»'} disabled><ArrowUp size={16} aria-hidden="true"/></button>
+                <button type="button" data-move-menu="down" aria-label={'Опустить «'+menuLabels[item.id]+'»'} disabled><ArrowDown size={16} aria-hidden="true"/></button>
+              </div>
+            </div>
+          </li>;
+        })}
+      </ol>
+      <p class="sr-only" data-menu-announcement role="status"></p>
+    </div>
+  </div>
+</section>
+<section class="panel appearance-card stack" aria-labelledby="appearance-home">
+  <div class="panel-header"><span class="appearance-symbol"><LayoutDashboard size={20} aria-hidden="true" /></span><h2 id="appearance-home">Страница программы</h2></div>
+  {course && <label class="appearance-toggle"><input type="checkbox" name="own_home" checked={ownHome} /> Свои блоки программы для курса</label>}
+  <div class="stack" data-dependent={course ? 'own_home' : undefined}>
+    <div class="field">
+      <label for="home_layout">Компоновка страницы</label>
+      <select id="home_layout" name="home_layout">{Object.entries(homeLayouts).map(([value,label])=>
+        <option {value} selected={home.layout===value}>{label}</option>)}</select>
+    </div>
+    <div class="appearance-dimensions">
+      {(Object.keys(homeLabels) as (keyof typeof homeLabels)[]).map(key=><label class="appearance-toggle">
+        <input type="checkbox" name={'home_'+key} checked={home[key]} /> {homeLabels[key]}
+      </label>)}
+    </div>
+  </div>
+</section>
+<script>
+  for (const order of document.querySelectorAll<HTMLOListElement>('[data-menu-order]')) {
+    const updateButtons = () => {
+      for (const row of order.querySelectorAll<HTMLElement>('[data-menu-edit]')) {
+        row.querySelector<HTMLButtonElement>('[data-move-menu="up"]')!.disabled = !row.previousElementSibling;
+        row.querySelector<HTMLButtonElement>('[data-move-menu="down"]')!.disabled = !row.nextElementSibling;
+      }
+    };
+    const announcement = order.parentElement!.querySelector<HTMLElement>('[data-menu-announcement]')!;
+    for (const button of order.querySelectorAll<HTMLButtonElement>('[data-move-menu]')) {
+      button.addEventListener('click',()=>{
+        const row = button.closest<HTMLElement>('[data-menu-edit]')!;
+        const up = button.dataset.moveMenu==='up';
+        const sibling = up ? row.previousElementSibling : row.nextElementSibling;
+        if (!sibling) return;
+        order.insertBefore(row,up ? sibling : sibling.nextElementSibling);
+        updateButtons();
+        const focus = button.disabled ? row.querySelector<HTMLButtonElement>('[data-move-menu]:enabled') : button;
+        focus?.focus({preventScroll:true});
+        const position = [...order.children].indexOf(row)+1;
+        announcement.textContent = (row.querySelector('[data-menu-heading]')?.textContent ?? '')+' на позиции '+position+'.';
+        order.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+    }
+    updateButtons();
+  }
+</script>

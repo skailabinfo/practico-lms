@@ -468,3 +468,43 @@
   }
   .study-shell .course-overview .muted { max-width: 100%; }
 }
+
+.study-shell { --menu-row: 44px; }
+.study-shell[data-menu-density="compact"] { --menu-row: 40px; }
+.study-shell[data-menu-density="roomy"] { --menu-row: 52px; }
+.study-destinations > li > .study-link,
+.program-branch, .program-toggle { min-height: var(--menu-row); }
+.program-toggle { height: var(--menu-row); }
+.study-destinations .study-link > span { min-width: 0; overflow-wrap: anywhere; }
+.study-destinations .study-link svg { flex: none; }
+.study-shell[data-menu-style="line"] .study-destinations .study-link[aria-current] { background: transparent; }
+.study-shell[data-menu-style="solid"] .study-destinations .study-link[aria-current] {
+  background: var(--color-accent); color: var(--color-on-action);
+}
+.study-shell[data-menu-style="solid"] .study-destinations .study-link[aria-current]::before { display: none; }
+.study-shell[data-menu-style="solid"] .program-branch > .study-link[aria-current] + details > .program-toggle {
+  color: var(--color-on-action);
+}
+.study-shell[data-menu-style="solid"] .program-branch > .study-link[aria-current] + details > .program-toggle:hover {
+  background: color-mix(in srgb,var(--color-on-action) 18%,transparent);
+}
+.program-columns.stacked { grid-template-columns: minmax(0,1fr); }
+.program-columns.stacked > .program-side { grid-row: 1; }
+
+@media (min-width: 768px) {
+  .study-shell[data-menu-position="right"] { grid-template-columns: minmax(0,1fr) min(var(--ui-sidebar),max(264px,21vw)); }
+  .study-shell[data-menu-position="right"] > .study-sidebar {
+    grid-column: 2; grid-row: 1; border-inline-end: 0; border-inline-start: 1px solid var(--color-line);
+  }
+  .study-shell[data-menu-position="right"] > .study-body { grid-column: 1; grid-row: 1; }
+  .study-shell[data-menu-position="drawer"] { grid-template-columns: minmax(0,1fr); }
+  .study-shell[data-menu-position="drawer"] > .study-sidebar { display: none; }
+  .study-shell[data-menu-position="drawer"] .study-menu-button {
+    display: grid; place-items: center; width: 44px; height: 44px;
+    border: 1px solid var(--color-line); border-radius: var(--radius-input);
+  }
+  .study-shell[data-menu-position="drawer"] .study-menu-panel { inset-block-start: 74px; inset-inline-start: var(--study-edge); width: var(--ui-sidebar); }
+}
+@media (pointer: coarse) {
+  .study-shell[data-menu-density="compact"] { --menu-row: 44px; }
+}

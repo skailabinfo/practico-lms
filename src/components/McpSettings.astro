@@ -1,6 +1,6 @@
 ---
 import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy, Cable } from 'lucide-react';
-import { mcpResource, studentMcpResource, studyScope } from '@/server/auth.ts';
+import { appearanceScope, contentScope, mailScope, mcpResource, studentMcpResource, studyScope } from '@/server/auth.ts';
 import '@/styles/mcp-settings.css';
 
 interface Props { connections: {name:string}[] }
@@ -10,7 +10,7 @@ const student = role === 'student';
 const resource = student ? studentMcpResource : mcpResource;
 const serverName = student ? 'practico-study' : 'practico';
 const scopes = student ? studyScope + ',offline_access'
-  : role === 'admin' ? 'content:write,mail:write,offline_access' : 'content:write,offline_access';
+  : [contentScope,...(role==='admin' ? [mailScope,appearanceScope] : []),'offline_access'].join(',');
 
 const clients = [
   { key:'chatgpt', name:'ChatGPT', logo:'/brand/clients/chatgpt.svg', title:'Подключение к ChatGPT',
@@ -39,7 +39,7 @@ const address = selected.command === resource;
     <span class="mcp-symbol"><Cable size={21} aria-hidden="true"/></span>
     <h2 id="mcp-title">{student ? 'Подключите свой чат' : 'Подключите AI-клиент'}</h2>
     <p>{student ? 'Находите нужные уроки, задавайте вопросы по конспектам и получайте ссылки на занятия прямо в чате.'
-      : role === 'admin' ? 'Создавайте курсы, готовьте уроки и редактируйте шаблоны писем прямо в своем AI-клиенте.'
+      : role === 'admin' ? 'Управляйте курсами, оформлением кабинета и шаблонами писем из своего AI-клиента.'
       : 'Создавайте курсы и готовьте материалы уроков прямо в своем AI-клиенте.'}</p>
   </header>
   <div class="mcp-body">
@@ -78,7 +78,7 @@ const address = selected.command === resource;
         {client.openUrl && <a href={client.openUrl}>{client.openLabel}</a>}
       </details>)}
     </noscript>
-    {role==='admin' && <details class="settings-disclosure"><summary>Доступ к шаблонам писем</summary><p>Для работы с письмами нужны разрешения <code>content:write</code> и <code>mail:write</code>. Если вы подключали только курсы, создайте новое подключение и разрешите доступ к шаблонам.</p></details>}
+    {role==='admin' && <details class="settings-disclosure"><summary>Администрирование через MCP</summary><p>Для работы с письмами нужны разрешения <code>content:write</code> и <code>mail:write</code>. Для управления кабинетом добавьте <code>{appearanceScope}</code>. Если подключение уже создано, переавторизуйте его и подтвердите нужные разрешения.</p><p>Попробуйте попросить: «Покажи меню участника и предложи компактный порядок разделов».</p></details>}
     {student && <section class="mcp-examples" aria-labelledby="mcp-examples-title">
       <h3 id="mcp-examples-title">Что спросить в чате</h3>
       <ul><li><BookOpenText size={18} aria-hidden="true"/>В каком уроке мы разбирали оценку результата? Дай ссылку на конспект.</li>

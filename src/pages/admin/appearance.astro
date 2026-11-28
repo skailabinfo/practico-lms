@@ -15,7 +15,7 @@ let issue:FormIssue|undefined;
 if (Astro.request.method==='POST') {
   const response = await runForm(async()=>{
     const form = await readLimitedForm(Astro.request,14*1024*1024,'Выберите изображения общим размером до 13 МБ.');
-    const theme = readPlatformTheme(form);
+    const theme = readPlatformTheme(form,platform.theme);
     draft = {...platform,theme,revision:field(form,'revision')};
     await savePlatformAppearance(theme,form);
     return seeOther(path+'?saved=1');
@@ -29,7 +29,7 @@ if (Astro.request.method==='POST') {
     <SettingsNav active="appearance" />
     <header class="page-heading">
       <h1>Оформление</h1>
-      <p>Настройте цвета, интерфейс, страницу входа и обложки курсов.</p>
+      <p>Настройте цвета, меню участника, страницу входа и обложки курсов.</p>
     </header>
     <AppearanceEditor platform={draft} {issue} {path} saved={Astro.url.searchParams.get('saved')==='1' && !issue} />
   </div>
