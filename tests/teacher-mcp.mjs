@@ -83,7 +83,17 @@ try {
   }));
   const teacherPage=await browser.newPage({baseURL:origin,viewport:{width:320,height:820}});
   const studentPage=await browser.newPage({baseURL:origin});
-  async function authorize(page,id,allowed,target=resource,requested=scope+' offline_access') {
+  async function signIn(page,id,path) {
+    await page.goto('/login');
+    await page.getByLabel('Email',{exact:true}).fill(email(id));
+    await page.getByLabel('Пароль',{exact:true}).fill(password);
+    await Promise.all([
+      page.waitForURL(url=>url.pathname.startsWith(path)),
+      page.getByRole('button',{name:'Войти',exact:true}).click(),
+    ]);
+  }
+  await Promise.all([signIn(teacherPage,teacher,'/teacher'),signIn(studentPage,student,'/courses')]);
+  async function authorize(page,allowed,target=resource,requested=scope+' offline_access') {
     const verifier=randomBytes(32).toString('base64url');
     const state=randomUUID();
     const query=new URLSearchParams({
@@ -91,11 +101,7 @@ try {
       code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url'),
     });
     await page.goto(auth.authorization_endpoint+'?'+query);
-    if (new URL(page.url()).pathname==='/connect/login') {
-      await page.getByLabel('Email',{exact:true}).fill(email(id));
-      await page.getByLabel('Пароль',{exact:true}).fill(password);
-      await page.getByRole('button',{name:'Войти',exact:true}).click();
-    }
+    assert.equal(new URL(page.url()).pathname,'/connect/consent');
     await page.getByRole('heading',{name:target===resource ? 'Доступ к кабинету преподавателя' : 'Доступ к материалам',exact:true}).waitFor();
     const allow=page.getByRole('button',{name:'Разрешить доступ',exact:true});
     if (!allowed) {
@@ -110,12 +116,12 @@ try {
       redirect_uri:redirect,code_verifier:verifier,resource:target,
     })}));
   }
-  await authorize(studentPage,student,false);
-  const tokens=await authorize(teacherPage,teacher,true,resource,scope+' content:write study:read offline_access');
+  await authorize(studentPage,false);
+  const tokens=await authorize(teacherPage,true,resource,scope+' content:write study:read offline_access');
   assert.ok(tokens.access_token && tokens.refresh_token);
   assert.equal(tokens.scope,scope+' offline_access');
-  await authorize(teacherPage,teacher,false,origin+'/mcp','content:write offline_access');
-  const studentTokens=await authorize(studentPage,student,true,origin+'/mcp/student','study:read offline_access');
+  await authorize(teacherPage,false,origin+'/mcp','content:write offline_access');
+  const studentTokens=await authorize(studentPage,true,origin+'/mcp/student','study:read offline_access');
   assert.ok([401,403].includes((await fetch(resource,{headers:{Authorization:'Bearer '+studentTokens.access_token}})).status));
   for (const path of ['/mcp','/mcp/student']) {
     assert.ok([401,403].includes((await fetch(origin+path,{headers:{Authorization:'Bearer '+tokens.access_token}})).status));
