@@ -1,5 +1,5 @@
 ---
-import { KeyRound } from 'lucide-react';
+import { ArrowRight, KeyRound } from 'lucide-react';
 import GoogleCalendarSettings from '@/components/GoogleCalendarSettings.astro';
 import { beginCalendarConsent, calendarCookie, calendarCookieOptions, configureCalendarClient, disconnectCalendar } from '@/server/google-calendar.ts';
 import { field } from '@/server/validation.ts';
@@ -49,7 +49,14 @@ const connections=integrations ? await mcpConnections(user.id,contentScope) : []
 <Shell title={integrations?'Интеграции':'Профиль'}><div class="container page settings-page">
   <SettingsNav active={integrations?'integrations':'profile'}/>
   <header class="page-heading"><h1>{integrations?'Интеграции':'Профиль'}</h1></header>
-  {integrations ? <div class:list={['integration-layout',{'has-calendar':admin}]}><McpSettings connections={connections}/>{admin && <GoogleCalendarSettings hostId={user.id} issue={calendarAction ? issue?.message : undefined}/>}</div>
+  {integrations ? <div class="stack">
+    {admin && <section class="panel toolbar">
+      <div class="stack-small"><div class="panel-header"><KeyRound size={20} aria-hidden="true" /><h2>API-ключи</h2></div>
+        <p class="muted">Зачисляйте участников из платежной системы или CRM.</p></div>
+      <a class="button quiet" href="/admin/api-keys">Управлять ключами <ArrowRight size={16} aria-hidden="true" /></a>
+    </section>}
+    <div class:list={['integration-layout',{'has-calendar':admin}]}><McpSettings connections={connections}/>{admin && <GoogleCalendarSettings hostId={user.id} issue={calendarAction ? issue?.message : undefined}/>}</div>
+  </div>
   : <div class="settings-content stack"><section class="panel profile-identity"><span class="profile-initials" aria-hidden="true">{user.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('')}</span><div><h2>{user.name}</h2><p>{user.email}</p></div><span class="status">{admin?'Администратор':'Редактор'}</span></section>
     <section class="panel stack"><div class="panel-header"><KeyRound aria-hidden="true"/><h2>Смена пароля</h2></div>
     <Notice message={Astro.url.searchParams.get('saved') === 'password' ? 'Пароль изменен.' : undefined} />

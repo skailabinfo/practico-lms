@@ -1,0 +1,71 @@
+.api-section-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  color: var(--color-action);
+  background: var(--color-blue-soft);
+  border-radius: var(--radius-input);
+}
+.api-issued { border-color: color-mix(in srgb,var(--color-green) 45%,var(--surface-edge)); }
+.api-issued .panel-header svg { color: var(--color-green); }
+.api-secret-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 8px;
+}
+.api-secret-row input { font: .86rem/1.5 ui-monospace,monospace; }
+.api-issued [role="status"]:empty { display: none; }
+.api-key-list > li { display: grid; gap: 13px; }
+.api-key-heading { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
+.api-key-heading > div { min-width: 0; }
+.api-key-heading h3 { margin-bottom: 3px; overflow-wrap: anywhere; }
+.api-key-heading code { color: var(--color-muted); font-size: .8rem; }
+.api-key-details {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px 18px;
+}
+.api-key-details dt { color: var(--color-muted); font-size: .76rem; }
+.api-key-details dd { font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+.api-revoke summary {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-orange);
+  font-size: .84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.api-revoke summary::-webkit-details-marker { display: none; }
+.api-revoke form { justify-items: start; }
+.api-revoke .api-revoke-button { color: var(--color-orange); }
+.api-docs { gap: 15px; }
+.api-docs p { color: var(--color-muted); }
+.api-endpoint {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--surface-edge);
+  border-radius: var(--radius-input);
+  background: var(--color-canvas);
+}
+.api-endpoint span { color: var(--color-action); font-size: .78rem; font-weight: 750; }
+.api-endpoint code { min-width: 0; overflow-wrap: anywhere; font-size: .86rem; }
+.api-request { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(min(100%,235px),1fr)); }
+.api-request h3 { margin-bottom: 7px; font-size: .9rem; }
+.api-request pre {
+  padding: 10px 12px;
+  border-radius: var(--radius-input);
+  background: var(--color-canvas);
+  font: .8rem/1.6 ui-monospace,monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width: 540px) {
+  .api-secret-row { grid-template-columns: minmax(0,1fr); }
+}

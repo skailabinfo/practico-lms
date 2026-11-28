@@ -64,6 +64,7 @@ jobs:
           npm run test:team-mail
           npm run test:homework
           npm run test:appearance
+          npm run test:enrollment
           docker stop practico-ci
           trap - EXIT
           npm run test:mail-retry

@@ -62,7 +62,7 @@ const icon = assetUrl(platform.assets.favicon);
                 {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname.startsWith('/admin/participants') ? 'page' : undefined}>
                   <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail','/admin/appearance'].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys'].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : user.role === 'teacher' ? <>
                 <a class="nav-link" href="/teacher" aria-current={pathname !== '/teacher/profile' ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
                 <a class="nav-link" href="/teacher/profile" aria-current={pathname === '/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>

@@ -1,11 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { FieldError } from './validation.ts';
 
-export async function readLimitedForm(request: Request,maxBytes: number,sizeMessage: string) {
-  const tooLarge = () => new FieldError(sizeMessage);
+export async function readLimitedBody(request: Request,maxBytes: number,tooLarge: () => Error) {
   if (Number(request.headers.get('content-length')) > maxBytes) throw tooLarge();
   const reader = request.body?.getReader();
-  if (!reader) throw new FieldError('Заполните форму.');
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   try {
@@ -22,8 +21,14 @@ export async function readLimitedForm(request: Request,maxBytes: number,sizeMess
   } finally {
     reader.releaseLock();
   }
+  return Buffer.concat(chunks);
+}
+
+export async function readLimitedForm(request: Request,maxBytes: number,sizeMessage: string) {
+  if (!request.body) throw new FieldError('Заполните форму.');
+  const bytes = await readLimitedBody(request,maxBytes,()=>new FieldError(sizeMessage));
   try {
-    const body = new Response(Buffer.concat(chunks),{headers:{'content-type':request.headers.get('content-type') ?? ''}});
+    const body = new Response(bytes,{headers:{'content-type':request.headers.get('content-type') ?? ''}});
     return await body.formData();
   } catch {
     throw new FieldError('Не удалось прочитать форму. Выберите файлы еще раз.');

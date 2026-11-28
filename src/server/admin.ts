@@ -60,7 +60,7 @@ export async function publishCourse(id: string) {
   if (!result.rowCount) throw new FieldError('Опубликуйте хотя бы один урок перед публикацией курса.');
 }
 
-async function lockGroup(connection: PoolClient, id: string) {
+export async function lockGroup(connection: PoolClient, id: string) {
   const { rows: [group] } = await connection.query<Group>(
     "SELECT * FROM groups WHERE id=$1 AND status='active' FOR UPDATE", [id],
   );
@@ -134,13 +134,13 @@ export async function addMembers(groupId:string, members:MemberInput[]) {
     await lockGroup(connection,groupId);
     let added = 0;
     for (const member of [...members].sort((a,b) => a.email.localeCompare(b.email))) {
-      if (await addToGroup(connection,groupId,member)) added++;
+      if ((await addToGroup(connection,groupId,member)).added) added++;
     }
     return added;
   });
 }
 
-async function addToGroup(connection:PoolClient, groupId:string, {name,email,limit}:MemberInput) {
+export async function addToGroup(connection:PoolClient, groupId:string, {name,email,limit}:MemberInput) {
   await connection.query(
     `INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING`, [randomUUID(),name,email],
   );
@@ -153,13 +153,13 @@ async function addToGroup(connection:PoolClient, groupId:string, {name,email,lim
      ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now(),consultation_limit=EXCLUDED.consultation_limit
      WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,user.id,limit],
   );
-  if (!membership) return false;
+  if (!membership) return {studentId:user.id,added:false as const};
   const { rows: assignments } = await connection.query<{ id: string }>(
     `SELECT a.id FROM course_assignments a JOIN courses c ON c.id=a.course_id
      WHERE a.group_id=$1 AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id`, [groupId],
   );
   for (const assignment of assignments) await enqueueAccess(connection,user.id,assignment.id,membership.grant_id);
-  return true;
+  return {studentId:user.id,added:true as const,courseAvailable:assignments.length>0};
 }
 
 export async function revokeMember(groupId: string, userId: string) {

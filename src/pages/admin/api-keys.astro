@@ -1,0 +1,154 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, Braces, CircleCheck, Copy, KeyRound, Plus, ShieldOff, Users } from 'lucide-react';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import SettingsNav from '@/components/SettingsNav.astro';
+import Shell from '@/layouts/Shell.astro';
+import { listGroups } from '@/server/admin.ts';
+import { origin } from '@/server/config.ts';
+import { displayDate } from '@/server/display.ts';
+import { createEnrollmentKey, enrollmentPath, listEnrollmentKeys, revokeEnrollmentKey } from '@/server/enrollment-api.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field } from '@/server/validation.ts';
+import '@/styles/api-keys.css';
+
+const user = Astro.locals.user;
+if (user?.role!=='admin') return inaccessible();
+const path = '/admin/api-keys';
+let issued:Awaited<ReturnType<typeof createEnrollmentKey>>|undefined;
+let issue:FormIssue|undefined;
+let input = {name:'',groupId:'',limit:'0'};
+if (Astro.request.method==='POST') {
+  const response = await runForm(async()=>{
+    const form = await readLimitedForm(Astro.request,4096,'Сократите данные формы.');
+    const action = field(form,'action');
+    if (action==='revoke') {
+      await revokeEnrollmentKey(field(form,'key_id'));
+      return seeOther(path+'?revoked=1');
+    }
+    if (action!=='create') return inaccessible();
+    input = {name:field(form,'name'),groupId:field(form,'group_id'),limit:field(form,'consultation_limit')};
+    issued = await createEnrollmentKey(user.id,form);
+    input = {name:'',groupId:'',limit:'0'};
+    return new Response(null);
+  },failure=>{issue=failure;});
+  if (response && !issued) return response;
+  if (!response) Astro.response.status=400;
+}
+const [keys,groups] = await Promise.all([listEnrollmentKeys(),listGroups('').then(rows=>rows.filter(group=>group.status==='active'))]);
+const endpoint = origin+enrollmentPath;
+const example = JSON.stringify({orderId:'shop:order-1042',name:'Анна Соколова',email:'anna@example.com'},null,2);
+---
+<Shell title="API-ключи">
+  <div class="container page settings-page">
+    <SettingsNav active="integrations" />
+    <a class="crumb" href="/admin/profile?tab=integrations"><ArrowLeft size={16} aria-hidden="true" /> Интеграции</a>
+    <header class="page-heading">
+      <h1>API-ключи</h1>
+      <p>Подключите оплату или CRM, чтобы автоматически зачислять участников в группу.</p>
+    </header>
+    <div class="stack">
+      <Notice message={issue?.message} error />
+      <Notice message={Astro.url.searchParams.get('revoked')==='1' ? 'Ключ отозван.' : undefined} />
+      {issued && <section class="panel stack api-issued" aria-labelledby="api-issued-title" data-api-secret-panel>
+        <div class="panel-header"><CircleCheck size={20} aria-hidden="true" /><h2 id="api-issued-title">Ключ выпущен</h2></div>
+        <p>{issued.name} · Скопируйте ключ сейчас. Он показан один раз.</p>
+        <div class="api-secret-row">
+          <input value={issued.secret} readonly autocomplete="off" spellcheck="false" aria-label="Новый API-ключ" data-api-secret />
+          <button class="button" type="button" data-api-copy-button><Copy size={16} aria-hidden="true" /><span>Копировать ключ</span></button>
+        </div>
+        <p class="hint" role="status" data-api-copy-status></p>
+      </section>}
+      <div class="grid-main">
+        <section class="panel stack" aria-labelledby="api-key-list">
+          <div class="panel-header"><span class="api-section-icon"><KeyRound size={20} aria-hidden="true" /></span><h2 id="api-key-list">Ключи интеграций</h2></div>
+          {keys.length ? <ul class="list api-key-list">
+            {keys.map(key=><li>
+              <div class="api-key-heading">
+                <div><h3>{key.name}</h3><code>{key.prefix}…</code></div>
+                <span class:list={['status',{good:!key.revoked_at && key.group_active}]}>{key.revoked_at ? 'Отозван' : key.group_active ? 'Активен' : 'Группа в архиве'}</span>
+              </div>
+              <dl class="api-key-details">
+                <div><dt>Группа</dt><dd><a href={'/admin/groups/'+key.group_id}>{key.group_name}</a></dd></div>
+                <div><dt>Консультаций</dt><dd>{key.consultation_limit}</dd></div>
+                <div><dt>Выпущен</dt><dd>{displayDate(key.created_at)}</dd></div>
+                <div><dt>Последний запрос</dt><dd>{key.last_used_at ? displayDate(key.last_used_at) : 'Запросов пока нет'}</dd></div>
+              </dl>
+              {!key.revoked_at && <details class="api-revoke">
+                <summary><ShieldOff size={15} aria-hidden="true" /> Отозвать ключ</summary>
+                <form method="post" action={path} class="stack-small">
+                  <input type="hidden" name="action" value="revoke" />
+                  <input type="hidden" name="key_id" value={key.id} />
+                  <p class="hint">Запросы с этим ключом перестанут зачислять участников.</p>
+                  <button type="submit" class="button quiet api-revoke-button">Подтвердить отзыв</button>
+                </form>
+              </details>}
+            </li>)}
+          </ul> : <p class="empty">API-ключей пока нет.</p>}
+        </section>
+        <section class="panel stack" aria-labelledby="api-create">
+          <div class="panel-header"><span class="api-section-icon"><Plus size={20} aria-hidden="true" /></span><h2 id="api-create">Новый ключ</h2></div>
+          {groups.length ? <form method="post" action={path} class="form">
+            <input type="hidden" name="action" value="create" />
+            <input type="hidden" name="request_id" value={randomUUID()} />
+            <Field name="name" label="Название ключа" placeholder="Оплата курса" value={input.name} max={100} required {issue} />
+            <div class="field">
+              <label for="group_id">Группа для зачисления</label>
+              <select id="group_id" name="group_id" required>
+                <option value="" selected={!input.groupId} disabled>Выберите группу</option>
+                {groups.map(group=><option value={group.id} selected={input.groupId===group.id}>{group.name}</option>)}
+              </select>
+            </div>
+            <div class="field">
+              <label for="consultation_limit">Консультаций при зачислении</label>
+              <input id="consultation_limit" name="consultation_limit" type="number" min="0" max="999999" step="1" value={input.limit} />
+            </div>
+            <button class="button" type="submit">Выпустить ключ</button>
+          </form> : <div class="stack-small">
+            <p class="muted">Для ключа нужна активная группа.</p>
+            <a class="button quiet" href="/admin/groups"><Users size={16} aria-hidden="true" /> Перейти к группам</a>
+          </div>}
+        </section>
+      </div>
+      <section class="panel stack api-docs" aria-labelledby="api-how">
+        <div class="panel-header"><span class="api-section-icon"><Braces size={20} aria-hidden="true" /></span><h2 id="api-how">Зачисление после оплаты</h2></div>
+        <p>После подтверждения оплаты ваш сервер отправляет запрос с ключом группы и номером заказа.</p>
+        <div class="api-endpoint">
+          <span>POST</span><code>{endpoint}</code>
+        </div>
+        <div class="api-request">
+          <div><h3>Заголовки</h3><pre>Authorization: Bearer ВАШ_API_КЛЮЧ
+Content-Type: application/json</pre></div>
+          <div><h3>Тело запроса</h3><pre>{example}</pre></div>
+        </div>
+        <p class="hint">Используйте один orderId для всех повторов заказа. Если курс группы открыт, LMS поставит письмо с доступом в очередь при зачислении.</p>
+      </section>
+    </div>
+  </div>
+</Shell>
+
+<script>
+  const panel = document.querySelector<HTMLElement>('[data-api-secret-panel]');
+  if (panel) {
+    const value = panel.querySelector<HTMLInputElement>('[data-api-secret]')!;
+    const copy = panel.querySelector<HTMLButtonElement>('[data-api-copy-button]')!;
+    const status = panel.querySelector<HTMLElement>('[data-api-copy-status]')!;
+    copy.addEventListener('click',async()=>{
+      try {
+        await navigator.clipboard.writeText(value.value);
+        status.textContent='Ключ скопирован.';
+      } catch {
+        value.focus();
+        value.select();
+        status.textContent='Ключ выделен. Скопируйте его через меню браузера.';
+      }
+    });
+    window.addEventListener('pagehide',()=>{
+      value.value='';
+      value.removeAttribute('value');
+      panel.hidden=true;
+    });
+  }
+</script>

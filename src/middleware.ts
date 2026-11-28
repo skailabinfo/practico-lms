@@ -28,7 +28,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       });
     }
   }
-  const machineEndpoint = ['/mcp', '/mcp/student', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
+  const machineEndpoint = ['/api/v1/enrollments', '/api/v1/enrollments/', '/mcp', '/mcp/student', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
   const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
   const protectedPage = admin || student || teacher || attachment || testManagement;
   const needsSession = protectedPage || brandingAsset || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
