@@ -142,19 +142,18 @@
   .availability-preview { position: sticky; top: 16px; }
 }
 
-.admin-shell { --delete-ink: color-mix(in srgb, var(--color-orange) 48%, var(--color-ink)); }
 .delete-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; justify-self: start; color: var(--color-muted); font-size: .875rem; }
-.delete-link:hover { color: var(--delete-ink); }
+.delete-link:hover { color: var(--color-orange); }
 .deletion-page { max-width: 700px; }
 .deletion-page h1 { font-size: clamp(1.65rem, 4vw, 2.4rem); }
-.delete-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--delete-ink); background: var(--color-orange-soft); }
+.delete-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--color-orange); background: var(--color-orange-soft); }
 .delete-subject { min-width: 0; overflow-wrap: anywhere; }
 .deletion-counts { margin: 0; }
 .deletion-counts div { display: flex; justify-content: space-between; gap: 1rem; padding-block: 8px; border-top: 1px solid var(--surface-edge); }
 .deletion-counts dt { color: var(--color-muted); }
 .deletion-counts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
-.admin-shell .delete-confirm { color: var(--color-white); background: var(--delete-ink); border-color: var(--delete-ink); }
-.admin-shell .delete-confirm:hover { background: color-mix(in srgb, var(--delete-ink) 80%, var(--color-ink)); }
+.admin-shell .delete-confirm { color: var(--color-on-orange); background: var(--color-orange); }
+.admin-shell .delete-confirm:hover { background: var(--color-orange-hover); }
 
 .admin-shell .settings-disclosure { border-top: 1px solid var(--surface-edge); padding-block: 8px; }
 .settings-disclosure summary { padding-block: 8px; cursor: pointer; font-weight: 650; }

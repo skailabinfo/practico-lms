@@ -79,6 +79,13 @@ function readable(color: string,surfaces: string[],text: string,minimum = 4.5) {
   }
   return text;
 }
+function tintForText(surface:string,pigment:string,amount:number,text:string[]) {
+  for (let step=5; step>0; step--) {
+    const tint = mix(surface,pigment,amount*step/5);
+    if (text.every(color=>contrast(color,tint)>=4.5)) return tint;
+  }
+  return surface;
+}
 export function foreground(color: string) {
   return contrast(color,'#ffffff')>=contrast(color,'#000000') ? '#ffffff' : '#000000';
 }
@@ -117,30 +124,41 @@ const density = {
   roomy:{gap:28,pad:34,control:50,section:42},
 };
 export function paletteVariables(p: Palette) {
-  const surfaces = [p.surface,p.canvas,p.navigation];
   const isNight = isDark(p);
-  const softAccent = mix(p.surface,p.accent,isNight ? .17 : .10);
+  const text = [p.text,p.muted];
+  const softAccent = tintForText(p.surface,p.accent,isNight ? .17 : .10,text);
+  const softFocus = tintForText(p.surface,p.focus,isNight ? .25 : .09,text);
+  const softSuccess = tintForText(p.surface,'#2ca965',isNight ? .22 : .105,text);
+  const softWarning = tintForText(p.surface,'#fb713f',isNight ? .19 : .105,text);
+  const surfaces = [p.surface,p.canvas,p.navigation,softAccent,softFocus,softSuccess,softWarning];
   const onAction = foreground(p.accent);
+  const actionHover = mix(p.accent,onAction==='#ffffff' ? '#000000' : '#ffffff',.13);
+  const warning = readable(isNight ? '#ffab7c' : '#bb3711',surfaces,p.text);
+  const onWarning = foreground(warning);
   return {
     '--color-brand': p.accent===defaultTheme.palette.accent ? '#0080ff' : p.accent,
-    '--color-action':readable(p.accent,[...surfaces,softAccent],p.text),
+    '--color-action':readable(p.accent,surfaces,p.text),
     '--color-accent':p.accent,
     '--color-on-action':onAction,
-    '--color-action-hover':mix(p.accent,onAction==='#ffffff'?'#000000':'#ffffff',.13),
+    '--color-action-hover':actionHover,
     '--color-ink':p.text,
+    '--ink-blue':readable(mix(p.text,actionHover,.33),surfaces,p.text),
     '--color-muted':p.muted,
     '--color-surface':p.surface,
     '--color-canvas':p.canvas,
     '--color-nav':p.navigation,
-    '--color-input':p.border,
+    '--color-input':readable(p.border,surfaces,p.text,3),
     '--color-line':p.border+'39',
     '--color-blue-soft':softAccent,
     '--color-violet':readable(p.focus,surfaces,p.text,3),
-    '--color-violet-soft':mix(p.surface,p.focus,isNight ? .25 : .09),
+    '--color-violet-text':readable(p.focus,surfaces,p.text),
+    '--color-violet-soft':softFocus,
     '--color-green':readable(isNight ? '#78dea2' : '#268447',surfaces,p.text),
-    '--color-green-soft':mix(p.surface,'#2ca965',isNight ? .22 : .105),
-    '--color-orange':readable(isNight ? '#ffab7c' : '#bb3711',surfaces,p.text),
-    '--color-orange-soft':mix(p.surface,'#fb713f',isNight ? .19 : .105),
+    '--color-green-soft':softSuccess,
+    '--color-orange':warning,
+    '--color-on-orange':onWarning,
+    '--color-orange-hover':mix(warning,onWarning==='#ffffff' ? '#000000' : '#ffffff',.13),
+    '--color-orange-soft':softWarning,
   };
 }
 export function layoutVariables(theme: AppearanceTheme) {

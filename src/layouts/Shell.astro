@@ -10,7 +10,7 @@ import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
   themeArea, themePreferencePath, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
-import { BookOpen, ContactRound, LogOut, Users, CircleUserRound } from 'lucide-react';
+import { BookOpen, ContactRound, GraduationCap, LogOut, Users, CircleUserRound } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle.astro';
 import { homeFor, isStaff } from '@/server/auth.ts';
 import { supportEmail } from '@/server/config.ts';
@@ -28,7 +28,7 @@ const theme = courseAppearance ? resolveCourseTheme(platform.theme,courseAppeara
 const variants = themeVariants(platform.theme,themeArea(user?.role));
 const preference = Astro.locals.themePreference;
 const mode = preference?.mode ?? variants.defaultMode;
-const variablesFor = (variant:ThemeMode) => paletteVariables(preference?.[variant] ?? {
+const variablesFor = (variant:ThemeMode) => paletteVariables((admin ? preference?.[variant] : null) ?? {
   ...variants[variant],accent:courseAppearance?.theme.accent ?? variants[variant].accent,
 });
 const modeStyles = {light:variablesFor('light'),dark:variablesFor('dark')};
@@ -61,7 +61,7 @@ const icon = assetUrl(platform.assets.favicon);
         </a>
         {user && (
           <div class="header-actions">
-            <nav aria-label="Основная навигация">
+            <nav aria-label="Основная навигация" data-admin-nav={admin ? 'true' : undefined}>
               {staff ? <>
                 {admin && <a class="nav-link" href="/admin/groups" aria-current={pathname.startsWith('/admin/groups') ? 'page' : undefined}>
                   <Users size={16} aria-hidden="true" /> Группы
@@ -72,7 +72,10 @@ const icon = assetUrl(platform.assets.favicon);
                 {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname.startsWith('/admin/participants') ? 'page' : undefined}>
                   <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys',themePreferencePath].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+                {admin && <a class="nav-link" href="/admin/team" aria-current={pathname.startsWith('/admin/team') ? 'page' : undefined}>
+                  <GraduationCap size={16} aria-hidden="true" /> Команда
+                </a>}
+                <a class="nav-link" href="/admin/profile" aria-current={['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys',themePreferencePath].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : user.role === 'teacher' ? <>
                 <a class="nav-link" href="/teacher" aria-current={![themePreferencePath,'/teacher/profile'].includes(pathname) ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
                 <a class="nav-link" href="/teacher/profile" aria-current={[themePreferencePath,'/teacher/profile'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>

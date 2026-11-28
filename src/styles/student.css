@@ -101,7 +101,7 @@
 .study-shell h1 { font-size: clamp(1.85rem, 3.1vw, 2.875rem); letter-spacing: -.045em; line-height: 1.13; }
 .study-shell h2 { font-size: clamp(1.16rem, 1.65vw, 1.5rem); }
 .study-shell .button { border-radius: var(--radius-input); }
-.study-shell .button.quiet { border-color: var(--color-line); }
+.study-shell .button.quiet { border-color: var(--control-edge); }
 .study-shell .stack { gap: var(--study-gap); }
 .study-shell progress { height: 6px; }
 .study-shell .course-overview {
@@ -235,7 +235,7 @@
 .study-shell .month-day .calendar-dot { display: none; }
 .month-preview { display: grid; justify-items: start; max-width: 100%; gap: 2px; }
 .month-chip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; border-inline-start: 2px solid var(--color-action); padding-left: 4px; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; text-align: start; font-size: .68rem; }
-.month-chip.is-meeting { border-color: var(--color-violet); color: var(--color-violet); }
+.month-chip.is-meeting { border-color: var(--color-violet); color: var(--color-violet-text); }
 .study-shell .agenda-panel { padding: clamp(16px,1.6vw,24px); }
 .study-shell .agenda-item { grid-template-columns: 32px minmax(0,1fr); gap: 8px; }
 .study-shell .agenda-item .button { grid-column: 2; justify-self: start; }
@@ -374,7 +374,7 @@
 .picker-host-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .picker-host-option {
   display: inline-flex; min-height: 44px; max-width: 100%; align-items: center; gap: 8px; padding: 8px 13px;
-  border: 1px solid var(--surface-edge); border-radius: var(--radius-input);
+  border: 1px solid var(--control-edge); border-radius: var(--radius-input);
   background: var(--color-surface); color: var(--color-ink); font-size: .875rem; font-weight: 650;
 }
 .picker-host-option span, .picker-host-name { overflow-wrap: anywhere; }
@@ -402,12 +402,12 @@
 .picker-day[href]::after { position: absolute; bottom: 4px; }
 .picker-day[aria-current], .picker-day[aria-current]:hover { background: var(--color-accent); color: var(--color-on-action); }
 .picker-day[aria-current]::after { background: currentColor; }
-.picker-day.closed { color: var(--color-input); }
+.picker-day.closed { color: var(--color-muted); }
 .picker-legend, .picker-zone, .picker-summary { display: flex; align-items: center; gap: 8px; color: var(--color-muted); font-size: .8125rem; }
 .picker-legend { margin-top: 12px; }
 .picker-zone { margin: 6px 0 14px; }
 .slot-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr)); align-content: start; gap: 8px; max-height: 266px; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px; margin: -4px; }
-.slot-option { position: relative; display: grid; place-items: center; min-height: 44px; padding: 6px 8px; border: 1px solid var(--surface-edge); background: var(--color-surface); border-radius: var(--radius-input); color: var(--ink-blue); font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; text-align: center; }
+.slot-option { position: relative; display: grid; place-items: center; min-height: 44px; padding: 6px 8px; border: 1px solid var(--control-edge); background: var(--color-surface); border-radius: var(--radius-input); color: var(--ink-blue); font-size: .875rem; font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; text-align: center; }
 .slot-option input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .slot-option:has(:checked) { border-color: var(--color-action); background: var(--color-blue-soft); color: var(--color-action); }
 .slot-option:has(:focus-visible) { outline: 2px solid var(--color-violet); outline-offset: 1px; }

@@ -72,14 +72,12 @@
 .teaching-picker legend { font-size: .9rem; font-weight: 670; padding-inline: 6px; overflow-wrap: anywhere; }
 .teaching-option small { display: block; }
 .team-directory li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
-.team-invite:has(#team-role option[value="editor"]:checked) .team-invite-picker { display: none; }
 .team-invite-picker .teaching-picker {
   max-height: 330px;
   overflow: auto;
   padding: 4px 5px;
   margin-inline: -5px;
 }
-.team-invite-picker .hint { margin-block: 8px; }
 @media (max-width:480px) {
   .quiz-question-settings { grid-template-columns: minmax(0,1fr); }
   .quiz-editor-choice { column-gap: 6px; }

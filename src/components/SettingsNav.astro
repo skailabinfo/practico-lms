@@ -1,14 +1,13 @@
 ---
-import { UserRound, Plug, Users, Mail, Palette, SunMoon } from 'lucide-react';
+import { UserRound, Plug, Mail, Palette, SunMoon } from 'lucide-react';
 import { themePreferencePath } from '@/lib/appearance.ts';
-const {active}=Astro.props as {active:'profile'|'integrations'|'team'|'mail'|'appearance'|'theme'};
+const {active}=Astro.props as {active:'profile'|'integrations'|'mail'|'appearance'|'theme'};
 const items=[
   {key:'profile',name:'Профиль',href:'/admin/profile',icon:UserRound},
   {key:'theme',name:'Моя тема',href:themePreferencePath,icon:SunMoon},
   {key:'integrations',name:'Интеграции',href:'/admin/profile?tab=integrations',icon:Plug},
   ...(Astro.locals.user?.role==='admin' ? [
     {key:'appearance',name:'Оформление',href:'/admin/appearance',icon:Palette},
-    {key:'team',name:'Команда',href:'/admin/team',icon:Users},
     {key:'mail',name:'Письма',href:'/admin/mail',icon:Mail},
   ] : []),
 ];

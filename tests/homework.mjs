@@ -86,12 +86,12 @@ try {
   await settingsFor(first).getByLabel('Доступ к заданиям').selectOption('on');
   await settingsFor(first).getByRole('button',{name:'Сохранить',exact:true}).click();
   await admin.getByText('Настройка домашних заданий сохранена.',{exact:true}).waitFor();
-  assert.equal((await admin.goto('/admin/team')).status(),200);
-  await admin.getByRole('heading',{name:'Команда',exact:true}).waitFor();
-  await admin.getByLabel('Роль',{exact:true}).selectOption('teacher');
-  await admin.getByLabel('Имя сотрудника').fill('Преподаватель '+tag);
-  await admin.getByLabel('Email сотрудника').fill(teacherEmail);
-  await admin.getByText('Выбрать курсы и группы',{exact:true}).click();
+  await admin.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:'Команда',exact:true}).click();
+  await admin.getByRole('heading',{name:'Преподаватели',exact:true}).waitFor();
+  await admin.getByRole('link',{name:'Добавить преподавателя',exact:true}).click();
+  await admin.getByRole('heading',{name:'Курсы и группы',exact:true}).waitFor();
+  await admin.getByLabel('Имя преподавателя').fill('Преподаватель '+tag);
+  await admin.getByLabel('Email преподавателя').fill(teacherEmail);
   await admin.locator('input[name=assignment][value="'+first+'"]').check();
   await admin.locator('input[name=assignment][value="'+second+'"]').check();
   await screenshot(admin,'teacher-invite');

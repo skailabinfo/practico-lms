@@ -1,6 +1,5 @@
 ---
-import { ChevronRight } from 'lucide-react';
-import SettingsNav from '@/components/SettingsNav.astro';
+import { ArrowLeft, ChevronRight, GraduationCap, UserRoundPlus } from 'lucide-react';
 import TeachingPicker from '@/components/TeachingPicker.astro';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
@@ -11,6 +10,8 @@ import { teachingOptions } from '@/server/teaching.ts';
 import { field } from '@/server/validation.ts';
 import { inaccessible, seeOther, runForm, type FormIssue } from '@/server/http.ts';
 
+if (Astro.locals.user?.role!=='admin') return inaccessible();
+const path = '/admin/team';
 let issue: FormIssue | undefined;
 let form = new FormData();
 if (Astro.request.method === 'POST') {
@@ -21,74 +22,83 @@ if (Astro.request.method === 'POST') {
     else if (action === 'resend') await resendTeamInvitation(field(form,'id'));
     else if (action === 'grant' || action === 'unassign') await changeTeachingAssignment(form,action === 'grant');
     else return inaccessible();
-    return seeOther('/admin/team?saved='+action);
+    return seeOther(path+'?saved='+action);
   },error => { issue = error; });
   if (result) return result;
   Astro.response.status = 400;
 }
+const role = field(form,'action')==='invite' ? field(form,'role') : Astro.url.searchParams.get('invite');
+const invitedRole = role==='teacher' || role==='editor' ? role : undefined;
+const isTeacher = invitedRole==='teacher';
+const title = invitedRole ? (isTeacher ? 'Добавить преподавателя' : 'Добавить редактора') : 'Команда';
 const [{rows:people},options] = await Promise.all([
   db.query<{id:string;email:string;name:string;role:'admin'|'editor'|'teacher';activated_at:Date|null;assignments:number}>(
     `SELECT u.id,u.email,u.name,u.role,u.activated_at,
        (SELECT count(*)::int FROM teaching_assignments WHERE teacher_id=u.id) AS assignments
      FROM "user" u WHERE u.role IN ('admin','editor','teacher') ORDER BY lower(u.name),u.email`,
   ),
-  teachingOptions(),
+  isTeacher ? teachingOptions() : [],
 ]);
 const names = {admin:'Администратор',editor:'Редактор',teacher:'Преподаватель'};
 const saved = Astro.url.searchParams.get('saved');
-const invitedRole = field(form,'role') || 'editor';
+const sections = [
+  {title:'Преподаватели',id:'team-teachers',people:people.filter(person=>person.role==='teacher')},
+  {title:'Администраторы и редакторы',id:'team-staff',people:people.filter(person=>person.role!=='teacher')},
+];
 ---
-<Shell title="Команда">
+<Shell {title}>
   <div class="container page">
-    <SettingsNav active="team" />
-    <header class="page-heading"><h1>Команда</h1></header>
-    <Notice message={saved === 'grant' || saved === 'unassign' ? 'Доступы обновлены.' : saved ? 'Приглашение поставлено в очередь.' : undefined} />
-    <Notice message={issue?.message} error />
-    <div class="grid-main">
-      <section class="panel stack">
-        <h2>Сотрудники</h2>
-        <ul class="list team-directory">
-          {people.map(person => <li class="toolbar">
-            <div class="stack-small">
-              <div class="actions">
-                <strong>{person.name}</strong>
-                <span class="status">{names[person.role]}</span>
-              </div>
-              <p class="meta">{person.email}</p>
-              {person.role === 'teacher' && <p class="hint">
-                {person.activated_at ? 'Аккаунт активирован' : 'Ожидает активации'} · Назначений {person.assignments}
-              </p>}
-            </div>
-            <div class="actions">
-              {person.role === 'teacher' && <a class="button quiet" href={'/admin/team/'+person.id}>
-                Настроить доступ <ChevronRight size={16} aria-hidden="true" />
-              </a>}
-              {!person.activated_at && <form method="post">
-                <input type="hidden" name="id" value={person.id} />
-                <button class="button quiet" name="action" value="resend">Повторить приглашение</button>
-              </form>}
-            </div>
-          </li>)}
-        </ul>
-      </section>
-      <form class="panel form team-invite" method="post">
-        <h2>Пригласить сотрудника</h2>
-        <div class="field">
-          <label for="team-role">Роль</label>
-          <select id="team-role" name="role">
-            <option value="teacher" selected={invitedRole === 'teacher'}>Преподаватель</option>
-            <option value="editor" selected={invitedRole === 'editor'}>Редактор</option>
-          </select>
-        </div>
-        <Field name="name" label="Имя сотрудника" max={160} required value={field(form,'name')} issue={issue} />
-        <Field name="email" label="Email сотрудника" type="email" max={254} required value={field(form,'email')} issue={issue} />
-        <details class="settings-disclosure team-invite-picker" open={form.has('assignment')}>
-          <summary>Выбрать курсы и группы</summary>
-          <p class="hint">Можно выбрать несколько групп или назначить их после приглашения.</p>
+    {invitedRole && <a class="crumb" href={path}><ArrowLeft size={16} aria-hidden="true" /> К команде</a>}
+    <header class="page-heading toolbar">
+      <h1>{title}</h1>
+      {!invitedRole && <div class="actions">
+        <a class="button" href={path+'?invite=teacher'}><GraduationCap size={17} aria-hidden="true" />Добавить преподавателя</a>
+        <a class="button quiet" href={path+'?invite=editor'}><UserRoundPlus size={17} aria-hidden="true" />Добавить редактора</a>
+      </div>}
+    </header>
+    {invitedRole ? <form class="panel form reading team-invite" method="post" action={path+'?invite='+invitedRole}>
+        <Notice message={issue?.message} error />
+        <input type="hidden" name="role" value={invitedRole} />
+        <Field name="name" label={isTeacher ? 'Имя преподавателя' : 'Имя редактора'} max={160} required value={field(form,'name')} issue={issue} />
+        <Field name="email" label={isTeacher ? 'Email преподавателя' : 'Email редактора'} type="email" max={254} required value={field(form,'email')} issue={issue} />
+        {isTeacher && <section class="stack-small team-invite-picker" aria-labelledby="team-invite-access">
+          <h2 id="team-invite-access">Курсы и группы</h2>
+          <p class="hint">Отметьте группы преподавателя. Доступы можно назначить и после приглашения.</p>
           <TeachingPicker {options} selected={form.getAll('assignment').map(String)} />
-        </details>
-        <button class="button" name="action" value="invite">Отправить приглашение</button>
-      </form>
-    </div>
+        </section>}
+        <div class="actions">
+          <button class="button" name="action" value="invite">Отправить приглашение</button>
+          <a class="button quiet" href={path}>Отмена</a>
+        </div>
+      </form> : <div class="stack">
+        <Notice message={saved === 'grant' || saved === 'unassign' ? 'Доступы обновлены.' : saved ? 'Приглашение поставлено в очередь.' : undefined} />
+        <Notice message={issue?.message} error />
+        {sections.map(section => <section class="panel stack" aria-labelledby={section.id}>
+          <h2 id={section.id}>{section.title}</h2>
+          {section.people.length ? <ul class="list team-directory">
+            {section.people.map(person => <li class="toolbar">
+              <div class="stack-small">
+                <div class="actions">
+                  <strong>{person.name}</strong>
+                  {person.role!=='teacher' && <span class="status">{names[person.role]}</span>}
+                </div>
+                <p class="meta">{person.email}</p>
+                {person.role==='teacher' && <p class="hint">
+                  {person.activated_at ? 'Аккаунт активирован' : 'Ожидает активации'} · Назначений {person.assignments}
+                </p>}
+              </div>
+              <div class="actions">
+                {person.role==='teacher' && <a class="button quiet" href={path+'/'+person.id}>
+                  Настроить доступ <ChevronRight size={16} aria-hidden="true" />
+                </a>}
+                {!person.activated_at && <form method="post" action={path}>
+                  <input type="hidden" name="id" value={person.id} />
+                  <button class="button quiet" name="action" value="resend">Повторить приглашение</button>
+                </form>}
+              </div>
+            </li>)}
+          </ul> : <p class="muted">Преподавателей пока нет.</p>}
+        </section>)}
+      </div>}
   </div>
 </Shell>

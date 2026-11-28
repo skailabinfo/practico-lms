@@ -24,10 +24,10 @@ async function addAssignments(client: PoolClient, teacher: string, assignments: 
 }
 
 export async function inviteTeamMember(form: FormData) {
-  const name = readText(form,'name','Имя сотрудника');
-  const email = readEmail(field(form,'email'));
   const role = field(form,'role') || 'editor';
-  if (!['editor','teacher'].includes(role)) throw new FieldError('Выберите роль сотрудника.','role');
+  if (role!=='editor' && role!=='teacher') throw new FieldError('Выберите роль сотрудника.','role');
+  const name = readText(form,'name',role==='teacher' ? 'Имя преподавателя' : 'Имя редактора');
+  const email = readEmail(field(form,'email'));
   const assignments = role === 'teacher' ? selectedAssignments(form) : [];
   return transaction(async connection => {
     const {rows:[created]} = await connection.query<{id:string}>(

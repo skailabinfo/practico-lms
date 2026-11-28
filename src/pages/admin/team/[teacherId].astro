@@ -10,7 +10,7 @@ import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.t
 import { field, isUuid } from '@/server/validation.ts';
 
 const {teacherId} = Astro.params;
-if (!isUuid(teacherId)) return inaccessible();
+if (Astro.locals.user?.role!=='admin' || !isUuid(teacherId)) return inaccessible();
 const {rows:[teacher]} = await db.query<{name:string;email:string;activated_at:Date|null}>(
   `SELECT name,email,activated_at FROM "user" WHERE id=$1 AND role='teacher'`,[teacherId],
 );

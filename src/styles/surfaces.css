@@ -90,6 +90,7 @@
     grid-column: 1 / -1; gap: 1px; padding: 3px;
     border: 1px solid var(--surface-edge); border-radius: var(--radius-input); background: var(--color-canvas);
   }
+  .header .header-actions nav[data-admin-nav] { grid-template-columns: repeat(5,minmax(0,1fr)); }
   .header .nav-link { flex-direction: column; min-height: 44px; justify-content: center; gap: 2px; padding: 4px 2px; font-size: clamp(.62rem,3vw,.77rem); }
 }
 @media (max-width: 505px) {

@@ -252,7 +252,7 @@ export function checkPersonalPalette(colors:Palette,mode:ThemeMode) {
 export async function saveThemePreference<K extends keyof ThemePreference>(userId:string,key:K,value:ThemePreference[K]) {
   const result = await db.query(
     `UPDATE "user" SET theme_preferences=jsonb_set(theme_preferences,ARRAY[$2]::text[],$3::jsonb)
-     WHERE id=$1 AND activated_at IS NOT NULL`,
+     WHERE id=$1 AND activated_at IS NOT NULL AND ($2='mode' OR role='admin')`,
     [userId,key,JSON.stringify(value)],
   );
   return Boolean(result.rowCount);

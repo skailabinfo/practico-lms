@@ -101,7 +101,7 @@
 .appearance-color-value {
   display: flex; align-items: center; gap: 8px; min-height: 44px;
   padding: 3px 9px 3px 4px;
-  border: 1px solid var(--surface-edge);
+  border: 1px solid var(--control-edge);
   background: var(--color-canvas); border-radius: var(--radius-input);
 }
 .appearance-color-value:focus-within { border-color: var(--color-violet); }

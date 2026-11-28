@@ -4,8 +4,7 @@
   box-shadow: inset 0 1px 0 color-mix(in srgb,var(--color-white) 16%,transparent),
     0 2px 5px -2px color-mix(in srgb,var(--color-action-hover) 35%,transparent);
 }
-.button.quiet { border-color: color-mix(in srgb,var(--color-input) 48%,var(--color-surface)); }
-.button.secondary:hover { background: color-mix(in srgb,var(--color-action) 15%,var(--color-surface)); }
+.button.quiet { border-color: var(--quiet-edge); }
 .button:disabled { box-shadow: none; }
 .notice { display: flex; align-items: flex-start; gap: 10px; }
 .notice > svg { flex: none; margin-top: .2em; }

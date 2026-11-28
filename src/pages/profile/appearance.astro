@@ -19,13 +19,14 @@ import '@/styles/appearance.css';
 const user = Astro.locals.user;
 if (!user) return inaccessible();
 const student = user.role==='student';
+const canEditPalette = user.role==='admin';
 const courseId = Astro.url.searchParams.get('course') ?? undefined;
 const course = student && isUuid(courseId) ? await studentAssignment(user.id,courseId) : undefined;
 const current = Astro.locals.themePreference ?? defaultThemePreference;
 const path = themePreferencePath+(course ? '?course='+course.id : '');
 const draft:Partial<Record<ThemeMode,Palette>> = {};
 let issue:FormIssue|undefined;
-let requestedMode = current.mode ?? 'default';
+let requestedMode:ThemeMode|'default'|null = current.mode;
 if (Astro.request.method==='POST') {
   const json = Astro.request.headers.get('accept')==='application/json';
   const result = await runForm(async()=>{
@@ -33,7 +34,7 @@ if (Astro.request.method==='POST') {
     const action = field(form,'action');
     if (action==='set-mode') {
       const mode = field(form,'mode');
-      if (mode!=='default' && !isThemeMode(mode)) throw new FieldError('Выберите светлую или темную тему.');
+      if (!isThemeMode(mode) && !(canEditPalette && mode==='default')) throw new FieldError('Выберите светлую или темную тему.');
       requestedMode = mode;
       if (!await saveThemePreference(user.id,'mode',mode==='default' ? null : mode)) return inaccessible();
       if (json) return new Response(null,{status:204});
@@ -43,7 +44,7 @@ if (Astro.request.method==='POST') {
         if (target?.origin===origin && !target.pathname.startsWith('//')) return seeOther(target.pathname+target.search+target.hash);
       }
     } else {
-      if (!['save-palette','reset-palette'].includes(action) || json) return inaccessible();
+      if (!canEditPalette || json || !['save-palette','reset-palette'].includes(action)) return inaccessible();
       const mode = field(form,'palette_mode');
       if (!isThemeMode(mode)) throw new FieldError('Выберите палитру для настройки.');
       const colors = action==='save-palette' ? draft[mode]=readPersonalPalette(form,mode) : null;
@@ -70,16 +71,17 @@ const Layout = student ? StudentLayout : Shell;
       : <a href={back} class="crumb"><ArrowLeft size={16} aria-hidden="true" /> {student ? 'К обучению' : 'К профилю'}</a>}
     <header class="page-heading">
       <h1>Моя тема</h1>
-      <p>Выберите режим и настройте цвета для своего аккаунта.</p>
+      <p>{canEditPalette ? 'Выберите режим и настройте цвета для своего аккаунта.' : 'Выберите светлую или темную тему. Выбор сохранится в вашем аккаунте.'}</p>
     </header>
     <div class="theme-preferences stack">
       <Notice message={issue?.message} error />
       {!issue && <Notice message={Astro.url.searchParams.get('saved')==='1' ? 'Настройки темы сохранены.' : undefined} />}
       <form class="panel stack" method="post" action={path}>
-        <div data-personal-mode><ThemeChoice name="mode" value={requestedMode} label="Режим темы" options={{default:'Как в кабинете',...themeModeLabels}} /></div>
+        <div data-personal-mode><ThemeChoice name="mode" value={requestedMode ?? (canEditPalette ? 'default' : palettes.defaultMode)}
+          label="Режим темы" options={canEditPalette ? {default:'Как в кабинете',...themeModeLabels} : themeModeLabels} /></div>
         <div class="actions"><button type="submit" class="button quiet" name="action" value="set-mode">Сохранить режим</button></div>
       </form>
-      {themeModes.map(mode=>{
+      {canEditPalette && themeModes.map(mode=>{
         const Icon = mode==='light' ? Sun : Moon;
         const colors = draft[mode] ?? current[mode] ?? palettes[mode];
         const prefix = 'personal_'+mode;
