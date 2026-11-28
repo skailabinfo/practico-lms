@@ -12,6 +12,7 @@ export type Assignment = {
   id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean; homework_enabled: boolean; tests_enabled: boolean;
 };
 export type CourseOption = { id: string; course_id:string; title: string; group_name: string };
+type StudentCourseChoice = { courseId: string; title: string; assignments: CourseOption[] };
 export type LessonRow = {
   id: string; position: number; title: string;
   completed_at: Date | null; visited_at: Date | null;
@@ -59,6 +60,19 @@ export async function myCourses(userId: string) {
   return (await db.query<CourseOption>(
     `SELECT a.id,a.course_id,c.title,g.name AS group_name ${authorized} WHERE ${active} ORDER BY a.created_at,a.id`, [userId],
   )).rows;
+}
+
+export async function myCourseChoices(userId: string): Promise<StudentCourseChoice[]> {
+  const assignments = await myCourses(userId);
+  return Array.from(Map.groupBy(assignments, option => option.course_id), ([courseId, options]) => ({
+    courseId, title: options[0].title, assignments: options,
+  }));
+}
+
+export function soleCourseAssignment(choices: StudentCourseChoice[], preferredId?: string) {
+  if (choices.length !== 1) return undefined;
+  const { assignments } = choices[0];
+  return assignments.find(option => option.id === preferredId) ?? assignments[0];
 }
 
 export async function studentAssignment(userId: string, assignmentId: string, connection?: PoolClient) {

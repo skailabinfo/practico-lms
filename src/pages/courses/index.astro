@@ -4,24 +4,25 @@ import StudentLayout from '@/layouts/StudentLayout.astro';
 import { supportEmail } from '@/server/config.ts';
 import { getCourseAppearances, getPlatformAppearance } from '@/server/appearance.ts';
 import { assetUrl, coverVariables } from '@/lib/appearance.ts';
-import { myCourses } from '@/server/student.ts';
+import { myCourseChoices, soleCourseAssignment } from '@/server/student.ts';
 
-const courses = await myCourses(Astro.locals.user!.id);
-if (courses.length === 1) return Astro.redirect(`/courses/${courses[0].id}`);
+const courses = await myCourseChoices(Astro.locals.user!.id);
+const only = soleCourseAssignment(courses);
+if (only) return Astro.redirect('/courses/'+only.id);
 const platform = Astro.locals.appearance ??= await getPlatformAppearance();
-const custom = await getCourseAppearances(courses.map(course=>course.course_id));
+const custom = await getCourseAppearances(courses.map(course=>course.courseId));
 ---
 <StudentLayout title="Обучение" section={courses.length ? 'Выбор курса' : 'Программа'}>
   <div class="container page">
     {courses.length > 0 ? <section class="stack course-picker">
       <header class="page-heading"><h1>Выберите курс</h1></header>
       <ul class="course-picker-list">{courses.map(course=>{
-        const override = custom.get(course.course_id);
+        const override = custom.get(course.courseId);
         const cover = override?.theme.cover ?? platform.theme.cover;
         const image = assetUrl(override?.theme.cover ? override.image : platform.assets.cover);
-        return <li><a class="course-choice" href={'/courses/'+course.id}>
+        return <li><a class="course-choice" href={'/courses/'+course.assignments[0].id}>
           <span class="course-choice-art" style={coverVariables(cover,image)} aria-hidden="true"></span>
-          <span class="course-choice-description"><strong>{course.title}</strong><small>{course.group_name}</small></span>
+          <span class="course-choice-description"><strong>{course.title}</strong><small>{course.assignments.map(option=>option.group_name).join(' · ')}</small></span>
           <ChevronRight size={18} aria-hidden="true" />
         </a></li>;
       })}</ul>

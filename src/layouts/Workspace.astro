@@ -6,10 +6,10 @@ import type { StudentNavigation } from '@/lib/student-appearance.ts';
 import '@/styles/student.css';
 
 interface Props {
-  home:string; section:string; area:string; logo:string; defaultBrand:boolean; brandName:string;
+  home:string; section:string; area:string; areaHref?:string; logo:string; defaultBrand:boolean; brandName:string;
   staff?:boolean; navigation?:StudentNavigation;
 }
-const {home,section,area,logo,defaultBrand,brandName,staff=false,navigation} = Astro.props;
+const {home,section,area,areaHref,logo,defaultBrand,brandName,staff=false,navigation} = Astro.props;
 const user = Astro.locals.user!;
 const name = user.name.trim() || user.email;
 const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('ru');
@@ -23,7 +23,7 @@ const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).
     <div class="study-body">
       <header class="study-bar">
         <button class="study-menu-button" type="button" popovertarget="study-menu" aria-controls="study-menu" aria-label="Открыть навигацию"><Menu size={20} aria-hidden="true" /></button>
-        <div class="study-location"><GraduationCap size={19} aria-hidden="true" /><span>{area}</span><span aria-hidden="true">/</span><strong>{section}</strong></div>
+        <div class="study-location"><GraduationCap size={19} aria-hidden="true" /><span>{areaHref ? <a class="study-courses-link" href={areaHref}>{area}</a> : area}</span><span aria-hidden="true">/</span><strong>{section}</strong></div>
         <ThemeToggle />
         <button class="study-account" type="button" popovertarget="study-account" aria-controls="study-account" aria-label="Меню профиля">
           <span class="study-avatar" aria-hidden="true">{initials}</span><span>{name}</span><ChevronDown size={15} aria-hidden="true" />

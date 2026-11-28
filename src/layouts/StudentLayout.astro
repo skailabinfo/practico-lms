@@ -22,10 +22,11 @@ const [courses, lessons, meetings, homework, courseAppearance] = course ? await 
   Astro.props.appearance ?? getCourseAppearances([course.course_id]).then(appearances=>appearances.get(course.course_id)),
 ]) : [[], [], [], [], undefined];
 const navigation = courseAppearance?.theme.navigation ?? platform.theme.navigation;
-const coursePath = course ? `/courses/${course.id}` : '/courses';
+const hasOtherCourses = course && courses.some(option => option.course_id !== course.course_id);
+const home = course && !hasOtherCourses ? `/courses/${course.id}` : '/courses';
 ---
 <Shell {title} {courseAppearance}>
-  <Workspace slot="workspace" home={coursePath} {section} area="Обучение" {navigation} {logo}
+  <Workspace slot="workspace" {home} {section} area={hasOtherCourses ? 'Мои курсы' : 'Обучение'} areaHref={hasOtherCourses ? home : undefined} {navigation} {logo}
     brandName={platform.theme.name} defaultBrand={!platform.assets.logo}>
     <StudentNav slot="navigation" {course} {courses} {navigation} {lessons} {currentLessonId} {selected} {meetings} {workshopId} {homework} />
     <Fragment slot="account">

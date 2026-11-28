@@ -4,12 +4,12 @@ import McpSettings from '@/components/McpSettings.astro';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import { studyScope } from '@/server/auth.ts';
 import { mcpConnections } from '@/server/oauth-form.ts';
-import { myCourses, studentAssignment } from '@/server/student.ts';
+import { myCourseChoices, soleCourseAssignment, studentAssignment } from '@/server/student.ts';
 import { isUuid } from '@/server/validation.ts';
 
 const userId=Astro.locals.user!.id;
 const requested=Astro.url.searchParams.get('course') ?? undefined;
-const assignmentId=isUuid(requested)?requested:(await myCourses(userId))[0]?.id;
+const assignmentId=isUuid(requested) ? requested : soleCourseAssignment(await myCourseChoices(userId))?.id;
 const [course,connections]=await Promise.all([
   assignmentId?studentAssignment(userId,assignmentId):undefined,mcpConnections(userId,studyScope),
 ]);

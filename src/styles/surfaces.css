@@ -36,6 +36,7 @@
 .access-form .field input, .access-content .access-submit {
   min-height: calc(var(--ui-control) + 6px); border-radius: var(--radius-input);
 }
+.study-courses-link { color: var(--color-action); font-weight: 630; text-underline-offset: .2em; }
 .course-picker { max-width: 850px; margin-inline: auto; }
 .course-picker .page-heading { margin-bottom: 4px; }
 .course-picker-list { display: grid; gap: 12px; }

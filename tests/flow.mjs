@@ -1184,14 +1184,15 @@ try {
   await open(admin,groupA);
   await addMember(admin,'Олег Миронов',emailB,1);
   await open(other,'/courses');
-  await other.getByRole('heading',{name:'Выберите курс'}).waitFor();
-  assert.equal(await other.locator('.course-choice').count(),2);
-  await other.locator(`.course-choice[href="${programA}"]`).click();
+  await other.getByRole('heading',{name:'Программа курса',exact:true}).waitFor();
   assert.equal(new URL(other.url()).pathname,programA);
   const courseSwitcher = other.locator('.study-sidebar .course-switcher');
+  assert.match(await courseSwitcher.locator('summary').getAttribute('aria-label'),/Сменить группу/);
   await courseSwitcher.locator('summary').click();
   assert.equal(await courseSwitcher.getByRole('link').count(),2);
   await courseSwitcher.locator(`a[href="/courses/${assignmentB}"]`).click();
+  assert.equal(new URL(other.url()).pathname,`/courses/${assignmentB}`);
+  await open(other,'/login?next='+encodeURIComponent('/courses/'+assignmentB));
   assert.equal(new URL(other.url()).pathname,`/courses/${assignmentB}`);
   const availableSlots = [];
   for (const hour of ['09','10']) {

@@ -25,8 +25,8 @@ const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROM
 const page=()=>browser.newPage({baseURL:base,viewport:{width:1280,height:850}});
 const [admin,teacher,student,peer]=await Promise.all([page(),page(),page(),page()]);
 for (const target of [admin,teacher,student,peer]) target.setDefaultTimeout(8000);
-async function login(target,email,secret) {
-  await target.goto('/login');
+async function login(target,email,secret,path='/login') {
+  await target.goto(path);
   await target.getByLabel('Email',{exact:true}).fill(email);
   await target.getByLabel('Пароль',{exact:true}).fill(secret);
   await target.getByRole('button',{name:'Войти',exact:true}).click();
@@ -121,17 +121,26 @@ try {
   const taskId=teacherPath.split('/').pop();
   const assignmentPath='/courses/'+first+'/homework';
   const taskPath=assignmentPath+'/'+taskId;
-  await login(student,emailFor(studentId),password);
+  await login(student,emailFor(studentId),password,firstProgram);
   await student.getByRole('heading',{name:'Выберите курс'}).waitFor();
+  assert.equal(new URL(student.url()).pathname,'/courses');
   assert.equal(await student.locator('.course-choice').count(),2);
+  await screenshot(student,'course-picker');
+  await student.getByRole('link',{name:'AI-помощник',exact:true}).click();
+  assert.equal(await student.locator('.course-switcher').count(),0);
+  await student.getByRole('link',{name:'К обучению'}).click();
+  await student.locator('a.course-choice[href="/courses/'+second+'"]').click();
+  assert.equal(new URL(student.url()).pathname,'/courses/'+second);
+  await student.getByRole('link',{name:'Мои курсы',exact:true}).click();
+  await student.getByRole('heading',{name:'Выберите курс'}).waitFor();
   await student.locator('a.course-choice[href="/courses/'+first+'"]').click();
   await student.locator('.study-sidebar').getByRole('link',{name:'Домашние задания'}).click();
   await student.getByRole('link',{name:/План проекта/}).click();
   assert.equal(new URL(student.url()).pathname,taskPath);
   assert.equal((await student.request.get('/courses/'+second+'/homework/'+taskId)).status(),404);
   assert.equal((await teacher.request.get('/teacher/'+other+'/'+taskId)).status(),404);
-  await login(peer,emailFor(peerId),password);
-  await peer.goto(taskPath);
+  await login(peer,emailFor(peerId),password,taskPath);
+  assert.equal(new URL(peer.url()).pathname,taskPath);
   const revision=await student.locator('input[name=revision]').inputValue();
   const sendAnswer=(form)=>student.request.post(taskPath,{multipart:form,headers:{origin:base},maxRedirects:0});
   const tooLarge=await sendAnswer({revision,previous:'',files:{name:'big.dat',mimeType:'application/octet-stream',buffer:Buffer.alloc(10*1024*1024+1)}});
@@ -183,6 +192,14 @@ try {
   const sharedPath = firstProgram+'/homework/'+sharedId;
   const parallelPath = parallelProgram+'/homework/'+sharedId;
   await db.query('INSERT INTO group_memberships(user_id,group_id) VALUES ($1,$2)',[studentId,groupB]);
+  await student.goto('/');
+  await student.getByRole('heading',{name:'Выберите курс'}).waitFor();
+  assert.equal(await student.locator('.course-choice').count(),2);
+  const groupedCourse=student.locator('.course-choice').filter({hasText:'Практика '+tag});
+  assert.ok((await groupedCourse.innerText()).includes('Группа '+tag));
+  assert.ok((await groupedCourse.innerText()).includes('Параллельная '+tag));
+  assert.ok(await student.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await screenshot(student,'course-picker-mobile');
   await student.setViewportSize({width:1280,height:900});
   await student.goto(firstProgram);
   const sidebar = student.locator('.study-sidebar');

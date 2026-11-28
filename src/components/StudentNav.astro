@@ -21,6 +21,7 @@ interface Props {
 }
 const { course, courses, navigation, lessons = [], currentLessonId, selected, meetings = [], workshopId, homework = [] } = Astro.props;
 const currentOption = courses.find(option => option.id === course?.id);
+const onlyGroups = currentOption && courses.every(option => option.course_id === currentOption.course_id);
 const sameTitle = currentOption && courses.some(option => option.id !== currentOption.id && option.title === currentOption.title);
 const icons = {video:CirclePlay, notes:BookOpenText, quiz:ListChecks};
 const byLesson = Map.groupBy(meetings, meeting => meeting.lesson_id);
@@ -53,11 +54,11 @@ const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
 </nav>}
 {course && <nav class="study-nav" aria-label="Основная навигация">
   {courses.length > 1 && <details class="course-switcher">
-    <summary class="study-context" aria-label={`Сменить курс. Текущий курс: ${course.title}${sameTitle ? ', '+currentOption.group_name : ''}`}>
+    <summary class="study-context" aria-label={onlyGroups ? 'Сменить группу. Текущая группа: '+currentOption.group_name : `Сменить курс. Текущий курс: ${course.title}${sameTitle ? ', '+currentOption.group_name : ''}`}>
       <span>{course.title}{sameTitle && <small>{currentOption.group_name}</small>}</span><ChevronDown size={15} aria-hidden="true" /></summary>
     <ul>{courses.map(option => <li><a class="study-link" href={`/courses/${option.id}`}>
-      <span>{option.title}{courses.some(other => other.id !== option.id && other.title === option.title) && <small>{option.group_name}</small>}</span>
-      {course.id === option.id && <Check size={14} aria-label="Текущий курс" />}
+      <span>{onlyGroups ? option.group_name : option.title}{!onlyGroups && courses.some(other => other.id !== option.id && other.title === option.title) && <small>{option.group_name}</small>}</span>
+      {course.id === option.id && <Check size={14} aria-label={onlyGroups ? 'Текущая группа' : 'Текущий курс'} />}
     </a></li>)}</ul>
   </details>}
   <ul class="study-destinations">

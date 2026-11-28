@@ -148,8 +148,13 @@ try {
   assert.equal(await invitations(),1);
 
   await student.goto(await invitationLink());
+  const extra=await db.query("INSERT INTO courses(title,status) VALUES ($1,'published') RETURNING id",['Дополнительный курс '+tag]);
+  await db.query("INSERT INTO course_assignments(course_id,group_id,status) VALUES ($1,$2,'active')",[extra.rows[0].id,groupId]);
   await student.getByLabel('Новый пароль',{exact:true}).fill(password);
   await student.getByRole('button',{name:'Активировать аккаунт'}).click();
+  await student.getByRole('heading',{name:'Выберите курс'}).waitFor();
+  assert.equal(await student.locator('.course-choice').count(),2);
+  await student.locator('.course-choice[href="/courses/'+assignmentId+'"]').click();
   await student.getByRole('heading',{name:courseName,exact:true}).waitFor();
   assert.equal(new URL(student.url()).pathname,'/courses/'+assignmentId);
 
@@ -167,6 +172,8 @@ try {
   await revokeMember(groupId,studentId);
   assert.equal((await send(replacement.secret,setup)).status,200);
   assert.ok((await db.query('SELECT revoked_at FROM group_memberships WHERE group_id=$1 AND user_id=$2',[groupId,studentId])).rows[0].revoked_at);
+  await student.goto('/');
+  await student.getByRole('heading',{name:'Курс пока не назначен'}).waitFor();
 
   const pending=await issuedKey('Новый поток',pendingGroup,0);
   const waiting=await send(pending.secret,setup);
@@ -176,6 +183,8 @@ try {
   assert.equal(waitReceipt.courseAvailable,false);
   assert.equal(waitReceipt.groupId,pendingGroup);
   await activateAssignment(pendingGroup,pendingAssignment);
+  await student.goto('/');
+  assert.equal(new URL(student.url()).pathname,'/courses/'+pendingAssignment);
   assert.equal((await db.query("SELECT count(*)::int AS count FROM email_outbox WHERE user_id=$1 AND assignment_id=$2 AND kind='course'",[studentId,pendingAssignment])).rows[0].count,1);
 
   await admin.goto(settings);
