@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { db } from './db.ts';
 import { FieldError } from './validation.ts';
+import { themePreferencePath } from '../lib/appearance.ts';
 
 export function safeTarget(target: string | null | undefined) {
+  if (target===themePreferencePath) return target;
   const student = /^\/courses(?:\/[a-f0-9-]+(?:\/calendar|\/consultations|\/feedback|\/(?:homework|tests)(?:\/[a-f0-9-]+)?|\/(?:lessons|workshops)\/[a-f0-9-]+)?)?$/i;
   const review = /^\/admin\/courses\/[a-f0-9-]+\/lessons\/[a-f0-9-]+\/preview$/i;
   const participant = /^\/admin\/participants(?:\/[a-f0-9-]{36}(?:\?(?:group|selected)=[a-f0-9-]{36})?)?$/i;

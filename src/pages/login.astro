@@ -8,8 +8,10 @@ import { signIn, isStaff, homeFor, type Identity } from '@/server/auth.ts';
 import { db } from '@/server/db.ts';
 import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
 import { field, normalizeEmail, readEmail } from '@/server/validation.ts';
+import { themePreferencePath } from '@/lib/appearance.ts';
 
 function destination(user: Identity | null,target: string) {
+  if (user && target===themePreferencePath) return target;
   if (target.startsWith('/homework-files/') && (user?.role === 'teacher' || user?.role === 'student')) return target;
   if (target.startsWith('/manage-tests/') && (user?.role === 'teacher' || user?.role === 'admin')) return target;
   if (user?.role === 'teacher') return target.startsWith('/teacher') ? target : homeFor(user);

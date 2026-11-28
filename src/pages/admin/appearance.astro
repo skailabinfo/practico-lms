@@ -6,6 +6,7 @@ import { getPlatformAppearance, readPlatformTheme, savePlatformAppearance } from
 import { readLimitedForm } from '@/server/forms.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { field } from '@/server/validation.ts';
+import { isThemeMode } from '@/lib/appearance.ts';
 
 if (Astro.locals.user?.role !== 'admin') return inaccessible();
 const path = '/admin/appearance';
@@ -18,7 +19,10 @@ if (Astro.request.method==='POST') {
     const theme = readPlatformTheme(form,platform.theme);
     draft = {...platform,theme,revision:field(form,'revision')};
     await savePlatformAppearance(theme,form);
-    return seeOther(path+'?saved=1');
+    const query = new URLSearchParams({saved:'1',area:field(form,'edit_area')==='staff' ? 'staff' : 'student'});
+    const mode = field(form,'edit_mode');
+    if (isThemeMode(mode)) query.set('mode',mode);
+    return seeOther(path+'?'+query);
   },error=>{issue=error;});
   if (response) return response;
   Astro.response.status = issue?.field==='revision' ? 409 : 400;
@@ -29,7 +33,7 @@ if (Astro.request.method==='POST') {
     <SettingsNav active="appearance" />
     <header class="page-heading">
       <h1>Оформление</h1>
-      <p>Настройте цвета, меню участника, страницу входа и обложки курсов.</p>
+      <p>Настройте темы кабинетов, меню участника, страницу входа и обложки курсов.</p>
     </header>
     <AppearanceEditor platform={draft} {issue} {path} saved={Astro.url.searchParams.get('saved')==='1' && !issue} />
   </div>

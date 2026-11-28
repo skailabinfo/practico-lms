@@ -70,8 +70,9 @@
 }
 .study-location, .study-account { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .study-location { color: var(--color-muted); font-size: .8125rem; }
-.study-location strong { color: var(--color-ink); font-weight: 630; }
-.study-account { margin-left: auto; min-height: 44px; max-width: 45%; border-radius: var(--radius-input); padding: 4px 8px; font-size: .8125rem; font-weight: 650; }
+.study-location strong { color: var(--color-ink); font-weight: 630; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.study-bar .theme-toggle { margin-inline-start: auto; }
+.study-account { min-height: 44px; max-width: 45%; border-radius: var(--radius-input); padding: 4px 8px; font-size: .8125rem; font-weight: 650; }
 .study-account span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .study-account:hover, .study-account-panel :is(a,button):hover { background: var(--color-canvas); }
 .study-avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; background: var(--color-blue-soft); color: var(--color-action); }

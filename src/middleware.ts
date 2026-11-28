@@ -3,6 +3,8 @@ import { auth, isStaff, contentScope, mailScope, appearanceScope, mcpResource, s
 import { origin } from './server/config.ts';
 import { db } from './server/db.ts';
 import { inaccessible } from './server/http.ts';
+import { themePreferencePath } from './lib/appearance.ts';
+import { readThemePreferences } from './server/appearance.ts';
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { request, url, locals } = context;
@@ -14,6 +16,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const brandingAsset = url.pathname.startsWith('/appearance-assets/');
   const attachment = url.pathname.startsWith('/homework-files/');
   const student = url.pathname === '/courses' || url.pathname.startsWith('/courses/');
+  const themeProfile = url.pathname===themePreferencePath || url.pathname===themePreferencePath+'/';
   if (['GET','HEAD'].includes(request.method)) {
     if (url.pathname==='/.well-known/oauth-authorization-server/api/auth') return auth.handler(request);
     const metadata='/.well-known/oauth-protected-resource';
@@ -30,7 +33,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   const machineEndpoint = ['/api/v1/enrollments', '/api/v1/enrollments/', '/mcp', '/mcp/student', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
   const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
-  const protectedPage = admin || student || teacher || attachment || testManagement;
+  const protectedPage = admin || student || teacher || attachment || testManagement || themeProfile;
   const needsSession = protectedPage || brandingAsset || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
   const allowedOrigin = request.headers.get('origin') === origin;
   let response: Response;
@@ -39,14 +42,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (needsSession && request.headers.has('cookie')) {
       const session = await auth.api.getSession({ headers:request.headers });
       if (session) {
-        const { rows: [user] } = await db.query<Identity>(
-          'SELECT id,name,email,role FROM "user" WHERE id=$1 AND activated_at IS NOT NULL', [session.user.id],
+        const { rows: [user] } = await db.query<Identity & {theme_preferences:unknown}>(
+          'SELECT id,name,email,role,theme_preferences FROM "user" WHERE id=$1 AND activated_at IS NOT NULL', [session.user.id],
         );
-        locals.user = user ?? null;
+        if (user) {
+          const {theme_preferences,...identity} = user;
+          locals.user = identity;
+          locals.themePreference = readThemePreferences(theme_preferences);
+        }
       }
     }
     if (protectedPage && !locals.user) {
       let destination=url.pathname==='/admin/profile' && url.searchParams.get('tab')==='integrations' ? '/admin/profile?tab=integrations' : url.pathname;
+      if (themeProfile) destination = themePreferencePath;
       if (url.pathname.startsWith('/admin/participants/')) {
         const key=url.searchParams.has('group')?'group':'selected';
         const groupId=url.searchParams.get(key);

@@ -1,0 +1,104 @@
+---
+import { ArrowLeft, ChevronDown, Moon, Sun } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import Notice from '@/components/Notice.astro';
+import PaletteFields from '@/components/PaletteFields.astro';
+import SettingsNav from '@/components/SettingsNav.astro';
+import ThemeChoice from '@/components/ThemeChoice.astro';
+import { getPlatformAppearance, readPersonalPalette, checkPersonalPalette, saveThemePreference } from '@/server/appearance.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { studentAssignment } from '@/server/student.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { origin } from '@/server/config.ts';
+import { FieldError, field, isUuid } from '@/server/validation.ts';
+import { defaultThemePreference, isThemeMode, themeArea, themeModeLabels, themeModes, themePreferencePath, themeVariants,
+  type Palette, type ThemeMode } from '@/lib/appearance.ts';
+import '@/styles/appearance.css';
+
+const user = Astro.locals.user;
+if (!user) return inaccessible();
+const student = user.role==='student';
+const courseId = Astro.url.searchParams.get('course') ?? undefined;
+const course = student && isUuid(courseId) ? await studentAssignment(user.id,courseId) : undefined;
+const current = Astro.locals.themePreference ?? defaultThemePreference;
+const path = themePreferencePath+(course ? '?course='+course.id : '');
+const draft:Partial<Record<ThemeMode,Palette>> = {};
+let issue:FormIssue|undefined;
+let requestedMode = current.mode ?? 'default';
+if (Astro.request.method==='POST') {
+  const json = Astro.request.headers.get('accept')==='application/json';
+  const result = await runForm(async()=>{
+    const form = await readLimitedForm(Astro.request,8192,'Проверьте параметры оформления.');
+    const action = field(form,'action');
+    if (action==='set-mode') {
+      const mode = field(form,'mode');
+      if (mode!=='default' && !isThemeMode(mode)) throw new FieldError('Выберите светлую или темную тему.');
+      requestedMode = mode;
+      if (!await saveThemePreference(user.id,'mode',mode==='default' ? null : mode)) return inaccessible();
+      if (json) return new Response(null,{status:204});
+      const returnTo = field(form,'return_to');
+      if (returnTo.startsWith('/')) {
+        const target = URL.parse(returnTo,origin);
+        if (target?.origin===origin && !target.pathname.startsWith('//')) return seeOther(target.pathname+target.search+target.hash);
+      }
+    } else {
+      if (!['save-palette','reset-palette'].includes(action) || json) return inaccessible();
+      const mode = field(form,'palette_mode');
+      if (!isThemeMode(mode)) throw new FieldError('Выберите палитру для настройки.');
+      const colors = action==='save-palette' ? draft[mode]=readPersonalPalette(form,mode) : null;
+      if (colors) checkPersonalPalette(colors,mode);
+      if (!await saveThemePreference(user.id,mode,colors)) return inaccessible();
+    }
+    const saved = new URL(path,origin);
+    saved.searchParams.set('saved','1');
+    return seeOther(saved.pathname+saved.search);
+  },error=>{issue=error;});
+  if (result) return result;
+  if (json) return Response.json({error:issue?.message},{status:400});
+  Astro.response.status=400;
+}
+const platform = Astro.locals.appearance ??= await getPlatformAppearance();
+const palettes = themeVariants(platform.theme,themeArea(user.role));
+const back = student ? course ? '/courses/'+course.id : '/courses' : user.role==='teacher' ? '/teacher/profile' : '/admin/profile';
+const Layout = student ? StudentLayout : Shell;
+---
+<Layout title="Моя тема" section="Профиль" {course}>
+  <div class="container page settings-page">
+    {user.role==='admin' || user.role==='editor'
+      ? <SettingsNav active="theme" />
+      : <a href={back} class="crumb"><ArrowLeft size={16} aria-hidden="true" /> {student ? 'К обучению' : 'К профилю'}</a>}
+    <header class="page-heading">
+      <h1>Моя тема</h1>
+      <p>Выберите режим и настройте цвета для своего аккаунта.</p>
+    </header>
+    <div class="theme-preferences stack">
+      <Notice message={issue?.message} error />
+      {!issue && <Notice message={Astro.url.searchParams.get('saved')==='1' ? 'Настройки темы сохранены.' : undefined} />}
+      <form class="panel stack" method="post" action={path}>
+        <div data-personal-mode><ThemeChoice name="mode" value={requestedMode} label="Режим темы" options={{default:'Как в кабинете',...themeModeLabels}} /></div>
+        <div class="actions"><button type="submit" class="button quiet" name="action" value="set-mode">Сохранить режим</button></div>
+      </form>
+      {themeModes.map(mode=>{
+        const Icon = mode==='light' ? Sun : Moon;
+        const colors = draft[mode] ?? current[mode] ?? palettes[mode];
+        const prefix = 'personal_'+mode;
+        return <details class="panel personal-palette" data-personal-palette={mode} open={issue?.field?.startsWith(prefix)}>
+          <summary>
+            <span class="appearance-symbol"><Icon size={20} aria-hidden="true" /></span>
+            <span class="personal-palette-name"><strong>{themeModeLabels[mode]} палитра</strong><small>{current[mode] ? 'Свои цвета' : 'Цвета кабинета'}</small></span>
+            <ChevronDown size={17} className="personal-palette-arrow" aria-hidden="true" />
+          </summary>
+          <form method="post" action={path} class="stack-small">
+            <input type="hidden" name="palette_mode" value={mode} />
+            <PaletteFields {prefix} {mode} {colors} {issue} sample />
+            <div class="actions">
+              <button class="button" type="submit" name="action" value="save-palette">Сохранить палитру</button>
+              {current[mode] && <button class="button quiet" type="submit" name="action" value="reset-palette">Вернуть цвета кабинета</button>}
+            </div>
+          </form>
+        </details>;
+      })}
+    </div>
+  </div>
+</Layout>

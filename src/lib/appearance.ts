@@ -7,6 +7,18 @@ export const paletteLabels = {
   text:'Основной текст', muted:'Вторичный текст', border:'Границы полей', focus:'Фокус клавиатуры',
 };
 export type Palette = Record<keyof typeof paletteLabels,string>;
+export const paletteKeys = Object.keys(paletteLabels) as (keyof Palette)[];
+export const themeModes = ['light','dark'] as const;
+export const themeAreas = ['student','staff'] as const;
+export const themeModeLabels = {light:'Светлая',dark:'Темная'} as const;
+export const themeAreaLabels = {student:'Кабинет участника',staff:'Админка'} as const;
+export type ThemeMode = typeof themeModes[number];
+export type ThemeArea = typeof themeAreas[number];
+export type ThemeVariants = Record<ThemeMode,Palette> & {defaultMode:ThemeMode};
+export type ThemePalettes = Record<ThemeArea,ThemeVariants>;
+export type ThemePreference = Record<ThemeMode,Palette|null> & {mode:ThemeMode|null};
+export const defaultThemePreference:ThemePreference = {mode:null,light:null,dark:null};
+export const themePreferencePath = '/profile/appearance';
 
 export const palettes = {
   practico: {name:'Practico',colors:{accent:'#005fcc',canvas:'#f4f7fc',surface:'#ffffff',navigation:'#ffffff',text:'#182332',muted:'#566275',border:'#8c98a9',focus:'#5243c3'}},
@@ -23,6 +35,7 @@ export type AppearanceTheme = {
   name:string; palette:Palette; density:keyof typeof densityLabels; radius:number; fontSize:number; width:number;
   sidebar:number; motion:boolean; cover:CoverSettings; showLoginArt:boolean; logoPlate:boolean;
   navigation:StudentNavigation; studentHome:StudentHome;
+  themes?:ThemePalettes;
 };
 export type CourseTheme = {
   accent:string|null; cover:CoverSettings|null; navigation:StudentNavigation|null; studentHome:StudentHome|null;
@@ -72,24 +85,42 @@ export function foreground(color: string) {
 export function isDark(palette: Palette) {
   return foreground(palette.surface)==='#ffffff';
 }
+export const paletteMode = (palette:Palette):ThemeMode => isDark(palette) ? 'dark' : 'light';
+export const isThemeMode = (value:string|null):value is ThemeMode => value==='light' || value==='dark';
+export function themeVariants(theme:AppearanceTheme,area:ThemeArea):ThemeVariants {
+  if (theme.themes) return theme.themes[area];
+  const defaultMode = paletteMode(theme.palette);
+  return {
+    light:defaultMode==='light' ? theme.palette : palettes.practico.colors,
+    dark:defaultMode==='dark' ? theme.palette : palettes.night.colors,
+    defaultMode,
+  };
+}
+export const themeArea = (role:string|undefined):ThemeArea => !role || role==='student' ? 'student' : 'staff';
+export const palettePrefix = (area:ThemeArea,mode:ThemeMode) => 'color_'+area+'_'+mode;
 export function insufficientText(palette: Palette) {
   const surfaces = [palette.canvas,palette.surface,palette.navigation];
   if (!surfaces.every(surface=>contrast(palette.text,surface)>=4.5)) return 'text';
   if (!surfaces.every(surface=>contrast(palette.muted,surface)>=4.5)) return 'muted';
   return null;
 }
+export function paletteIssue(palette:Palette,mode?:ThemeMode) {
+  const poor = insufficientText(palette);
+  if (poor) return {color:poor,message:paletteLabels[poor]+'. Выберите цвет, который контрастирует с фоном кабинета, карточек и меню.'};
+  if (mode && paletteMode(palette)!==mode) return {
+    color:'surface',message:mode==='dark' ? 'Для темной темы выберите темный фон карточек и полей.' : 'Для светлой темы выберите светлый фон карточек и полей.',
+  };
+}
 const density = {
   compact:{gap:16,pad:20,control:44,section:24},
   standard:{gap:22,pad:28,control:46,section:32},
   roomy:{gap:28,pad:34,control:50,section:42},
 };
-export function themeVariables(theme: AppearanceTheme) {
-  const p = theme.palette;
+export function paletteVariables(p: Palette) {
   const surfaces = [p.surface,p.canvas,p.navigation];
   const isNight = isDark(p);
   const softAccent = mix(p.surface,p.accent,isNight ? .17 : .10);
   const onAction = foreground(p.accent);
-  const sizes = density[theme.density];
   return {
     '--color-brand': p.accent===defaultTheme.palette.accent ? '#0080ff' : p.accent,
     '--color-action':readable(p.accent,[...surfaces,softAccent],p.text),
@@ -110,6 +141,11 @@ export function themeVariables(theme: AppearanceTheme) {
     '--color-green-soft':mix(p.surface,'#2ca965',isNight ? .22 : .105),
     '--color-orange':readable(isNight ? '#ffab7c' : '#bb3711',surfaces,p.text),
     '--color-orange-soft':mix(p.surface,'#fb713f',isNight ? .19 : .105),
+  };
+}
+export function layoutVariables(theme: AppearanceTheme) {
+  const sizes = density[theme.density];
+  return {
     '--radius-panel':theme.radius+'px',
     '--radius-input':Math.max(7,Math.round(theme.radius*.5))+'px',
     '--radius-button':Math.max(7,Math.round(theme.radius*.55))+'px',
@@ -121,6 +157,9 @@ export function themeVariables(theme: AppearanceTheme) {
     '--ui-control':sizes.control+'px',
     '--ui-section':sizes.section+'px',
   };
+}
+export function themeVariables(theme:AppearanceTheme) {
+  return {...paletteVariables(theme.palette),...layoutVariables(theme)};
 }
 export function coverVariables(cover: CoverSettings,image?: string) {
   const solid = cover.mode==='solid';

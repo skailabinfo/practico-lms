@@ -10,7 +10,8 @@ import { origin } from './config.ts';
 import { toolResult } from './mcp-result.ts';
 import { FieldError } from './validation.ts';
 import {
-  appearanceRanges, coverModes, coverPositions, defaultTheme, densityLabels, palettes, resolveCourseTheme,
+  appearanceRanges, coverModes, coverPositions, defaultTheme, densityLabels, paletteMode, palettes, resolveCourseTheme,
+  themeAreas, themeAreaLabels, themeModeLabels, themeModes, themeVariants, type ThemeVariants,
   type AppearanceTheme, type CourseTheme,
 } from '../lib/appearance.ts';
 import {
@@ -30,9 +31,13 @@ const navigationPatch = navigationOptions.partial().extend({
     .describe('Изменения пунктов по id. visible меняет видимость в меню, icon=none убирает иконку.'),
 });
 const homePatch = studentHomeConfig.partial();
-const platformPatch = platformConfig.omit({cover:true,palette:true,navigation:true,studentHome:true,logoPlate:true}).partial().extend({
-  preset:z.enum(['practico','sand','forest','night']).optional().describe('Заменяет палитру перед применением palette.'),
-  palette:platformConfig.shape.palette.partial().optional(),
+const palettePatch = platformConfig.shape.palette.partial();
+const variantsPatch = z.strictObject({defaultMode:z.enum(themeModes),light:palettePatch,dark:palettePatch}).partial();
+const platformPatch = platformConfig.omit({cover:true,palette:true,navigation:true,studentHome:true,logoPlate:true,themes:true}).partial().extend({
+  preset:z.enum(['practico','sand','forest','night']).optional().describe('Выбирает готовую палитру. При раздельных настройках относится к кабинету участника.'),
+  palette:palettePatch.optional().describe('Обновляет обычную палитру. При раздельных настройках меняет тему по умолчанию в кабинете участника.'),
+  themes:z.strictObject({student:variantsPatch,staff:variantsPatch}).partial().optional()
+    .describe('Раздельные темы. student для кабинета участника, staff для управления. light и dark принимают отдельные правки цветов, defaultMode задает режим кабинета.'),
   cover:coverPatch.optional(),
   logoPlate:z.boolean().optional(),
   navigation:navigationPatch.optional(),
@@ -50,10 +55,15 @@ const maxImageBase64 = Math.ceil(maxImageBytes/3)*4;
 export const appearanceRequestLimit = maxImageBase64 + 128*1024;
 const options = {
   defaults:defaultTheme,palettes, dimensions:appearanceRanges, densities:densityLabels, covers:{modes:coverModes,positions:coverPositions},
+  themes:{areas:themeAreaLabels,modes:themeModeLabels,defaults:{student:themeVariants(defaultTheme,'student'),staff:themeVariants(defaultTheme,'staff')}},
   navigation:{items:menuLabels,icons:menuIcons,positions:menuPositions,styles:menuStyles,densities:menuDensities,homeworkPlacements},
   studentHome:{layouts:homeLayouts,blocks:homeLabels},
   images:{formats:['PNG','JPEG','WebP'],slots:appearanceSlots,encoding:'base64'},
 };
+
+function patchVariants(base:ThemeVariants,changes:z.infer<typeof variantsPatch>):ThemeVariants {
+  return {...base,...changes,light:{...base.light,...changes.light},dark:{...base.dark,...changes.dark}};
+}
 
 function updateNavigation(previous:StudentNavigation,patch:z.infer<typeof navigationPatch>):StudentNavigation {
   const {order,items,...settings} = patch;
@@ -90,7 +100,9 @@ async function appearanceSnapshot(id?:string) {
       coverImage:course.image ? assetLink(course.image) : null,
     };
   }
-  return {revision:platform.revision,settingsUrl:settingsUrl(),theme:platform.theme,
+  return {revision:platform.revision,settingsUrl:settingsUrl(),theme:{...platform.theme,themes:{
+    student:themeVariants(platform.theme,'student'),staff:themeVariants(platform.theme,'staff'),
+  }},
     assets:Object.fromEntries(Object.entries(platform.assets).map(([slot,id])=>[slot,assetLink(id)]))};
 }
 
@@ -98,7 +110,7 @@ const readOnly = {readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const mutate = {readOnlyHint:false,destructiveHint:true,openWorldHint:false};
 const oauth = {securitySchemes:[{type:'oauth2',scopes:[contentScope,appearanceScope]}]};
 
-export const appearanceInstructions = ' Для оформления кабинета или курса сначала вызови get_appearance и get_appearance_options. При просьбе показать или предложить оформление используй команды чтения. По запросу на применение передавай только нужные изменения и revision текущего состояния. Правки видны участникам сразу после сохранения. Верни ссылку settingsUrl для визуальной проверки.';
+export const appearanceInstructions = ' Для оформления кабинета или курса сначала вызови get_appearance и get_appearance_options. При просьбе показать или предложить оформление используй команды чтения. По запросу на применение передавай только нужные изменения и revision текущего состояния. Для светлой или темной палитры укажи нужный кабинет и режим через changes.themes.student или changes.themes.staff. Верни ссылку settingsUrl для визуальной проверки.';
 
 export function registerAppearanceTools(server:McpServer) {
   server.registerTool('get_appearance_options',{
@@ -110,11 +122,11 @@ export function registerAppearanceTools(server:McpServer) {
     inputSchema:z.strictObject({courseId:courseId.optional()}),_meta:oauth,annotations:readOnly,
   },({courseId:id})=>toolResult(()=>appearanceSnapshot(id)));
   server.registerTool('update_platform_appearance',{
-    description:'Сохранить изменения общей темы, логотипной подложки, обложки, меню участника и блоков программы. Изменения сразу действуют в кабинетах и наследуются курсами без своих настроек. Используй get_appearance и get_appearance_options.',
+    description:'Сохранить светлую или темную тему для кабинета участника или админки, а также настройки логотипа, обложки, меню и блоков программы. Используй get_appearance и get_appearance_options.',
     inputSchema:z.strictObject({revision,changes:platformPatch}),_meta:oauth,annotations:mutate,
   },({revision,changes})=>toolResult(async()=>{
     if (!Object.keys(changes).length) throw new FieldError('Укажите хотя бы одно изменение.');
-    const {preset,palette,cover,navigation,studentHome,...fields} = changes;
+    const {preset,palette,cover,navigation,studentHome,themes:themeChanges,...fields} = changes;
     const {theme} = await getPlatformAppearance();
     const next:AppearanceTheme = {
       ...theme,...fields,
@@ -123,6 +135,16 @@ export function registerAppearanceTools(server:McpServer) {
       navigation:navigation ? updateNavigation(theme.navigation,navigation) : theme.navigation,
       studentHome:{...theme.studentHome,...studentHome},
     };
+    if (theme.themes || themeChanges) {
+      const themes = {student:themeVariants(theme,'student'),staff:themeVariants(theme,'staff')};
+      if (preset || palette) {
+        const mode = preset ? paletteMode(palettes[preset].colors) : themes.student.defaultMode;
+        themes.student = {...themes.student,defaultMode:mode,[mode]:{...(preset ? palettes[preset].colors : themes.student[mode]),...palette}};
+      }
+      for (const area of themeAreas) themes[area] = patchVariants(themes[area],themeChanges?.[area] ?? {});
+      next.themes = themes;
+      next.palette = themes.student[themes.student.defaultMode];
+    }
     await savePlatformAppearance(next,formFor(revision));
     return appearanceSnapshot();
   }));

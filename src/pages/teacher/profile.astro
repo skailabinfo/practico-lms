@@ -4,6 +4,7 @@ import PasswordFields from '@/components/PasswordFields.astro';
 import Notice from '@/components/Notice.astro';
 import { changeOwnPassword } from '@/server/change-password.ts';
 import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { themePreferencePath } from '@/lib/appearance.ts';
 const user=Astro.locals.user!;
 let issue:FormIssue|undefined;
 if (Astro.request.method==='POST') {
@@ -17,7 +18,7 @@ if (Astro.request.method==='POST') {
 }
 ---
 <Shell title="Профиль преподавателя"><div class="container page"><header class="page-heading"><h1>Профиль преподавателя</h1>
-  <p>{user.name} · {user.email}</p></header>
+  <p>{user.name} · {user.email}</p><a class="crumb" href={themePreferencePath}>Моя тема</a></header>
   <form class="panel form reading" method="post"><h2>Смена пароля</h2>
     <Notice message={issue?.message} error/><Notice message={Astro.request.method==='GET' && Astro.url.searchParams.has('saved') ? 'Пароль изменен.' : undefined}/>
     <PasswordFields email={user.email} {issue}/><button class="button">Сохранить пароль</button>

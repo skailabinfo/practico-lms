@@ -19,6 +19,7 @@ const emailFor=id=>id+'@practico.test';
 const password=randomUUID();
 const program='/courses/'+assignment;
 const config='/admin/appearance';
+const personal='/profile/appearance';
 const editorPath='/admin/courses/'+courseId;
 const custom=editorPath+'/appearance';
 const file='public/brand/access-folds.webp';
@@ -26,6 +27,18 @@ const save='Сохранить оформление';
 const hello='Оформление сохранено.';
 const preview=admin.locator('[data-preview]');
 const style=(element,name)=>element.evaluate((el,key)=>el.style.getPropertyValue(key),name);
+const html=page=>page.locator('html');
+const toggle=(page,dark)=>page.getByRole('button',{name:dark ? 'Включить темную тему' : 'Включить светлую тему'});
+async function switchTheme(page,mode) {
+  const currentUrl=page.url();
+  const [saved]=await Promise.all([
+    page.waitForResponse(response=>new URL(response.url()).pathname===personal && response.request().method()==='POST'),
+    toggle(page,mode==='dark').click(),
+  ]);
+  assert.equal(saved.status(),204,saved.status()===204 ? undefined : await saved.text());
+  await page.locator('html[data-theme="'+mode+'"]').waitFor({state:'attached'});
+  assert.equal(page.url(),currentUrl);
+}
 let snapshot;
 let originalAssets;
 
@@ -69,10 +82,23 @@ try {
   await admin.getByRole('link',{name:'Оформление',exact:true}).click();
   assert.equal(new URL(admin.url()).pathname,config);
   assert.equal(await style(preview,'--color-accent'),'#005fcc');
+  await admin.locator('#color_student_light_accent').fill('#096c56');
+  assert.equal(await style(preview,'--color-accent'),'#096c56');
   await shot(admin,'admin-appearance');
+  await admin.getByRole('radio',{name:'Темная',exact:true}).check();
   await admin.getByRole('button',{name:'Ночь',exact:true}).click();
   assert.equal(await style(preview,'--color-accent'),'#92bcff');
   assert.equal(await style(admin.locator('html'),'--color-accent'),'#005fcc');
+  await admin.locator('#default_student').selectOption('dark');
+  await admin.getByRole('radio',{name:'Админка',exact:true}).check();
+  await admin.locator('#default_staff').selectOption('dark');
+  await admin.locator('#color_staff_dark_accent').fill('#c4a9ff');
+  assert.ok(await preview.locator('[data-look=staff]').isVisible());
+  assert.equal(await style(preview,'--color-accent'),'#c4a9ff');
+  await admin.getByRole('radio',{name:'Кабинет участника',exact:true}).check();
+  await admin.getByRole('radio',{name:'Светлая',exact:true}).check();
+  assert.equal(await style(preview,'--color-accent'),'#096c56');
+  await admin.getByRole('radio',{name:'Темная',exact:true}).check();
   await admin.getByLabel('Плотность интерфейса').selectOption('compact');
   await admin.getByLabel('Скругление',{exact:true}).fill('28');
   await admin.getByLabel('Размер текста',{exact:true}).fill('17');
@@ -105,6 +131,7 @@ try {
   await admin.getByRole('button',{name:save}).click();
   await admin.getByRole('status',{name:''}).filter({hasText:hello}).waitFor();
   assert.equal(await admin.locator('html').getAttribute('data-dark'),'true');
+  assert.equal(await style(html(admin),'--color-accent'),'#c4a9ff');
   assert.equal(await admin.locator('html').getAttribute('data-motion'),'quiet');
   assert.equal(await style(admin.locator('html'),'--radius-panel'),'28px');
   assert.equal(await admin.locator('section.appearance-card').first().evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).borderRadius),'28px');
@@ -125,7 +152,7 @@ try {
   assert.equal(await anonymous.locator('.access-art').evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el,'::before').animationName),'none');
 
   const revision=await admin.locator('[name=revision]').inputValue();
-  await admin.locator('#color_text').fill('#192332');
+  await admin.locator('#color_student_dark_text').fill('#192332');
   await admin.getByRole('button',{name:save}).click();
   await admin.getByRole('alert').waitFor();
   assert.match(await admin.getByRole('alert').innerText(),/контрастирует/);
@@ -217,7 +244,56 @@ try {
   await admin.getByRole('button',{name:save}).click();
   await admin.getByRole('link',{name:'Загрузить актуальные настройки'}).waitFor();
   assert.match(await admin.getByRole('alert').innerText(),/уже изменились/);
-  console.log('Appearance preview, menu ordering and labels, mobile drawer, program blocks, image access, inheritance and stale edits passed');
+
+  const loginRedirect=await anonymous.request.get(personal,{maxRedirects:0});
+  assert.equal(loginRedirect.status(),302);
+  assert.equal(new URL(loginRedirect.headers().location,origin).searchParams.get('next'),personal);
+  await student.goto('/courses/'+plainAssignment);
+  assert.equal(await html(student).getAttribute('data-theme'),'dark');
+  await switchTheme(student,'light');
+  assert.equal(await style(html(student),'--color-accent'),'#096c56');
+  assert.equal(await student.locator('meta[name=theme-color]').getAttribute('content'),'#ffffff');
+  await student.reload();
+  assert.equal(await html(student).getAttribute('data-theme'),'light');
+  assert.equal(await html(admin).getAttribute('data-theme'),'dark');
+  await student.getByRole('button',{name:'Меню профиля'}).click();
+  await student.getByRole('link',{name:'Моя тема',exact:true}).click();
+  assert.equal(new URL(student.url()).pathname,personal);
+  assert.equal(await student.getByRole('radio',{name:'Светлая',exact:true}).isChecked(),true);
+  for (const [mode,color] of [['light','#1268a8'],['dark','#c5a5ff']]) {
+    const panel=student.locator('[data-personal-palette="'+mode+'"]');
+    await panel.locator('summary').click();
+    await panel.getByLabel('Акцент и кнопки').fill(color);
+    await panel.getByRole('button',{name:'Сохранить палитру',exact:true}).click();
+    await student.getByText('Настройки темы сохранены.',{exact:true}).waitFor();
+  }
+  assert.equal(await style(html(student),'--color-accent'),'#1268a8');
+  await switchTheme(student,'dark');
+  assert.equal(await style(html(student),'--color-accent'),'#c5a5ff');
+  assert.equal(await student.getByRole('radio',{name:'Темная',exact:true}).isChecked(),true);
+  assert.equal(await student.locator('html').evaluate(el=>el.scrollWidth),320);
+  await shot(student,'personal-theme-mobile');
+  const anotherDevice=await newPage();
+  await login(anotherDevice,emailFor(studentId),password,'/courses');
+  assert.equal(await html(anotherDevice).getAttribute('data-theme'),'dark');
+  assert.equal(await style(html(anotherDevice),'--color-accent'),'#c5a5ff');
+  const badReturn=await student.request.post(personal,{form:{action:'set-mode',mode:'dark',return_to:'//example.test'},headers:{origin},maxRedirects:0});
+  assert.equal(badReturn.status(),303);
+  assert.equal(badReturn.headers().location,personal+'?saved=1');
+  const dark=student.locator('[data-personal-palette="dark"]');
+  await dark.locator('summary').click();
+  await dark.getByRole('button',{name:'Вернуть цвета кабинета'}).click();
+  await student.getByText('Настройки темы сохранены.',{exact:true}).waitFor();
+  assert.equal(await style(html(student),'--color-accent'),'#92bcff');
+  await switchTheme(student,'light');
+  assert.equal(await style(html(student),'--color-accent'),'#1268a8');
+  await admin.goto('/admin/profile');
+  await admin.getByRole('link',{name:'Моя тема',exact:true}).click();
+  assert.equal(new URL(admin.url()).pathname,personal);
+  await switchTheme(admin,'light');
+  assert.equal(await style(html(admin),'--color-accent'),'#005fcc');
+  assert.equal(await style(html(student),'--color-accent'),'#1268a8');
+  console.log('Appearance preview, separate admin and student palettes, per-account colors, switch and persistence, mobile layout and stale edits passed');
 } finally {
   await browser.close();
   if (snapshot && originalAssets) {

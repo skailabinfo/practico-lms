@@ -98,6 +98,7 @@
     { "idx": 15, "version": "7", "when": 1795737600015, "tag": "0015_feedback_and_tests", "breakpoints": true },
     { "idx": 16, "version": "7", "when": 1795737600016, "tag": "0016_homework_in_courses", "breakpoints": true },
     { "idx": 17, "version": "7", "when": 1795737600017, "tag": "0017_appearance", "breakpoints": true },
-    { "idx": 18, "version": "7", "when": 1795737600018, "tag": "0018_enrollment_api", "breakpoints": true }
+    { "idx": 18, "version": "7", "when": 1795737600018, "tag": "0018_enrollment_api", "breakpoints": true },
+    { "idx": 19, "version": "7", "when": 1795737600019, "tag": "0019_theme_preferences", "breakpoints": true }
   ]
 }

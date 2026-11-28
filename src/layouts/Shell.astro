@@ -8,8 +8,10 @@ import '@/styles/homework.css';
 import '@/styles/assessments.css';
 import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
-import { assetUrl, brandArtwork, brandLogo, coverVariables, isDark, resolveCourseTheme, themeVariables } from '@/lib/appearance.ts';
+import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
+  themeArea, themePreferencePath, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
 import { BookOpen, ContactRound, LogOut, Users, CircleUserRound } from 'lucide-react';
+import ThemeToggle from '@/components/ThemeToggle.astro';
 import { homeFor, isStaff } from '@/server/auth.ts';
 import { supportEmail } from '@/server/config.ts';
 
@@ -23,9 +25,16 @@ const pathname = Astro.url.pathname;
 const workspace = Astro.slots.has('workspace');
 const platform = Astro.locals.appearance ??= await getPlatformAppearance();
 const theme = courseAppearance ? resolveCourseTheme(platform.theme,courseAppearance.theme) : platform.theme;
+const variants = themeVariants(platform.theme,themeArea(user?.role));
+const preference = Astro.locals.themePreference;
+const mode = preference?.mode ?? variants.defaultMode;
+const variablesFor = (variant:ThemeMode) => paletteVariables(preference?.[variant] ?? {
+  ...variants[variant],accent:courseAppearance?.theme.accent ?? variants[variant].accent,
+});
+const modeStyles = {light:variablesFor('light'),dark:variablesFor('dark')};
 const coverImage = assetUrl(courseAppearance?.theme.cover ? courseAppearance.image : platform.assets.cover);
 const style = {
-  ...themeVariables(theme), ...coverVariables(theme.cover,coverImage),
+  ...layoutVariables(theme), ...modeStyles[mode], ...coverVariables(theme.cover,coverImage),
   '--login-image':'url("'+(assetUrl(platform.assets.login) ?? brandArtwork)+'")',
 };
 const logo = assetUrl(platform.assets.logo) ?? brandLogo;
@@ -33,15 +42,16 @@ const icon = assetUrl(platform.assets.favicon);
 
 ---
 <!doctype html>
-<html lang="ru" {style} data-dark={isDark(theme.palette) ? 'true' : undefined} data-motion={theme.motion ? undefined : 'quiet'} data-login-upload={platform.assets.login ? 'true' : undefined} data-logo-plate={theme.logoPlate ? 'true' : undefined}>
+<html lang="ru" {style} data-theme={mode} data-theme-styles={user ? JSON.stringify(modeStyles) : undefined}
+  data-dark={mode==='dark' ? 'true' : undefined} data-motion={theme.motion ? undefined : 'quiet'} data-login-upload={platform.assets.login ? 'true' : undefined} data-logo-plate={theme.logoPlate ? 'true' : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} | {theme.name}</title>
-    <meta name="theme-color" content={theme.palette.navigation} />
+    <meta name="theme-color" content={modeStyles[mode]['--color-nav']} />
     <link rel="icon" href={icon ?? '/favicon.ico'} sizes={icon ? undefined : '16x16 32x32 48x48 64x64'} />
   </head>
-  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/'))}]}>
+  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/') || pathname===themePreferencePath)}]}>
     <a class="skip" href="#main">К содержимому</a>
     {!access && !workspace && <header class="header">
       <div class="container header-inner">
@@ -62,17 +72,20 @@ const icon = assetUrl(platform.assets.favicon);
                 {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname.startsWith('/admin/participants') ? 'page' : undefined}>
                   <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys'].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail','/admin/appearance','/admin/api-keys',themePreferencePath].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : user.role === 'teacher' ? <>
-                <a class="nav-link" href="/teacher" aria-current={pathname !== '/teacher/profile' ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
-                <a class="nav-link" href="/teacher/profile" aria-current={pathname === '/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
+                <a class="nav-link" href="/teacher" aria-current={![themePreferencePath,'/teacher/profile'].includes(pathname) ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
+                <a class="nav-link" href="/teacher/profile" aria-current={[themePreferencePath,'/teacher/profile'].includes(pathname) ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
               </> : <a class="nav-link" href="/courses" aria-current={pathname === '/courses' ? 'page' : undefined}>
                 <BookOpen size={16} aria-hidden="true" /> Программа
               </a>}
             </nav>
-            <form method="post" action="/logout">
-              <button class="signout" type="submit"><LogOut size={16} aria-hidden="true" /> Выйти</button>
-            </form>
+            <div class="header-tools">
+              <ThemeToggle />
+              <form method="post" action="/logout">
+                <button class="signout" type="submit"><LogOut size={16} aria-hidden="true" /> Выйти</button>
+              </form>
+            </div>
           </div>
         )}
       </div>

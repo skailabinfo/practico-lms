@@ -2,25 +2,34 @@
 import { ArrowDown, ChevronRight, Eye, Menu, Image, MousePointer2, Palette, Save, Settings2 } from 'lucide-react';
 import AppearanceColor from './AppearanceColor.astro';
 import AppearanceImage from './AppearanceImage.astro';
+import PaletteFields from './PaletteFields.astro';
 import StudentAppearanceFields from './StudentAppearanceFields.astro';
+import ThemeChoice from './ThemeChoice.astro';
 import { studentMenuIcons } from './student-menu-icons.ts';
 import { menuKeys, menuPreviewItems } from '@/lib/student-appearance.ts';
 import Field from './Field.astro';
 import Notice from './Notice.astro';
-import { appearanceRanges, assetUrl, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, isDark, paletteLabels, palettes, resolveCourseTheme, themeVariables } from '@/lib/appearance.ts';
+import { appearanceRanges, assetUrl, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, isDark, isThemeMode,
+  paletteLabels, palettePrefix, resolveCourseTheme, themeAreaLabels, themeAreas, themeModeLabels, themeModes, themeVariables, themeVariants } from '@/lib/appearance.ts';
 import type { CourseAppearance, PlatformAppearance } from '@/server/appearance.ts';
 import type { FormIssue } from '@/server/http.ts';
 import '@/styles/appearance.css';
 
 interface Props { platform:PlatformAppearance; course?:CourseAppearance; courseTitle?:string; issue?:FormIssue; saved:boolean; path:string }
 const {platform,course,courseTitle,issue,saved,path} = Astro.props;
-const current = course ? resolveCourseTheme(platform.theme,course.theme) : platform.theme;
+const variants = {student:themeVariants(platform.theme,'student'),staff:themeVariants(platform.theme,'staff')};
+const selectedArea = course ? 'student' : themeAreas.find(area=>issue?.field?.startsWith('color_'+area+'_'))
+  ?? (Astro.url.searchParams.get('area')==='staff' ? 'staff' : 'student');
+const requestedMode = Astro.url.searchParams.get('mode');
+const selectedMode = themeModes.find(mode=>issue?.field?.startsWith(palettePrefix(selectedArea,mode)+'_'))
+  ?? (isThemeMode(requestedMode) ? requestedMode : variants[selectedArea].defaultMode);
+const base = {...platform.theme,palette:variants[selectedArea][selectedMode]};
+const current = course ? resolveCourseTheme(base,course.theme) : base;
 const cover = current.cover;
 const coverAsset = course ? course.image : platform.assets.cover;
 const coverUrl = assetUrl(course?.theme.cover ? course.image : platform.assets.cover);
 const logo = assetUrl(platform.assets.logo) ?? brandLogo;
 const login = assetUrl(platform.assets.login);
-const paletteKeys = Object.keys(paletteLabels) as (keyof typeof paletteLabels)[];
 const dimensions = { radius:['Скругление','px'],fontSize:['Размер текста','px'],width:['Ширина страницы','px'],sidebar:['Ширина меню','px'] } as const;
 const sizes = Object.keys(dimensions) as (keyof typeof dimensions)[];
 const menuPreview = menuPreviewItems(current.navigation);
@@ -38,22 +47,25 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
     {issue?.field === 'revision' && <a class="crumb" href={path}>Загрузить актуальные настройки</a>}
     {course ? <section class="panel appearance-card stack" aria-labelledby="appearance-palette">
       <div class="panel-header"><span class="appearance-symbol"><Palette size={20} aria-hidden="true" /></span><h2 id="appearance-palette">Цвет курса</h2></div>
+      <ThemeChoice name="edit_mode" value={selectedMode} label="Тема предпросмотра" />
       <label class="appearance-toggle"><input type="checkbox" name="own_accent" checked={Boolean(course.theme.accent)} /> Свой акцент для курса</label>
       <div class="appearance-dependent" data-dependent="own_accent">
         <AppearanceColor name="color_accent" label={paletteLabels.accent} value={current.palette.accent} {issue} />
       </div>
     </section> : <>
-      <section class="panel appearance-card stack" aria-labelledby="appearance-palette">
-        <div class="panel-header"><span class="appearance-symbol"><Palette size={20} aria-hidden="true" /></span><h2 id="appearance-palette">Палитра кабинета</h2></div>
-        <div class="appearance-presets" aria-label="Готовые палитры" role="group">
-          {Object.entries(palettes).map(([key,preset])=><button type="button" data-preset={key}
-            aria-pressed={paletteKeys.every(color=>preset.colors[color] === current.palette[color]) ? 'true' : 'false'}>
-            <span class="appearance-swatches" aria-hidden="true">{['canvas','navigation','accent'].map(color=><i style={'--swatch:'+preset.colors[color as keyof typeof paletteLabels]} />)}</span>
-            <span>{preset.name}</span>
-          </button>)}
-        </div>
-        <div class="appearance-color-grid">{paletteKeys.map(key=><AppearanceColor name={'color_'+key} label={paletteLabels[key]} value={current.palette[key]} {issue} />)}</div>
-        <p class="appearance-contrast hint" data-contrast role="status" hidden></p>
+      <section class="panel appearance-card palette-editor stack" aria-labelledby="appearance-palette">
+        <div class="panel-header"><span class="appearance-symbol"><Palette size={20} aria-hidden="true" /></span><h2 id="appearance-palette">Светлая и темная темы</h2></div>
+        <ThemeChoice name="edit_area" value={selectedArea} label="Кабинет" options={themeAreaLabels} hideLabel />
+        {themeAreas.map(area=><div class="field theme-default" data-theme-area={area}>
+          <label for={'default_'+area}>Тема по умолчанию</label>
+          <select id={'default_'+area} name={'default_'+area}>
+            {themeModes.map(mode=><option value={mode} selected={mode===variants[area].defaultMode}>{themeModeLabels[mode]}</option>)}
+          </select>
+        </div>)}
+        <ThemeChoice name="edit_mode" value={selectedMode} label="Редактируемая палитра" />
+        {themeAreas.map(area=>themeModes.map(mode=><div data-theme-area={area} data-theme-mode={mode}>
+          <PaletteFields prefix={palettePrefix(area,mode)} {mode} colors={variants[area][mode]} {issue} />
+        </div>))}
       </section>
       <section class="panel appearance-card stack" aria-labelledby="appearance-interface">
         <div class="panel-header"><span class="appearance-symbol"><Settings2 size={20} aria-hidden="true" /></span><h2 id="appearance-interface">Интерфейс</h2></div>
@@ -113,13 +125,13 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
     <section class="panel appearance-preview-panel">
       <div class="appearance-preview-heading">
         <div class="panel-header"><Eye size={19} aria-hidden="true" /><h2 id="appearance-preview">Предпросмотр</h2></div>
-        {!course && <div class="appearance-preview-switch" role="group" aria-label="Экран предпросмотра">
+        {!course && <div class="appearance-preview-switch" role="group" aria-label="Экран предпросмотра" data-preview-switch hidden={selectedArea==='staff'}>
           <button type="button" data-preview-screen="program" aria-pressed="true">Кабинет</button>
           <button type="button" data-preview-screen="login" aria-pressed="false">Вход</button>
         </div>}
       </div>
       <div class="look-preview" style={previewStyle} data-preview data-dark={isDark(current.palette) ? 'true' : undefined} data-logo-plate={current.logoPlate ? 'true' : undefined} aria-hidden="true">
-        <div class="look-program" data-look="program" data-menu-position={current.navigation.position}
+        <div class="look-program" data-look="program" hidden={selectedArea==='staff'} data-menu-position={current.navigation.position}
           data-menu-style={current.navigation.style} data-menu-density={current.navigation.density} data-home-layout={current.studentHome.layout}>
           <div class="look-nav">
             <img class="brand-image" data-preview-logo data-default-brand={!platform.assets.logo ? 'true' : undefined} src={logo} alt="" />
@@ -166,6 +178,16 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
           </div>
           <div class="look-login-art" data-look-login-art hidden={!current.showLoginArt}></div>
         </div>}
+        {!course && <div class="look-staff" data-look="staff" hidden={selectedArea!=='staff'}>
+          <div class="look-staff-top">
+            <img class="brand-image" data-preview-logo data-default-brand={!platform.assets.logo ? 'true' : undefined} src={logo} alt="" />
+            <span class="look-staff-current">Курсы</span><span>Группы</span>
+          </div>
+          <div class="look-workspace">
+            <div class="look-staff-heading"><strong>Курсы</strong><span>Новый курс</span></div>
+            <div class="look-section"><strong>{sampleTitle}</strong><small>Опубликован</small></div>
+          </div>
+        </div>}
       </div>
       <div class="appearance-commit">
         <Notice message={saved ? 'Оформление сохранено.' : undefined} />
@@ -176,17 +198,16 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
   </aside>
 </form>
 <script>
-  import { appearanceRanges, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, hexPattern, insufficientText, isDark, paletteLabels, palettes, themeVariables, type AppearanceTheme, type CoverSettings, type Palette } from '@/lib/appearance.ts';
+  import { appearanceRanges, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, hexPattern, isDark,
+    paletteKeys, palettePrefix, themeVariables, themeVariants, type AppearanceTheme, type CoverSettings, type ThemeMode } from '@/lib/appearance.ts';
 
   import { homeLabels, menuLabels, menuPreviewItems, type MenuIcon, type MenuKey, type StudentHome, type StudentNavigation } from '@/lib/student-appearance.ts';
 
-  const colors = Object.keys(paletteLabels) as (keyof Palette)[];
   for (const form of document.querySelectorAll<HTMLFormElement>('[data-appearance-form]')) {
     const base:AppearanceTheme = JSON.parse(form.dataset.platform!);
     const preview = form.querySelector<HTMLElement>('[data-preview]')!;
     const course = Boolean(form.dataset.course);
     const filePreviews = new Map<string,string>();
-    const presets = [...form.querySelectorAll<HTMLButtonElement>('[data-preset]')];
     const input = (name:string) => form.elements.namedItem(name) as HTMLInputElement | null;
     const value = (name:string) => input(name)?.value ?? '';
     const checked = (name:string) => input(name)?.checked ?? false;
@@ -202,6 +223,14 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
     const previewRows = [...previewMenu.querySelectorAll<HTMLElement>('[data-preview-menu-item]')];
     const iconTemplates = new Map([...program.querySelectorAll<HTMLTemplateElement>('[data-menu-icon]')].map(template=>[template.dataset.menuIcon,template.content]));
     const homeKeys = Object.keys(homeLabels) as (keyof typeof homeLabels)[];
+    const screenSwitch = form.querySelector<HTMLElement>('[data-preview-switch]');
+    const screens = [...preview.querySelectorAll<HTMLElement>('[data-look]')];
+    let studentScreen = 'program';
+    const updateScreen = () => {
+      const staff = value('edit_area')==='staff';
+      if (screenSwitch) screenSwitch.hidden = staff;
+      for (const screen of screens) screen.hidden = screen.dataset.look !== (staff ? 'staff' : studentScreen);
+    };
     const updateStudentPreview = () => {
       const items = [...form.querySelectorAll<HTMLInputElement>('[name=nav_order]')].map(({value:id})=>{
         const key = id as MenuKey;
@@ -248,9 +277,14 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
         position:Object.hasOwn(coverPositions,position) ? position : base.cover.position,
         color:readColor('cover_color',base.cover.color),shade:readNumber('cover_shade','shade',base.cover.shade),
       } : base.cover;
-      const palette = {...base.palette};
-      for (const key of colors) {
-        if (!course || (key==='accent' && checked('own_accent'))) palette[key] = readColor('color_'+key,palette[key]);
+      const area = value('edit_area')==='staff' ? 'staff' : 'student';
+      const previewMode = value('edit_mode') as ThemeMode;
+      const palette = {...themeVariants(base,area)[previewMode]};
+      if (course) {
+        if (checked('own_accent')) palette.accent = readColor('color_accent',palette.accent);
+      } else {
+        const prefix = palettePrefix(area,previewMode)+'_';
+        for (const key of paletteKeys) palette[key] = readColor(prefix+key,palette[key]);
       }
       const density = value('density') as AppearanceTheme['density'];
       const theme:AppearanceTheme = {...base,palette,cover};
@@ -281,29 +315,16 @@ const previewStyle = { ...themeVariables(current), ...coverVariables(cover,cover
         const raw = value(output.htmlFor.value);
         output.value = output.dataset.suffix ? raw+' '+output.dataset.suffix : raw.toUpperCase();
       }
-      for (const select of presets) {
-        const preset = palettes[select.dataset.preset as keyof typeof palettes];
-        select.setAttribute('aria-pressed',String(colors.every(key=>palette[key]===preset.colors[key])));
-      }
       for (const section of form.querySelectorAll<HTMLElement>('[data-dependent]')) section.hidden = !checked(section.dataset.dependent!);
       for (const section of form.querySelectorAll<HTMLElement>('[data-cover-art]')) section.hidden = mode==='solid';
       form.querySelector<HTMLElement>('[data-custom-cover]')!.hidden = mode!=='image';
       updateStudentPreview();
-      const warning = form.querySelector<HTMLElement>('[data-contrast]');
-      if (warning) {
-        const poor = insufficientText(palette);
-        warning.hidden = !poor;
-        warning.textContent = poor ? paletteLabels[poor]+'. Для читаемости выберите более контрастный цвет.' : '';
-      }
+      updateScreen();
     };
-    for (const button of presets) button.addEventListener('click',()=>{
-      const preset = palettes[button.dataset.preset as keyof typeof palettes];
-      for (const key of colors) input('color_'+key)!.value = preset.colors[key];
-      update();
-    });
     for (const mode of form.querySelectorAll<HTMLButtonElement>('[data-preview-screen]')) mode.addEventListener('click',()=>{
       for (const button of form.querySelectorAll<HTMLButtonElement>('[data-preview-screen]')) button.setAttribute('aria-pressed',String(button===mode));
-      for (const screen of preview.querySelectorAll<HTMLElement>('[data-look]')) screen.hidden = screen.dataset.look!==mode.dataset.previewScreen;
+      studentScreen = mode.dataset.previewScreen!;
+      updateScreen();
     });
     const originalImages = new Map<string,string>();
     for (const box of form.querySelectorAll<HTMLElement>('[data-image-slot]')) {

@@ -7,7 +7,9 @@ import { activeAssignment } from './teaching.ts';
 import { field, FieldError, readText } from './validation.ts';
 import {
   appearanceRanges, coverModes, coverPositions, defaultCover, defaultCourseTheme, defaultTheme,
-  hexPattern, insufficientText, paletteLabels, type AppearanceTheme, type CourseTheme, type Palette,
+  defaultThemePreference, hexPattern, paletteIssue, paletteKeys, palettePrefix, themeAreas,
+  themeModeLabels, themeModes, themeAreaLabels, type AppearanceTheme, type CourseTheme, type Palette, type ThemeMode,
+  type ThemePreference,
 } from '../lib/appearance.ts';
 
 import {
@@ -29,8 +31,13 @@ type Upload = {slot:AssetSlot; mime:string; bytes:Buffer} | {slot:AssetSlot; rem
 
 const color = z.string().regex(hexPattern).transform(value=>value.toLowerCase());
 const number = (key:keyof typeof appearanceRanges) => z.number().int().min(appearanceRanges[key].min).max(appearanceRanges[key].max);
-const paletteKeys = Object.keys(paletteLabels) as (keyof Palette)[];
 const palette = z.strictObject(Object.fromEntries(paletteKeys.map(key=>[key,color])) as Record<keyof Palette,typeof color>);
+const mode = z.enum(themeModes);
+const variants = z.strictObject({defaultMode:mode,light:palette,dark:palette});
+const themes = z.strictObject({student:variants,staff:variants});
+const personalThemeConfig = z.strictObject({
+  mode:mode.nullable().default(null),light:palette.nullable().default(null),dark:palette.nullable().default(null),
+});
 export const coverConfig = z.strictObject({
   mode:z.enum(['art','solid','image']),
   color,
@@ -56,6 +63,7 @@ export const platformConfig = z.strictObject({
   fontSize:number('fontSize'),width:number('width'),sidebar:number('sidebar'),motion:z.boolean(),
   cover:coverConfig,showLoginArt:z.boolean(),logoPlate:z.boolean().default(true),
   navigation:navigationConfig.default(defaultNavigation),studentHome:studentHomeConfig.default(defaultStudentHome),
+  themes:themes.optional(),
 });
 export const courseConfig = z.strictObject({
   accent:color.nullable(),cover:coverConfig.nullable(),
@@ -113,10 +121,22 @@ function readStudentHome(form:FormData):StudentHome {
   return parsed.data;
 }
 
+const paletteValues = (form:FormData,prefix:string) => Object.fromEntries(paletteKeys.map(key=>[key,field(form,prefix+'_'+key)]));
+
+function checkedPalette(colors:Palette,prefix:string,mode?:ThemeMode,context = '') {
+  const issue = paletteIssue(colors,mode);
+  if (issue) throw new FieldError(context+issue.message,prefix+'_'+issue.color);
+}
+
 export function readPlatformTheme(form:FormData,initial:AppearanceTheme):AppearanceTheme {
+  const submittedThemes = form.has('default_student') ? Object.fromEntries(themeAreas.map(area=>[area,{
+    defaultMode:field(form,'default_'+area),
+    light:paletteValues(form,palettePrefix(area,'light')),dark:paletteValues(form,palettePrefix(area,'dark')),
+  }])) : initial.themes;
   const values = {
     name:readText(form,'name','Название кабинета',64),
-    palette:Object.fromEntries(paletteKeys.map(key=>[key,field(form,'color_'+key)])),
+    palette:submittedThemes ? initial.palette : paletteValues(form,'color'),
+    themes:submittedThemes,
     density:field(form,'density'),radius:Number(field(form,'radius')),fontSize:Number(field(form,'fontSize')),
     width:Number(field(form,'width')),sidebar:Number(field(form,'sidebar')),motion:form.has('motion'),
     showLoginArt:form.has('show_login_art'),logoPlate:form.has('logo_plate'),cover:readCover(form),
@@ -125,7 +145,8 @@ export function readPlatformTheme(form:FormData,initial:AppearanceTheme):Appeara
   };
   const parsed = platformConfig.safeParse(values);
   if (!parsed.success) throw new FieldError('Проверьте цвета, размеры и настройки оформления.');
-  return parsed.data;
+  const draft = parsed.data;
+  return draft.themes ? {...draft,palette:draft.themes.student[draft.themes.student.defaultMode]} : draft;
 }
 
 export function readCourseTheme(form:FormData,initial:CourseTheme):CourseTheme {
@@ -188,9 +209,15 @@ async function ensureCover(client:PoolClient,courseId:string|null,settings:Appea
 }
 
 export async function savePlatformAppearance(theme:AppearanceTheme,form:FormData) {
-  const poorContrast = insufficientText(theme.palette);
-  if (poorContrast) {
-    throw new FieldError(paletteLabels[poorContrast]+'. Выберите цвет, который контрастирует с фоном кабинета, карточек и меню.','color_'+poorContrast);
+  if (theme.themes) {
+    for (const area of themeAreas) {
+      for (const mode of themeModes) {
+        checkedPalette(theme.themes[area][mode],palettePrefix(area,mode),mode,
+          themeAreaLabels[area]+' · '+themeModeLabels[mode]+' тема. ');
+      }
+    }
+  } else {
+    checkedPalette(theme.palette,'color');
   }
   const images = await readUploads(form,Object.keys(appearanceSlots) as AssetSlot[]);
   const settings = images.some(change=>change.slot==='cover' && 'remove' in change) && theme.cover.mode==='image'
@@ -204,6 +231,31 @@ export async function savePlatformAppearance(theme:AppearanceTheme,form:FormData
     await applyUploads(client,null,images);
     await ensureCover(client,null,settings.cover);
   });
+}
+
+export function readThemePreferences(stored:unknown):ThemePreference {
+  const parsed = personalThemeConfig.safeParse(stored);
+  return parsed.success ? parsed.data : defaultThemePreference;
+}
+
+export function readPersonalPalette(form:FormData,mode:ThemeMode) {
+  const prefix = 'personal_'+mode;
+  const parsed = palette.safeParse(paletteValues(form,prefix));
+  if (!parsed.success) throw new FieldError('Проверьте цвета палитры.',prefix);
+  return parsed.data;
+}
+
+export function checkPersonalPalette(colors:Palette,mode:ThemeMode) {
+  checkedPalette(colors,'personal_'+mode,mode);
+}
+
+export async function saveThemePreference<K extends keyof ThemePreference>(userId:string,key:K,value:ThemePreference[K]) {
+  const result = await db.query(
+    `UPDATE "user" SET theme_preferences=jsonb_set(theme_preferences,ARRAY[$2]::text[],$3::jsonb)
+     WHERE id=$1 AND activated_at IS NOT NULL`,
+    [userId,key,JSON.stringify(value)],
+  );
+  return Boolean(result.rowCount);
 }
 
 export async function saveCourseAppearance(courseId:string,theme:CourseTheme,form:FormData) {

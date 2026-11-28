@@ -229,6 +229,13 @@ try {
     assert.ok((await invoke('update_platform_appearance',{revision:base.revision,changes:{name:'Старая версия'}})).isError);
     assert.ok((await invoke('update_platform_appearance',{revision:changed.revision,changes:{palette:{text:'#ffffff'}}})).isError);
     assert.equal((await result('get_appearance',{})).revision,changed.revision);
+    const themed=await result('update_platform_appearance',{revision:changed.revision,changes:{themes:{
+      staff:{defaultMode:'dark',dark:{accent:'#c4a9ff'}},
+    }}});
+    assert.equal(themed.theme.themes.staff.defaultMode,'dark');
+    assert.equal(themed.theme.themes.staff.dark.accent,'#c4a9ff');
+    assert.deepEqual(themed.theme.themes.student,changed.theme.themes.student);
+    assert.deepEqual(themed.theme.themes.staff.light,changed.theme.themes.staff.light);
     assert.equal((await page.goto(changed.settingsUrl)).status(),200);
     assert.equal(await page.getByLabel('Расположение меню').inputValue(),'right');
     const inherited=await result('get_appearance',{courseId});
