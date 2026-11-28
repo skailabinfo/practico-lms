@@ -1,0 +1,28 @@
+---
+import { ImagePlus } from 'lucide-react';
+import { assetUrl } from '@/lib/appearance.ts';
+import { appearanceSlots, type AssetSlot } from '@/server/appearance.ts';
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props { slotName:AssetSlot; asset?:string; issue?:FormIssue }
+const {slotName,asset,issue} = Astro.props;
+const {label,limit} = appearanceSlots[slotName];
+const id = 'file_'+slotName;
+const url = assetUrl(asset);
+const invalid = issue?.field === id;
+---
+<div class="appearance-file field">
+  <div class="appearance-file-preview" aria-hidden="true" data-image-slot={slotName}>
+    <img src={url} alt="" hidden={!url} />
+    <span data-image-empty hidden={Boolean(url)}><ImagePlus size={18} /></span>
+  </div>
+  <div class="appearance-file-field field">
+    <label for={id}>{label}</label>
+    <input type="file" {id} name={id} accept="image/png,image/jpeg,image/webp" aria-invalid={invalid || undefined}
+      aria-describedby={id+'-hint'+(invalid ? ' form-error' : '')} />
+    <small class="hint" id={id+'-hint'}>PNG, JPEG или WebP до {limit} МБ</small>
+    {asset && <label class="appearance-toggle appearance-remove">
+      <input type="checkbox" name={'remove_'+slotName} /> Убрать загруженное изображение
+    </label>}
+  </div>
+</div>

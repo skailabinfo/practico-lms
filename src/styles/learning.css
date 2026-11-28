@@ -37,7 +37,7 @@
 .video-play svg { box-sizing:content-box; padding:21px; background:var(--color-action); border-radius:50%; }
 .video-play:hover svg { background:var(--color-action-hover); }
 .result-summary { background:var(--color-green-soft); padding:18px; border-radius:14px; }
-.result-summary .status { background:var(--color-white); }
+.result-summary .status { background:var(--color-surface); }
 .lesson-view .quiz { max-width:760px; }
 .upcoming-meeting { min-width:0; background:var(--color-blue-soft); border:1px solid var(--color-line); border-radius:var(--radius-panel); padding:18px; display:grid; gap:12px; }
 .meeting-label { display:flex; align-items:center; gap:8px; color:var(--color-action); font-weight:660; font-size:.8125rem; }
@@ -91,16 +91,16 @@
   border: 1px solid var(--color-line); border-radius: 12px; padding: 3px; gap: 2px;
 }
 .lesson-page .lesson-views a, .calendar-view-switch a { min-height: 44px; border: 0; border-radius: 9px; padding: 6px 12px; font-size: .875rem; }
-.lesson-page .lesson-views a[aria-current], .calendar-view-switch a[aria-current] { color: var(--color-action); background: var(--color-white); box-shadow: 0 1px 4px var(--color-line); }
+.lesson-page .lesson-views a[aria-current], .calendar-view-switch a[aria-current] { color: var(--color-action); background: var(--color-surface); box-shadow: 0 1px 4px var(--color-line); }
 .lesson-page .lesson-view { padding: 18px 0 0; }
 .lesson-page .video-stage { border-radius: 13px; }
 .lesson-page .video-cover {
   background-color: var(--color-action-hover); background-size: cover; background-position: 42% 58%;
-  background-image: linear-gradient(145deg, color-mix(in srgb,var(--ink-blue) 30%,transparent),color-mix(in srgb,var(--ink-blue) 83%,transparent)), url('/brand/access-folds.webp');
+  background-image: linear-gradient(145deg, color-mix(in srgb,var(--banner-base) 30%,transparent),color-mix(in srgb,var(--banner-base) 83%,transparent)), var(--platform-art);
   background-blend-mode: normal, luminosity;
 }
 .lesson-page .video-play { place-content: center; width: 100%; height: 100%; }
-.lesson-page .video-play svg { background: var(--color-white); color: var(--color-action); padding: 18px; box-shadow: 0 6px 24px var(--color-line); }
+.lesson-page .video-play svg { background: var(--color-surface); color: var(--color-action); padding: 18px; box-shadow: 0 6px 24px var(--color-line); }
 .lesson-page .video-play:focus-visible { outline-offset: -5px; }
 .lesson-page .quiz fieldset { padding: 14px 0 18px; border: 0; border-bottom: 1px solid var(--color-line); border-radius: 0; }
 .lesson-page .quiz legend { font-weight: 690; font-size: 1.03rem; }

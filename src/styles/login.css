@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr);
   min-block-size: 100svh;
-  background: var(--color-white);
+  background: var(--color-surface);
 }
 
 .access-column {
@@ -84,7 +84,7 @@
 }
 
 .access-form .field input:not([aria-invalid="true"]):not(:focus) {
-  background: color-mix(in srgb, var(--color-canvas) 54%, var(--color-white));
+  background: color-mix(in srgb, var(--color-canvas) 54%, var(--color-surface));
   border-color: var(--color-input);
 }
 .access-form .field input::placeholder { color: var(--color-muted); opacity: 1; }

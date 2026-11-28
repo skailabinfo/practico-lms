@@ -21,7 +21,7 @@
   color: var(--color-muted);
   border-radius: var(--radius-button);
   border: 1px solid var(--color-line);
-  background: var(--color-white);
+  background: var(--color-surface);
 }
 .quiz-icon-button:hover:enabled {
   color: var(--color-action);

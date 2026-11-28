@@ -6,33 +6,47 @@ import '@/styles/interactions.css';
 import '@/styles/admin.css';
 import '@/styles/homework.css';
 import '@/styles/assessments.css';
+import '@/styles/surfaces.css';
+import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
+import { assetUrl, brandArtwork, brandLogo, coverVariables, isDark, resolveCourseTheme, themeVariables } from '@/lib/appearance.ts';
 import { BookOpen, ContactRound, LogOut, Users, CircleUserRound } from 'lucide-react';
 import { homeFor, isStaff } from '@/server/auth.ts';
 import { supportEmail } from '@/server/config.ts';
 
-interface Props { title: string; access?: boolean }
-const { title, access = false } = Astro.props;
+interface Props { title: string; access?: boolean; courseAppearance?: CourseAppearance }
+const { title, access = false, courseAppearance } = Astro.props;
 const user = Astro.locals.user;
 const admin = user?.role === 'admin';
 const staff = isStaff(user);
 const home = homeFor(user);
 const pathname = Astro.url.pathname;
 const workspace = Astro.slots.has('workspace');
+const platform = Astro.locals.appearance ??= await getPlatformAppearance();
+const theme = courseAppearance ? resolveCourseTheme(platform.theme,courseAppearance.theme) : platform.theme;
+const coverImage = assetUrl(courseAppearance?.theme.cover ? courseAppearance.image : platform.assets.cover);
+const style = {
+  ...themeVariables(theme), ...coverVariables(theme.cover,coverImage),
+  '--login-image':'url("'+(assetUrl(platform.assets.login) ?? brandArtwork)+'")',
+};
+const logo = assetUrl(platform.assets.logo) ?? brandLogo;
+const icon = assetUrl(platform.assets.favicon);
+
 ---
 <!doctype html>
-<html lang="ru">
+<html lang="ru" {style} data-dark={isDark(theme.palette) ? 'true' : undefined} data-motion={theme.motion ? undefined : 'quiet'} data-login-upload={platform.assets.login ? 'true' : undefined} data-logo-plate={theme.logoPlate ? 'true' : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title} | Practico</title>
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
+    <title>{title} | {theme.name}</title>
+    <meta name="theme-color" content={theme.palette.navigation} />
+    <link rel="icon" href={icon ?? '/favicon.ico'} sizes={icon ? undefined : '16x16 32x32 48x48 64x64'} />
   </head>
   <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/'))}]}>
     <a class="skip" href="#main">К содержимому</a>
     {!access && !workspace && <header class="header">
       <div class="container header-inner">
         <a class="brand" href={home}>
-          <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
+          <img class="brand-image" src={logo} alt={theme.name} width="477" height="131" data-default-brand={!platform.assets.logo ? 'true' : undefined} />
           <span>{staff ? 'Администрирование' : user?.role === 'teacher' ? 'Кабинет преподавателя' : 'Кабинет обучения'}</span>
         </a>
         {user && (
@@ -48,7 +62,7 @@ const workspace = Astro.slots.has('workspace');
                 {admin && <a class="nav-link" href="/admin/participants" aria-current={pathname.startsWith('/admin/participants') ? 'page' : undefined}>
                   <ContactRound size={16} aria-hidden="true" /> Участники
                 </a>}
-                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail'].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
+                <a class="nav-link" href="/admin/profile" aria-current={(['/admin/profile','/admin/mail','/admin/appearance'].includes(pathname) || pathname.startsWith('/admin/team')) ? 'page' : undefined}><CircleUserRound size={16} aria-hidden="true" /> Профиль</a>
               </> : user.role === 'teacher' ? <>
                 <a class="nav-link" href="/teacher" aria-current={pathname !== '/teacher/profile' ? 'location' : undefined}><BookOpen size={16} /> Мои группы</a>
                 <a class="nav-link" href="/teacher/profile" aria-current={pathname === '/teacher/profile' ? 'page' : undefined}><CircleUserRound size={16} /> Профиль</a>
@@ -66,7 +80,7 @@ const workspace = Astro.slots.has('workspace');
     {workspace ? <slot name="workspace" /> : <main id="main" tabindex="-1"><slot /></main>}
     {!access && !workspace && <footer class="footer">
       <div class="container">
-        <span>Practico</span>
+        <span>{theme.name}</span>
         {supportEmail && <a href={`mailto:${supportEmail}`}>Поддержка</a>}
       </div>
     </footer>}

@@ -73,7 +73,7 @@ try {
   assert.equal(await editor.getByLabel('Адрес MCP-сервера').inputValue(),base+'/mcp');
   assert.equal(await editor.locator('#google-calendar').count(),0);
   assert.equal((await editor.request.post('/admin/profile',{form:{action:'connect-calendar'},headers:{origin:base},maxRedirects:0})).status(),404);
-  await editor.getByRole('link',{name:'Codex',exact:true}).click();
+  await editor.getByRole('tab',{name:'Codex',exact:true}).click();
   assert.match(await editor.getByLabel('Команды подключения').inputValue(),/codex mcp login practico/);
   await editor.setViewportSize({width:320,height:810});
   assert.ok(await editor.locator('html').evaluate(root=>root.scrollWidth<=root.clientWidth));

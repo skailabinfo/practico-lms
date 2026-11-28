@@ -1,5 +1,5 @@
 ---
-import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy } from 'lucide-react';
+import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy, Cable } from 'lucide-react';
 import { mcpResource, studentMcpResource, studyScope } from '@/server/auth.ts';
 import '@/styles/mcp-settings.css';
 
@@ -32,46 +32,52 @@ const clients = [
 ];
 const selected = clients.find(client => client.key === Astro.url.searchParams.get('client')) ?? clients[0];
 const address = selected.command === resource;
-const tabUrl = (key:string) => {
-  const params = new URLSearchParams(Astro.url.searchParams);
-  params.set('client',key);
-  return Astro.url.pathname+'?'+params+'#mcp';
-};
+
 ---
-<section class="panel mcp-panel" id="mcp" aria-labelledby="mcp-title">
+<section class="panel mcp-panel" id="mcp" aria-labelledby="mcp-title" data-mcp-settings>
   <header class="mcp-intro">
+    <span class="mcp-symbol"><Cable size={21} aria-hidden="true"/></span>
     <h2 id="mcp-title">{student ? 'Подключите свой чат' : 'Подключите AI-клиент'}</h2>
     <p>{student ? 'Находите нужные уроки, задавайте вопросы по конспектам и получайте ссылки на занятия прямо в чате.'
       : role === 'admin' ? 'Создавайте курсы, готовьте уроки и редактируйте шаблоны писем прямо в своем AI-клиенте.'
       : 'Создавайте курсы и готовьте материалы уроков прямо в своем AI-клиенте.'}</p>
   </header>
   <div class="mcp-body">
-    <nav class="mcp-clients" aria-label="Выбор MCP-клиента">
-      {clients.map(client => <a href={tabUrl(client.key)} aria-current={client === selected ? 'page' : undefined}>
-        <img src={client.logo} width="32" height="32" alt="" class:list={['mcp-client-logo',{'mcp-codex-logo':client.key==='codex'}]} />
+    <div class="mcp-clients" role="tablist" aria-label="Выбор MCP-клиента">
+      <span class="mcp-indicator" aria-hidden="true"></span>
+      {clients.map(client => <button type="button" role="tab" id={'mcp-tab-'+client.key}
+        aria-controls="mcp-guide" aria-selected={client === selected ? 'true' : 'false'} tabindex={client === selected ? 0 : -1}
+        data-title={client.title} data-setup={client.setup} data-finish={client.finish} data-command={client.command}
+        data-address={client.command === resource ? 'true' : 'false'} data-open-url={client.openUrl} data-open-label={client.openLabel}>
+        <img src={client.logo} width="23" height="23" alt="" class:list={['mcp-client-logo',{'mcp-codex-logo':client.key==='codex'}]} />
         <span>{client.name}</span>
-        {client === selected && <Check className="mcp-selected" size={14} strokeWidth={2.6} aria-hidden="true" />}
-      </a>)}
-    </nav>
-    <section class="mcp-guide" aria-labelledby="mcp-guide-title">
-      <h3 id="mcp-guide-title">{selected.title}</h3>
-      <p>{selected.setup}</p>
+      </button>)}
+    </div>
+    <section class="mcp-guide" id="mcp-guide" role="tabpanel" aria-labelledby={'mcp-tab-'+selected.key} tabindex="0">
+      <h3 data-guide-title>{selected.title}</h3>
+      <p data-guide-setup>{selected.setup}</p>
       <div class="mcp-field">
         <label for="mcp-command">{address ? 'Адрес MCP-сервера' : 'Команды подключения'}</label>
         <div class="mcp-copy-row">
           <textarea id="mcp-command" readonly spellcheck="false" wrap="soft" dir="ltr" rows={selected.command.split('\n').length}>{selected.command}</textarea>
-          <button class="button mcp-copy" id="copy-command" type="button">
+          <button class="button mcp-copy quiet" id="copy-command" type="button">
             <Copy size={15} className="copy-idle" aria-hidden="true"/><Check size={15} className="copy-done" aria-hidden="true"/>
             <span>Копировать</span>
           </button>
         </div>
       </div>
-      <div role="status" class="mcp-feedback" id="copy-result"></div>
-      <p>{selected.finish}</p>
-      {selected.openUrl && <a class="mcp-open" href={selected.openUrl} target="_blank" rel="noopener noreferrer">
-        {selected.openLabel} <ArrowUpRight size={16} aria-hidden="true"/>
-      </a>}
+      <div role="status" class="mcp-feedback sr-only" id="copy-result"></div>
+      <p data-guide-finish>{selected.finish}</p>
+      <a class="mcp-open" href={selected.openUrl} target="_blank" rel="noopener noreferrer" hidden={!selected.openUrl}>
+        <span>{selected.openLabel}</span> <ArrowUpRight size={16} aria-hidden="true"/>
+      </a>
     </section>
+    <noscript>
+      {clients.filter(client => client !== selected).map(client => <details class="settings-disclosure">
+        <summary>{client.title}</summary><p>{client.setup}</p><pre>{client.command}</pre><p>{client.finish}</p>
+        {client.openUrl && <a href={client.openUrl}>{client.openLabel}</a>}
+      </details>)}
+    </noscript>
     {role==='admin' && <details class="settings-disclosure"><summary>Доступ к шаблонам писем</summary><p>Для работы с письмами нужны разрешения <code>content:write</code> и <code>mail:write</code>. Если вы подключали только курсы, создайте новое подключение и разрешите доступ к шаблонам.</p></details>}
     {student && <section class="mcp-examples" aria-labelledby="mcp-examples-title">
       <h3 id="mcp-examples-title">Что спросить в чате</h3>
@@ -83,32 +89,92 @@ const tabUrl = (key:string) => {
   </div>
 </section>
 <script>
-  const source = document.querySelector<HTMLTextAreaElement>('#mcp-command');
-  const copy = document.querySelector<HTMLButtonElement>('#copy-command');
-  const status = document.querySelector('#copy-result');
-  const label = copy?.querySelector('span');
-  let resetTimer: ReturnType<typeof setTimeout>;
-  copy?.addEventListener('click', async () => {
-    if (!source || !label || !status) return;
-    clearTimeout(resetTimer);
-    try {
-      await navigator.clipboard.writeText(source.value);
-      copy.dataset.copied = 'true';
-      label.textContent = 'Скопировано';
-      status.classList.add('sr-only');
-      status.textContent = 'Скопировано';
-      resetTimer = setTimeout(() => {
-        delete copy.dataset.copied;
-        label.textContent = 'Копировать';
-        status.textContent = '';
-      }, 2200);
-    } catch {
-      source.focus();
-      source.select();
-      delete copy.dataset.copied;
-      label.textContent = 'Копировать';
-      status.classList.remove('sr-only');
-      status.textContent = 'Текст выделен. Скопируйте его через меню браузера.';
+  for (const root of document.querySelectorAll<HTMLElement>('[data-mcp-settings]')) {
+    const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
+    const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const indicator = tablist.querySelector<HTMLElement>('.mcp-indicator')!;
+    const guide = root.querySelector<HTMLElement>('.mcp-guide')!;
+    const title = guide.querySelector<HTMLElement>('[data-guide-title]')!;
+    const setup = guide.querySelector<HTMLElement>('[data-guide-setup]')!;
+    const finish = guide.querySelector<HTMLElement>('[data-guide-finish]')!;
+    const open = guide.querySelector<HTMLAnchorElement>('.mcp-open')!;
+    const source = guide.querySelector<HTMLTextAreaElement>('#mcp-command')!;
+    const label = guide.querySelector<HTMLLabelElement>('label[for="mcp-command"]')!;
+    const copy = guide.querySelector<HTMLButtonElement>('#copy-command')!;
+    const copyText = copy.querySelector('span')!;
+    const status = guide.querySelector<HTMLElement>('#copy-result')!;
+    let active = tabs.find(tab => tab.getAttribute('aria-selected') === 'true')!;
+    let timer: ReturnType<typeof setTimeout>;
+
+    function placeIndicator() {
+      indicator.style.width = active.offsetWidth+'px';
+      indicator.style.height = active.offsetHeight+'px';
+      indicator.style.transform = 'translate('+active.offsetLeft+'px,'+active.offsetTop+'px)';
     }
-  });
+
+    function resetCopy() {
+      clearTimeout(timer);
+      delete copy.dataset.copied;
+      copyText.textContent = 'Копировать';
+      status.textContent = '';
+      status.classList.add('sr-only');
+    }
+
+    function select(tab: HTMLButtonElement) {
+      if (active === tab) return;
+      active.setAttribute('aria-selected','false');
+      active.tabIndex = -1;
+      active = tab;
+      tab.setAttribute('aria-selected','true');
+      tab.tabIndex = 0;
+      guide.setAttribute('aria-labelledby',tab.id);
+      title.textContent = tab.dataset.title!;
+      setup.textContent = tab.dataset.setup!;
+      finish.textContent = tab.dataset.finish!;
+      source.value = tab.dataset.command!;
+      source.rows = source.value.split('\n').length;
+      label.textContent = tab.dataset.address === 'true' ? 'Адрес MCP-сервера' : 'Команды подключения';
+      open.hidden = !tab.dataset.openUrl;
+      if (tab.dataset.openUrl) open.href = tab.dataset.openUrl;
+      open.querySelector('span')!.textContent = tab.dataset.openLabel ?? '';
+      resetCopy();
+      placeIndicator();
+      guide.classList.remove('mcp-guide-transition');
+      requestAnimationFrame(() => guide.classList.add('mcp-guide-transition'));
+    }
+
+    tabs.forEach((tab,index) => {
+      tab.addEventListener('click',() => select(tab));
+      tab.addEventListener('keydown',event => {
+        const directions: Record<string,number> = {ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:tabs.length-1};
+        if (!(event.key in directions)) return;
+        event.preventDefault();
+        const next = tabs[(directions[event.key]+tabs.length)%tabs.length];
+        select(next);
+        next.focus({preventScroll:true});
+      });
+    });
+    placeIndicator();
+    requestAnimationFrame(() => { tablist.dataset.ready = 'true'; });
+    new ResizeObserver(placeIndicator).observe(tablist);
+
+    copy.addEventListener('click',async () => {
+      const selectedTab = active;
+      resetCopy();
+      try {
+        await navigator.clipboard.writeText(source.value);
+        if (active !== selectedTab) return;
+        copy.dataset.copied = 'true';
+        copyText.textContent = 'Скопировано';
+        status.textContent = 'Скопировано';
+        timer = setTimeout(resetCopy,2200);
+      } catch {
+        if (active !== selectedTab) return;
+        source.focus();
+        source.select();
+        status.classList.remove('sr-only');
+        status.textContent = 'Текст выделен. Скопируйте его через меню браузера.';
+      }
+    });
+  }
 </script>

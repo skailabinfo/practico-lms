@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { studentAssignment } from './student.ts';
 import { assignmentTables, activeAssignment, teachingAssignments, teachingCourse } from './teaching.ts';
+import { readLimitedForm } from './forms.ts';
 import { homeworkAccess } from './homework-access.ts';
 import { field, FieldError, isUuid, readText } from './validation.ts';
 
@@ -144,26 +145,8 @@ export async function saveCourseHomework(courseId: string,form: FormData,editing
   });
 }
 
-export async function readHomeworkForm(request:Request) {
-  const maxBytes=uploadLimit + 128*1024;
-  const tooLarge=()=>new FieldError('Общий размер файлов должен быть не больше 10 МБ.');
-  if (Number(request.headers.get('content-length'))>maxBytes) throw tooLarge();
-  const reader=request.body?.getReader();
-  if (!reader) throw new FieldError('Добавьте ответ или файл.');
-  const chunks:Uint8Array[]=[];
-  let bytes=0;
-  try {
-    for (;;) {
-      const {done,value}=await reader.read();
-      if (done) break;
-      bytes+=value.length;
-      if (bytes>maxBytes) { await reader.cancel(); throw tooLarge(); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  try {
-    return await new Response(Buffer.concat(chunks),{headers:{'content-type':request.headers.get('content-type')??''}}).formData();
-  } catch { throw new FieldError('Не удалось прочитать форму. Выберите файлы еще раз.'); }
+export function readHomeworkForm(request:Request) {
+  return readLimitedForm(request,uploadLimit+128*1024,'Общий размер файлов должен быть не больше 10 МБ.');
 }
 
 export async function submitHomework(student:string,assignment:string,task:string,form:FormData) {

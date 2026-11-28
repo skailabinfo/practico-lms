@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, CalendarDays, ClipboardList, Eye, ListTodo, Plus } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ClipboardList, Eye, ListTodo, Palette, Plus } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
@@ -28,7 +28,10 @@ const published = Astro.url.searchParams.get('published');
   <div class="container page">
     <a class="crumb" href="/admin/courses"><ArrowLeft size={16} aria-hidden="true" /> Курсы</a>
     <header class="page-heading">
-      <h1>{course.title}</h1>
+      <div class="toolbar">
+        <h1>{course.title}</h1>
+        {Astro.locals.user?.role === 'admin' && course.status !== 'archived' && <a class="button quiet" href={`/admin/courses/${id}/appearance`}><Palette size={17} aria-hidden="true" /> Оформление курса</a>}
+      </div>
       {course.description && <p>{course.description}</p>}
       <span class:list={['status',{ good:course.status === 'published' }]}>
         {course.status === 'published' ? 'Опубликован' : course.status === 'archived' ? 'В архиве' : 'Черновик'}

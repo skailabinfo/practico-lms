@@ -11,6 +11,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const editorRoute = /^\/admin(?:\/(?:profile|notes-preview|courses(?:\/[a-f0-9-]+(?:\/lessons\/(?:new|[a-f0-9-]+)(?:\/preview)?)?)?))?\/?$/.test(url.pathname);
   const teacher = url.pathname === '/teacher' || url.pathname.startsWith('/teacher/');
   const testManagement = url.pathname.startsWith('/manage-tests/');
+  const brandingAsset = url.pathname.startsWith('/appearance-assets/');
   const attachment = url.pathname.startsWith('/homework-files/');
   const student = url.pathname === '/courses' || url.pathname.startsWith('/courses/');
   if (['GET','HEAD'].includes(request.method)) {
@@ -30,7 +31,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const machineEndpoint = ['/mcp', '/mcp/student', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
   const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
   const protectedPage = admin || student || teacher || attachment || testManagement;
-  const needsSession = protectedPage || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
+  const needsSession = protectedPage || brandingAsset || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
   const allowedOrigin = request.headers.get('origin') === origin;
   let response: Response;
 
@@ -62,7 +63,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     response = new Response('Действие недоступно.', { status:403 });
   }
   const headers = new Headers(response.headers);
-  headers.set('Cache-Control', 'private, no-store');
+  if (!brandingAsset || !headers.get('Cache-Control')?.startsWith('public,')) headers.set('Cache-Control', 'private, no-store');
   headers.set('X-Robots-Tag', 'noindex, nofollow');
   headers.set('Referrer-Policy', 'strict-origin');
   headers.set('X-Content-Type-Options', 'nosniff');

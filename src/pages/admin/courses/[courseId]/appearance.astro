@@ -1,0 +1,46 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import AppearanceEditor from '@/components/AppearanceEditor.astro';
+import { getCourseAppearances, getPlatformAppearance, readCourseTheme, saveCourseAppearance } from '@/server/appearance.ts';
+import { db } from '@/server/db.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.courseId;
+if (Astro.locals.user?.role !== 'admin' || !isUuid(id)) return inaccessible();
+const [{rows:[course]},appearances,platform] = await Promise.all([
+  db.query<{title:string}>("SELECT title FROM courses WHERE id=$1 AND status<>'archived'",[id]),
+  getCourseAppearances([id]),
+  Astro.locals.appearance ?? getPlatformAppearance(),
+]);
+const initial = appearances.get(id);
+if (!course || !initial) return inaccessible();
+Astro.locals.appearance = platform;
+const coursePath = '/admin/courses/'+id;
+const path = coursePath+'/appearance';
+let draft = initial;
+let issue:FormIssue|undefined;
+if (Astro.request.method==='POST') {
+  const response = await runForm(async()=>{
+    const form = await readLimitedForm(Astro.request,6*1024*1024,'Выберите обложку размером до 5 МБ.');
+    const theme = readCourseTheme(form);
+    draft = {...initial,theme,revision:field(form,'revision')};
+    if (!await saveCourseAppearance(id,theme,form)) return inaccessible();
+    return seeOther(path+'?saved=1');
+  },error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status = issue?.field==='revision' ? 409 : 400;
+}
+---
+<Shell title="Оформление курса">
+  <div class="container page">
+    <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> К курсу</a>
+    <header class="page-heading">
+      <h1>Оформление курса</h1>
+      <p>{course.title}</p>
+    </header>
+    <AppearanceEditor {platform} course={draft} courseTitle={course.title} {issue} {path} saved={Astro.url.searchParams.get('saved')==='1' && !issue} />
+  </div>
+</Shell>

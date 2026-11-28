@@ -5,14 +5,18 @@ interface SignInPageProps {
   title: string;
   description?: string;
   children: ReactNode;
+  name: string;
+  logo: string;
+  defaultLogo: boolean;
+  showArt: boolean;
 }
 
-export function SignInPage({ title, description, children }: SignInPageProps) {
+export function SignInPage({ title, description, children, name, logo, defaultLogo, showArt }: SignInPageProps) {
   return (
-    <div className="access-page">
+    <div className={showArt ? 'access-page' : 'access-page access-page-simple'}>
       <section className="access-column" aria-labelledby="access-title">
         <a className="access-brand" href="/login">
-          <img src="/brand/practico-logo.png" alt="Practico" width="477" height="131" />
+          <img className="brand-image" src={logo} alt={name} width="477" height="131" data-default-brand={defaultLogo ? 'true' : undefined} />
         </a>
         <div className="access-content">
           <header className="access-intro">
@@ -22,7 +26,7 @@ export function SignInPage({ title, description, children }: SignInPageProps) {
           {children}
         </div>
       </section>
-      <div className="access-art" aria-hidden="true" />
+      {showArt && <div className="access-art" aria-hidden="true" />}
     </div>
   );
 }

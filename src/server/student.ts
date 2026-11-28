@@ -10,7 +10,7 @@ import { FieldError, isUuid } from './validation.ts';
 export type Assignment = {
   id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean; homework_enabled: boolean;
 };
-export type CourseOption = { id: string; title: string; group_name: string };
+export type CourseOption = { id: string; course_id:string; title: string; group_name: string };
 export type LessonRow = {
   id: string; position: number; title: string;
   completed_at: Date | null; visited_at: Date | null;
@@ -55,7 +55,7 @@ export async function courseMeetings(userId: string, assignmentId: string, optio
 
 export async function myCourses(userId: string) {
   return (await db.query<CourseOption>(
-    `SELECT a.id,c.title,g.name AS group_name ${authorized} WHERE ${active} ORDER BY a.created_at,a.id`, [userId],
+    `SELECT a.id,a.course_id,c.title,g.name AS group_name ${authorized} WHERE ${active} ORDER BY a.created_at,a.id`, [userId],
   )).rows;
 }
 

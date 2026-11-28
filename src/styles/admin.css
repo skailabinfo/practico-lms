@@ -1,35 +1,33 @@
-.admin-shell .header { background: var(--color-white); }
 .admin-shell .header-inner { min-height: 74px; }
 .admin-shell .brand span { color: var(--color-muted); font-size: .8125rem; }
 .admin-shell .header-actions { gap: 18px; }
 .admin-shell .header nav { padding: 3px; gap: 2px; border-radius: 13px; background: var(--color-canvas); border: 1px solid var(--surface-edge); }
 .admin-shell .nav-link { min-height: 40px; color: var(--color-muted); border-radius: 9px; }
-.admin-shell .nav-link[aria-current] { background: var(--color-white); color: var(--color-action); box-shadow: 0 1px 4px var(--color-line); }
-.admin-shell .page { padding-block-start: clamp(22px,3.5vw,50px); }
+.admin-shell .nav-link[aria-current] { background: var(--color-surface); color: var(--color-action); box-shadow: 0 1px 4px var(--color-line); }
+.admin-shell .page { padding-block-start: clamp(22px,4vw,calc(var(--ui-section) * 1.3)); }
 .admin-shell .page-heading { gap: 10px; }
 .admin-shell h1 { font-weight: 650; font-size: clamp(2rem,3.9vw,3.4rem); letter-spacing: -.055em; }
 .admin-shell h2 { font-size: clamp(1.15rem,1.8vw,1.48rem); font-weight: 700; }
 .admin-shell .directory-heading {
   position: relative; isolation: isolate; overflow: hidden; align-content: center;
   min-height: clamp(150px,15vw,205px); padding: clamp(22px,3.4vw,44px); border-radius: var(--radius-panel);
-  background: var(--ink-blue); color: var(--color-white); box-shadow: var(--surface-shadow);
+  background: var(--banner-base); color: var(--color-white); box-shadow: var(--surface-shadow);
 }
 .directory-heading::before {
   content: ''; position: absolute; inset: 0 0 0 28%; z-index: -1;
-  background: linear-gradient(90deg,var(--ink-blue),transparent 85%), url('/brand/access-folds.webp') 55% 40% / cover var(--color-action);
+  background: linear-gradient(90deg,var(--banner-base),transparent 85%), var(--platform-art) 55% 40% / cover var(--color-action);
   background-blend-mode: normal, luminosity;
 }
 .admin-shell .directory-heading p { color: var(--color-white); max-width: 55%; font-size: .95rem; }
 .directory-create { display: none; }
 .admin-shell .grid-main { gap: clamp(16px,2vw,28px); }
-.admin-shell .panel { border-radius: 18px; }
 .admin-shell .panel-header { gap: 11px; }
 .admin-shell .panel-header > svg, .directory-symbol {
   display: grid; place-items: center; border-radius: 11px; background: var(--color-blue-soft); color: var(--color-action);
 }
 .admin-shell .panel-header > svg { box-sizing: content-box; padding: 8px; }
 .admin-shell .search .button { min-width: 88px; }
-.admin-shell .field :is(input,textarea,select):not(:focus,[aria-invalid=true]) { background-color: color-mix(in srgb,var(--color-canvas) 65%,var(--color-white)); }
+.admin-shell .field :is(input,textarea,select):not(:focus,[aria-invalid=true]) { background-color: color-mix(in srgb,var(--color-canvas) 65%,var(--color-surface)); }
 .admin-shell .directory-list {
   container: directory / inline-size;
   list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--surface-edge);
@@ -48,7 +46,7 @@
 .admin-shell .status.good:not(:has(svg))::before {
   content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--color-green);
 }
-.admin-shell .create-panel { background: linear-gradient(160deg,var(--color-blue-soft),var(--color-white) 47%); scroll-margin: 16px; }
+.admin-shell .create-panel { background: linear-gradient(160deg,var(--color-blue-soft),var(--color-surface) 47%); scroll-margin: 16px; }
 .admin-shell .create-panel > h2 { padding-bottom: 15px; border-bottom: 1px solid var(--surface-edge); }
 .admin-shell .empty { padding: 18px; background: var(--color-canvas); border-radius: 10px; }
 .admin-shell .member-progress { max-width: 100%; background: var(--color-canvas); border-radius: 12px; padding: 14px 18px; }
@@ -56,20 +54,20 @@
 .admin-shell .list-title, .admin-shell .list-title a { color: var(--ink-blue); }
 .admin-shell .editor-quiz .quiz-editor > p { max-width: 75ch; }
 .admin-shell .quiz-editor fieldset { padding: 16px; background: var(--color-canvas); }
-.admin-shell .editor-commit { display: grid; gap: 12px; padding: clamp(16px,2vw,24px); background: var(--color-white); border: 1px solid var(--surface-edge); border-radius: 16px; box-shadow: var(--surface-shadow); }
+.admin-shell .editor-commit { display: grid; gap: 12px; padding: clamp(16px,2vw,24px); background: var(--color-surface); border: 1px solid var(--surface-edge); border-radius: 16px; box-shadow: var(--surface-shadow); }
 .admin-shell .editor-commit .actions { justify-content: flex-end; }
-.admin-shell .markdown-preview { background: var(--color-white); box-shadow: inset 0 2px 8px var(--color-canvas); }
+.admin-shell .markdown-preview { background: var(--color-surface); box-shadow: inset 0 2px 8px var(--color-canvas); }
 .admin-shell .markdown-preview h4 { padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--color-line); }
 
 @media (hover:hover) and (pointer:fine) {
   .directory-row:hover { text-decoration: none; background: var(--color-canvas); }
   .directory-row:hover :is(.directory-copy strong,.row-arrow), .admin-shell .nav-link:hover,
   .admin-shell .list-title:hover, .admin-shell .list-title a:hover { color: var(--color-action); }
-  .admin-shell .nav-link:hover { text-decoration: none; background: var(--color-white); }
+  .admin-shell .nav-link:hover { text-decoration: none; background: var(--color-surface); }
 }
 @media (max-width:700px) {
   .admin-shell .directory-heading { min-height: 180px; gap: 8px; }
-  .directory-heading::before { inset-inline-start: 0; background-image: linear-gradient(95deg,var(--ink-blue),color-mix(in srgb,var(--ink-blue) 75%,transparent) 52%,transparent),url('/brand/access-folds.webp'); }
+  .directory-heading::before { inset-inline-start: 0; background-image: linear-gradient(95deg,var(--banner-base),color-mix(in srgb,var(--banner-base) 90%,transparent) 65%,transparent),var(--platform-art); }
   .admin-shell .directory-heading p { max-width: 82%; }
   .directory-create { display: inline-flex; justify-self: start; margin-top: 4px; }
   .admin-shell .header-actions { gap: 8px; }
@@ -128,7 +126,7 @@
 .availability-preview { padding: 16px; border-radius: 12px; background: var(--color-blue-soft); display: grid; gap: 8px; }
 .availability-preview h3 { font-size: 1rem; }
 .availability-preview ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; max-height: 13rem; overflow: auto; }
-.availability-preview li { background: var(--color-white); color: var(--ink-blue); border-radius: 6px; padding: 4px 8px; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.availability-preview li { background: var(--color-surface); color: var(--ink-blue); border-radius: 6px; padding: 4px 8px; font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .availability-preview :empty { display: none; }
 @media (max-width:680px) {
   .schedule-row { grid-template-columns: auto minmax(0,1fr); }

@@ -1,19 +1,30 @@
 ---
-import { BookOpen } from 'lucide-react';
+import { BookOpen, ChevronRight } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import { supportEmail } from '@/server/config.ts';
+import { getCourseAppearances, getPlatformAppearance } from '@/server/appearance.ts';
+import { assetUrl, coverVariables } from '@/lib/appearance.ts';
 import { myCourses } from '@/server/student.ts';
 
 const courses = await myCourses(Astro.locals.user!.id);
 if (courses.length === 1) return Astro.redirect(`/courses/${courses[0].id}`);
+const platform = Astro.locals.appearance ??= await getPlatformAppearance();
+const custom = await getCourseAppearances(courses.map(course=>course.course_id));
 ---
 <StudentLayout title="Обучение" section={courses.length ? 'Выбор курса' : 'Программа'}>
   <div class="container page">
-    {courses.length > 0 ? <section class="panel reading stack">
-      <h1>Выберите курс</h1>
-      <ul class="list">{courses.map(course=><li><a class="course-choice" href={'/courses/'+course.id}>
-        <BookOpen size={20} aria-hidden="true"/><span><strong>{course.title}</strong><small>{course.group_name}</small></span>
-      </a></li>)}</ul>
+    {courses.length > 0 ? <section class="stack course-picker">
+      <header class="page-heading"><h1>Выберите курс</h1></header>
+      <ul class="course-picker-list">{courses.map(course=>{
+        const override = custom.get(course.course_id);
+        const cover = override?.theme.cover ?? platform.theme.cover;
+        const image = assetUrl(override?.theme.cover ? override.image : platform.assets.cover);
+        return <li><a class="course-choice" href={'/courses/'+course.id}>
+          <span class="course-choice-art" style={coverVariables(cover,image)} aria-hidden="true"></span>
+          <span class="course-choice-description"><strong>{course.title}</strong><small>{course.group_name}</small></span>
+          <ChevronRight size={18} aria-hidden="true" />
+        </a></li>;
+      })}</ul>
     </section> : <section class="panel reading study-empty">
       <BookOpen size={30} aria-hidden="true" /><h1>Курс пока не назначен</h1>
       <p class="muted">Программа появится здесь, когда администратор откроет вам доступ.</p>
