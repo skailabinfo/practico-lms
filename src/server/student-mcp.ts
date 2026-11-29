@@ -23,12 +23,12 @@ function buildStudentServer(userId:string) {
   server.registerTool('list_my_courses',{...read,description:'Курсы и группы, доступные вошедшему участнику.',inputSchema:z.strictObject({})},
     ()=>toolResult(async()=>(await myCourses(userId)).map(course=>({assignmentId:course.id,title:course.title,group:course.group_name,url:courseUrl(course.id)}))));
 
-  server.registerTool('get_course_outline',{...read,description:'Программа, номера и заголовки уроков, доступные материалы и прогресс.',inputSchema:z.strictObject({assignmentId})},
+  server.registerTool('get_course_outline',{...read,description:'Программа, доступность уроков и прогресс. У закрытого урока вместо ссылки на материалы можно узнать срок открытия, если он назначен.',inputSchema:z.strictObject({assignmentId})},
     ({assignmentId})=>toolResult(async()=>{
       const data=await program(userId,assignmentId);
       if (!data) throw new FieldError('Курс недоступен.');
       return {title:data.assignment.title,description:data.assignment.description,url:courseUrl(assignmentId),
-        lessons:data.lessons.map(l=>({lessonId:l.id,number:l.position,title:l.title,url:lessonUrl(assignmentId,l.id),materials:l.materials,completed:!!l.completed_at}))};
+        lessons:data.lessons.map(l=>({lessonId:l.id,number:l.position,title:l.title,available:l.is_open,opensAt:l.opens_at?.toISOString() ?? null,url:l.is_open?lessonUrl(assignmentId,l.id):null,materials:l.is_open?l.materials:[],completed:!!l.completed_at}))};
     }));
 
   server.registerTool('search_course_materials',{...read,description:'Найти тему по ключевым словам в заголовках и конспектах курса. Возвращает до 12 подходящих уроков с фрагментами и ссылками.',
@@ -70,7 +70,7 @@ function buildStudentServer(userId:string) {
         const path=lesson?workshopPath(assignmentId,m.id):courseCalendarPath(assignmentId,dayKey(m.starts_at).slice(0,7),{event:'meeting-'+m.id});
         return {title:m.title,kind:m.personal?'consultation':'workshop',startsAt:displayDate(m.starts_at),endsAt:displayDate(m.ends_at),
           state:m.has_ended?'past':m.in_progress?'in_progress':'upcoming',url:origin+path,zoomUrl:m.has_ended?null:m.zoom_url,
-          lesson:lesson?{lessonId:lesson.id,number:lesson.position,title:lesson.title,url:lessonUrl(assignmentId,lesson.id)}:null};
+          lesson:lesson?{lessonId:lesson.id,number:lesson.position,title:lesson.title,url:lesson.is_open?lessonUrl(assignmentId,lesson.id):null}:null};
       })};
     }));
   return server;

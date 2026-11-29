@@ -537,3 +537,13 @@
 @media (pointer: coarse) {
   .study-shell[data-menu-density="compact"] { --menu-row: 44px; }
 }
+
+.closed-outline { grid-template-columns:minmax(0,1fr); color:var(--color-muted); }
+.closed-outline small { min-height:0; padding-block:4px; }
+.closed-outline:hover { background:transparent; }
+.closed-outline .release-status { display:flex; align-items:center; gap:5px; white-space:normal; }
+.release-status svg { flex:none; }
+
+.closed-lesson { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 20px; padding:14px 12px; }
+.closed-lesson .lesson-caption { min-width:0; overflow-wrap:anywhere; }
+.release-status { display:inline-flex; align-items:center; gap:6px; color:var(--color-muted); font-size:.875rem; }

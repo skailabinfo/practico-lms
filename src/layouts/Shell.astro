@@ -60,7 +60,7 @@ const navigation = teacher ? [
 ];
 const currentPath = pathname.replace(/\/$/u,'');
 const deletionParent:Record<string,string> = {lesson:'courses',course:'courses',group:'groups',participant:'participants'};
-const navPath = Astro.locals.managedCourseId ? managedPath : currentPath.startsWith('/manage-tests/') ? (teacher ? '/teacher' : '/admin/courses')
+const navPath = Astro.locals.managedCourseId ? managedPath : (currentPath.startsWith('/manage-tests/') || currentPath.startsWith('/manage-releases/')) ? (teacher ? '/teacher' : '/admin/courses')
   : currentPath.startsWith('/admin/delete/') ? '/admin/'+deletionParent[currentPath.split('/')[3]]
   : ['/admin/api-keys','/admin/mail','/admin/appearance'].includes(currentPath) ? '/admin/profile' : currentPath;
 const current = navigation.findLast(item=>navPath===item.href || navPath.startsWith(item.href+'/')) ?? navigation[0];
@@ -77,7 +77,7 @@ const profilePath = teacher ? '/teacher/profile' : '/admin/profile';
     <meta name="theme-color" content={modeStyles[mode]['--color-nav']} />
     <link rel="icon" href={icon ?? '/favicon.ico'} sizes={icon ? undefined : '16x16 32x32 48x48 64x64'} />
   </head>
-  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/'))}]}>
+  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/') || pathname.startsWith('/manage-releases/'))}]}>
     <a class="skip" href="#main">К содержимому</a>
     {staffWorkspace ? <Workspace {home} section={current.label} area={teacher ? 'Преподавание' : 'Администрирование'}
       {logo} brandName={theme.name} defaultBrand={!platform.assets.logo} staff>

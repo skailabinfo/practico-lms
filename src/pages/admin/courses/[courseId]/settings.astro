@@ -70,6 +70,15 @@ const saved=Astro.request.method==='GET' && Astro.url.searchParams.get('saved');
           <div class="actions"><button class="button" name="action" value="modules">Сохранить модули</button>
             <a class="crumb" href={base+'/homework#homework-access'}>Доступ к заданиям по группам</a></div>
         </form>
+        <section class="stack-small materials-by-group" id="lesson-release" aria-labelledby="lesson-release-title">
+          <h3 id="lesson-release-title">Открытие уроков</h3>
+          <p class="hint">Откройте все уроки сразу, назначьте даты или выдавайте доступ вручную.</p>
+          <a class="button secondary" href={'/manage-releases/course/'+id}>Настроить для курса</a>
+          {groups.length>0 && <details class="settings-disclosure"><summary>Настроить для отдельной группы</summary>
+            <ul class="list">{groups.map(group=><li><a class="material-group-link" href={'/manage-releases/group/'+group.id}>
+              <span>{group.name}</span><ChevronRight size={16} aria-hidden="true" /></a></li>)}</ul>
+          </details>}
+        </section>
         <section id="group-materials" class="stack-small materials-by-group" aria-labelledby="group-materials-title">
           <h3 id="group-materials-title">Материалы по группам</h3>
           {groups.length ? <><p class="hint">Выберите группу, чтобы настроить конспекты и квизы по урокам.</p>

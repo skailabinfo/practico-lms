@@ -13,7 +13,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const admin = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
   const editorRoute = /^\/admin(?:\/(?:profile|notes-preview|courses(?:\/[a-f0-9-]+(?:\/lessons\/(?:new|[a-f0-9-]+)(?:\/preview)?)?)?))?\/?$/.test(url.pathname);
   const teacher = url.pathname === '/teacher' || url.pathname.startsWith('/teacher/');
-  const testManagement = url.pathname.startsWith('/manage-tests/');
+  const sharedManagement = url.pathname.startsWith('/manage-tests/') || url.pathname.startsWith('/manage-releases/');
   const brandingAsset = url.pathname.startsWith('/appearance-assets/');
   const attachment = url.pathname.startsWith('/homework-files/');
   const student = url.pathname === '/courses' || url.pathname.startsWith('/courses/');
@@ -35,7 +35,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   const machineEndpoint = ['/api/v1/enrollments', '/api/v1/enrollments/', '/mcp', '/mcp/student', '/mcp/teacher', '/api/auth/oauth2/register', '/api/auth/oauth2/token', '/api/auth/oauth2/revoke', '/api/auth/oauth2/introspect'].includes(url.pathname);
   const tokenRequest = machineEndpoint && !request.headers.has('cookie') && !request.headers.has('origin');
-  const protectedPage = admin || student || teacher || attachment || testManagement || themeProfile;
+  const protectedPage = admin || student || teacher || attachment || sharedManagement || themeProfile;
   const needsSession = protectedPage || brandingAsset || ['/', '/login', '/logout', '/connect/consent'].includes(url.pathname);
   const allowedOrigin = request.headers.get('origin') === origin;
   let response: Response;
@@ -70,7 +70,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       }
       response = context.redirect(`/login?next=${encodeURIComponent(destination)}`);
     } else if ((admin && !locals.managedCourseId && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student') || (teacher && locals.user?.role !== 'teacher') ||
-      (testManagement && locals.user?.role !== 'teacher' && locals.user?.role !== 'admin')) {
+      (sharedManagement && locals.user?.role !== 'teacher' && locals.user?.role !== 'admin')) {
       response = inaccessible();
     } else {
       response = await next();

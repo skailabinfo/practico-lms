@@ -11,9 +11,10 @@ export function safeTarget(target: string | null | undefined) {
   const participant = /^\/admin\/participants(?:\/[a-f0-9-]{36}(?:\?(?:group|selected)=[a-f0-9-]{36})?)?$/i;
   const teaching = /^\/teacher(?:\/profile|\/schedule(?:\?view=archive)?|\/[a-f0-9-]+(?:\/consultations|\/[a-f0-9-]+|\/students(?:\/[a-f0-9-]+)?)?)?$/i;
   const tests = /^\/manage-tests\/[a-f0-9-]+(?:\/(?:[a-f0-9-]+|new))?$/i;
+  const releases = /^\/manage-releases\/(?:course|group)\/[a-f0-9-]{36}$/i;
   const adminAccess = /^\/admin\/(?:appearance|api-keys|team\/[a-f0-9-]+|courses\/[a-f0-9-]+\/(?:tests|appearance|homework(?:\/[a-f0-9-]+)?))$/i;
   const file = /^\/homework-files\/[a-f0-9-]{36}$/i;
-  return target && (managedRouteCourse(target) || teaching.test(target) || tests.test(target) || adminAccess.test(target) || file.test(target) || participant.test(target) || ['/admin/profile','/admin/profile?tab=integrations','/teacher/profile?tab=integrations','/admin/team','/admin/mail','/courses/password','/courses/assistant'].includes(target) || student.test(target) || review.test(target)) ? target : '/courses';
+  return target && (managedRouteCourse(target) || teaching.test(target) || tests.test(target) || releases.test(target) || adminAccess.test(target) || file.test(target) || participant.test(target) || ['/admin/profile','/admin/profile?tab=integrations','/teacher/profile?tab=integrations','/admin/team','/admin/mail','/courses/password','/courses/assistant'].includes(target) || student.test(target) || review.test(target)) ? target : '/courses';
 }
 
 export function inaccessible() {

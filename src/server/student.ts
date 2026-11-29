@@ -14,6 +14,7 @@ export type Assignment = {
 export type CourseOption = { id: string; course_id:string; title: string; group_name: string };
 type StudentCourseChoice = { courseId: string; title: string; assignments: CourseOption[] };
 export type LessonRow = {
+  is_open:boolean; opens_at:Date|null; release_mode:'all'|'scheduled'|'manual';
   id: string; position: number; title: string;
   completed_at: Date | null; visited_at: Date | null;
   revision_id: string; counts_towards_progress:boolean; notes_enabled:boolean; quizzes_enabled:boolean; materials: LessonView[]; done_materials: LessonView[];
@@ -28,6 +29,7 @@ type Attempt = {
 
 const authorized = `FROM course_assignments a JOIN courses c ON c.id=a.course_id
   JOIN groups g ON g.id=a.group_id JOIN group_memberships m ON m.group_id=g.id`;
+const releaseJoin = 'JOIN lesson_release_access release ON release.assignment_id=a.id AND release.lesson_id=l.id';
 const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const consultationAccess = 'c.consultations_enabled AND a.consultations_enabled AND m.consultation_limit > 0';
@@ -85,7 +87,7 @@ export async function studentAssignment(userId: string, assignmentId: string, co
 
 export async function courseLessons(userId: string, assignmentId: string) {
   return (await db.query<LessonRow>(
-    `SELECT l.id,l.position,r.title,
+    `SELECT l.id,l.position,r.title,release.is_open,release.opens_at,release.mode AS release_mode,
         r.id AS revision_id, ${notesEnabled} AS notes_enabled, ${quizzesEnabled} AS quizzes_enabled,
         ${completedForGroup} AS completed_at,${countsTowardsProgress} AS counts_towards_progress,p.visited_at,
         array_remove(ARRAY[CASE WHEN r.video_id IS NOT NULL THEN 'video' END,
@@ -93,7 +95,7 @@ export async function courseLessons(userId: string, assignmentId: string) {
         array_remove(ARRAY[CASE WHEN p.video_done THEN 'video' END, CASE WHEN ${notesEnabled} AND p.notes_done THEN 'notes' END,
           CASE WHEN ${quizzesEnabled} AND EXISTS (SELECT 1 FROM quiz_attempts q WHERE q.user_id=$1 AND q.assignment_id=a.id AND q.lesson_id=l.id)
             THEN 'quiz' END], NULL) AS done_materials ${authorized}
-     JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin}
+     JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin} ${releaseJoin}
      LEFT JOIN lesson_progress p ON p.assignment_id=a.id AND p.lesson_id=l.id AND p.user_id=$1
      WHERE ${active} AND a.id=$2 ORDER BY l.position`, [userId,assignmentId],
   )).rows;
@@ -103,7 +105,7 @@ export async function program(userId: string, assignmentId: string) {
   const assignment = await studentAssignment(userId,assignmentId);
   if (!assignment) return null;
   const lessons = await courseLessons(userId,assignmentId);
-  const available = lessons.filter(lesson => !lesson.completed_at && lesson.materials.length > 0);
+  const available = lessons.filter(lesson => lesson.is_open && !lesson.completed_at && lesson.materials.length > 0);
   const next = available.filter(lesson => lesson.visited_at)
     .sort((a,b) => b.visited_at!.getTime() - a.visited_at!.getTime())[0] ?? available[0];
   const counted = lessons.filter(lesson => lesson.counts_towards_progress);
@@ -119,8 +121,8 @@ async function readLesson(userId: string, assignmentId: string, lessonId: string
     `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,
        CASE WHEN ${notesEnabled} THEN r.notes ELSE '' END AS notes,r.notes_format,
        CASE WHEN ${quizzesEnabled} THEN r.quiz ELSE '[]'::jsonb END AS quiz,${partialMaterials} AS partial_materials ${authorized}
-     JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin}
-     WHERE ${active} AND a.id=$2 AND l.id=$3
+     JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin} ${releaseJoin}
+     WHERE ${active} AND release.is_open AND a.id=$2 AND l.id=$3
      ${connection ? 'FOR SHARE OF a,c,g,m,l' : ''}`, [userId,assignmentId,lessonId],
   );
   return lesson ?? null;
@@ -217,10 +219,10 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
   if (!isUuid(attemptId)) return null;
   const { rows: [attempt] } = await db.query<Attempt>(
     `SELECT q.id,q.score,q.maximum,q.answers,q.revision_id,r.version,r.quiz ${authorized}
-     JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL ${groupMaterialJoin}
+     JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL ${groupMaterialJoin} ${releaseJoin}
      JOIN quiz_attempts q ON q.assignment_id=a.id AND q.user_id=m.user_id AND q.lesson_id=l.id
      JOIN lesson_revisions r ON r.id=q.revision_id
-     WHERE ${active} AND a.id=$2 AND l.id=$3 AND q.id=$4 AND ${quizzesEnabled}`,
+     WHERE ${active} AND release.is_open AND a.id=$2 AND l.id=$3 AND q.id=$4 AND ${quizzesEnabled}`,
     [userId,assignmentId,lessonId,attemptId],
   );
   if (!attempt) return null;
@@ -234,8 +236,8 @@ export async function searchPublishedLessons(userId:string, assignmentId:string,
         CASE WHEN NOT ${notesEnabled} THEN '' WHEN r.notes_format='html' THEN
           regexp_replace(regexp_replace(r.notes,'<(style|script|head)([[:space:]][^>]*)?>.*?</\\1>','','gis'),'<[^>]*>',' ','g')
         ELSE r.notes END AS body
-      ${authorized} JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin}
-      WHERE ${active} AND a.id=$2
+      ${authorized} JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin} ${releaseJoin}
+      WHERE ${active} AND release.is_open AND a.id=$2
     ), ranked AS (
       SELECT v.*,setweight(to_tsvector('russian',title),'A') || to_tsvector('russian',body) AS document FROM visible v
     )

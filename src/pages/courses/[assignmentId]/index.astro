@@ -6,6 +6,7 @@ import Progress from '@/components/Progress.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import Timeline from '@/components/Timeline.astro';
 import Notice from '@/components/Notice.astro';
+import { displayDate } from '@/server/display.ts';
 import { inaccessible, seeOther } from '@/server/http.ts';
 import { courseMeetings, program, setMaterialDone, visitLesson } from '@/server/student.ts';
 import { homeworkList } from '@/server/homework.ts';
@@ -42,6 +43,8 @@ if (Astro.request.method === 'POST') {
 const [data,meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
 if (!data) return inaccessible();
 const { assignment, lessons, next, completed, total } = data;
+const upcomingRelease=next ? undefined : lessons.filter(lesson=>!lesson.is_open && lesson.opens_at && !lesson.completed_at)
+  .sort((a,b)=>a.opens_at!.getTime()-b.opens_at!.getTime())[0];
 const [platform, appearances, homework] = await Promise.all([
   Astro.locals.appearance ?? getPlatformAppearance(),
   getCourseAppearances([assignment.course_id]),
@@ -67,7 +70,8 @@ const calendarPath = `/courses/${id}/calendar`;
             {next ? <form method="post" class="actions">
               <input type="hidden" name="lesson_id" value={next.id} />
               <button class="button" type="submit">{lessons.some(lesson=>lesson.visited_at) ? 'Продолжить обучение' : 'Начать обучение'} <ArrowRight size={16} aria-hidden="true" /></button>
-            </form> : completed > 0 && completed === total && <p class="status good">Курс пройден</p>}
+            </form> : upcomingRelease?.opens_at ? <p class="hint">Урок {upcomingRelease.position} откроется {displayDate(upcomingRelease.opens_at)}.</p>
+              : completed > 0 && completed === total && <p class="status good">Курс пройден</p>}
             {home.calendarLink && <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>}
           </div>
         </header>

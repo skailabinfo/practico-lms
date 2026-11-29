@@ -222,6 +222,12 @@ try {
     assert.ok(tools.some(tool=>tool.name==='get_course_modules' && tool._meta.securitySchemes[0].scopes.includes('courses:manage')));
     const initial=await result('get_course_modules',{courseId});
     assert.ok(initial.lessons.some(lesson=>lesson.id===lessonId && lesson.notes_enabled));
+    const releaseTarget={scope:'course',id:courseId};
+    const release=await result('get_lesson_release_settings',releaseTarget);
+    assert.equal(release.mode,'all');
+    const updated=await result('update_lesson_release_settings',{...releaseTarget,revision:release.revision,mode:'scheduled',lessons:[{lessonId,opensAt:'2032-02-01T12:00:00+03:00'}]});
+    assert.equal((await result('get_lesson_release_settings',releaseTarget)).lessons.find(x=>x.lessonId===lessonId).opensAt,'2032-02-01T09:00:00.000Z');
+    await result('update_lesson_release_settings',{...releaseTarget,revision:updated.revision,mode:'all'});
     const hidden=await result('update_course_modules',{courseId,snapshot:initial.snapshot,changes:{notes_enabled:false}});
     assert.equal(hidden.modules.notes_enabled,false);
     assert.equal(hidden.modules.quizzes_enabled,true);
@@ -376,6 +382,14 @@ try {
     assert.doesNotMatch(JSON.stringify(restricted),/План эксперимента/u);
     assert.deepEqual(await studentData(studentClient,'search_course_materials',{...params,query:'эксперимент'}),[]);
     await db.query('UPDATE lessons SET notes_enabled=true,quizzes_enabled=true WHERE id=$1',[lessonId]);
+    await db.query("UPDATE course_assignments SET release_mode='manual' WHERE id=$1",[assignmentA]);
+    const held=(await studentData(studentClient,'get_course_outline',params)).lessons[0];
+    assert.equal(held.available,false);
+    assert.equal(held.url,null);
+    assert.deepEqual(held.materials,[]);
+    assert.deepEqual(await studentData(studentClient,'search_course_materials',{...params,query:'эксперимент'}),[]);
+    assert.ok((await studentClient.callTool({name:'read_lesson_material',arguments:{...params,lessonId}})).isError);
+    await db.query('UPDATE course_assignments SET release_mode=NULL WHERE id=$1',[assignmentA]);
     assert.equal(material.quizUrl,origin+'/courses/'+assignmentA+'/lessons/'+lessonId+'?view=quiz');
     assert.equal((await page.goto(material.url)).status(),200);
     const schedule=await studentData(studentClient,'list_course_meetings',params);

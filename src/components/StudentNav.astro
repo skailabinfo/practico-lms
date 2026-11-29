@@ -1,5 +1,6 @@
 ---
-import { ClipboardList, Check, ChevronDown, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
+import { lessonOpensLabel } from '@/server/display.ts';
+import { LockKeyhole, ClipboardList, Check, ChevronDown, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
 import type { Assignment, CourseOption, LessonRow, StudentMeeting } from '@/server/student.ts';
 import type { HomeworkRow } from '@/server/homework.ts';
 import WorkshopLink from './WorkshopLink.astro';
@@ -82,6 +83,10 @@ const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
           {lessons.length > 0 && <ol class="nav-outline" aria-label="Содержание курса">
             {lessons.map(lesson => {
               const href = `${base}/lessons/${lesson.id}`;
+              if (!lesson.is_open) return <li class="outline-item"><div class="outline-lesson closed-outline">
+                <small>Урок {lesson.position}</small><span>{lesson.title}</span>
+                <small class="release-status"><LockKeyhole size={13} aria-hidden="true" />{lessonOpensLabel(lesson.release_mode,lesson.opens_at)}</small>
+              </div></li>;
               const current = lesson.id === currentLessonId || lesson.id === activeTask?.lesson_id;
               return <li class:list={['outline-item',{'current-lesson':current}]}>
                 <a class="outline-lesson" href={href} aria-current={current ? 'location' : undefined}>
@@ -113,6 +118,7 @@ const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
     })}
   </ul>
 </nav>}
+
 
 <script>
   for (const details of document.querySelectorAll<HTMLDetailsElement>('details[data-outline-key]')) {

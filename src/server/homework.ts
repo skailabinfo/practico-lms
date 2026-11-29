@@ -23,6 +23,7 @@ export const uploadLimit = 10 * 1024 * 1024;
 
 const scope = 't.course_id=a.course_id AND (t.assignment_id IS NULL OR t.assignment_id=a.id)';
 const lessonVisible = '(t.lesson_id IS NULL OR l.published_revision_id IS NOT NULL)';
+const releasedTask = '(t.lesson_id IS NULL OR EXISTS (SELECT FROM lesson_release_access ra WHERE ra.assignment_id=a.id AND ra.lesson_id=t.lesson_id AND ra.is_open))';
 const visibleTasks = assignmentTables + ' JOIN homework_tasks t ON '+scope+' LEFT JOIN lessons l ON l.id=t.lesson_id';
 const visible = activeAssignment+' AND '+homeworkAccess+' AND '+lessonVisible;
 
@@ -44,19 +45,19 @@ export async function homeworkList(assignment: string,student?: string) {
        CASE WHEN $2::text IS NULL THEN (SELECT count(*)::int FROM homework_submissions s JOIN group_memberships m
          ON m.user_id=s.student_id AND m.group_id=a.group_id AND m.revoked_at IS NULL
          WHERE s.task_id=t.id AND s.assignment_id=a.id AND s.status='pending') ELSE 0 END AS pending
-     ${visibleTasks} WHERE a.id=$1 AND ${visible} ORDER BY l.position NULLS LAST,t.created_at,t.id`,[assignment,student??null],
+     ${visibleTasks} WHERE a.id=$1 AND ${visible} AND ($2::text IS NULL OR ${releasedTask}) ORDER BY l.position NULLS LAST,t.created_at,t.id`,[assignment,student??null],
   )).rows;
 }
 
-async function visibleTask(assignment: string,id: string,client?: PoolClient) {
+async function visibleTask(assignment: string,id: string,client?: PoolClient,student=false) {
   return (await (client ?? db).query<Task & {lesson_position:number|null}>(
-    'SELECT t.*,l.position AS lesson_position '+visibleTasks+' WHERE a.id=$1 AND t.id=$2 AND '+visible+
+    'SELECT t.*,l.position AS lesson_position '+visibleTasks+' WHERE a.id=$1 AND t.id=$2 AND '+visible+(student?' AND '+releasedTask:'')+
       (client ? ' FOR SHARE OF t' : ''),[assignment,id],
   )).rows[0];
 }
 
 export async function homeworkDetail(assignment: string,id: string,student?: string) {
-  const task = await visibleTask(assignment,id);
+  const task = await visibleTask(assignment,id,undefined,Boolean(student));
   if (!task) return null;
   const {rows:submissions} = await db.query<Submission>(
     `SELECT s.id,s.student_id,s.attempt,s.answer,s.work_url,s.submitted_at,s.status,s.feedback,s.reviewed_at,u.name,
@@ -166,7 +167,7 @@ export async function submitHomework(student:string,assignment:string,task:strin
   return transaction(async client=>{
     const course = await studentAssignment(student,assignment,client);
     if (!course?.homework_enabled) return false;
-    const current = await visibleTask(assignment,task,client);
+    const current = await visibleTask(assignment,task,client,true);
     if (!current) return false;
     if (String(current.revision) !== field(form,'revision')) throw new FieldError('Условие задания изменилось. Обновите страницу.');
     const previous=(await client.query<{id:string;attempt:number;status:Status}>(
@@ -199,7 +200,7 @@ export async function reviewHomework(teacher:string,assignment:string,task:strin
 }
 
 export async function homeworkFile(user:string,role:'teacher'|'student',id:string,assignment?:string) {
-  const access=role==='teacher'?'EXISTS (SELECT FROM teaching_assignments ta WHERE ta.assignment_id=a.id AND ta.teacher_id=$2)':'s.student_id=$2';
+  const access=role==='teacher'?'EXISTS (SELECT FROM teaching_assignments ta WHERE ta.assignment_id=a.id AND ta.teacher_id=$2)':'s.student_id=$2 AND '+releasedTask;
   return (await db.query<{name:string;contents:Buffer}>(`SELECT f.name,f.contents ${visibleTasks}
     JOIN homework_submissions s ON s.task_id=t.id AND s.assignment_id=a.id
     JOIN group_memberships m ON m.group_id=g.id AND m.user_id=s.student_id AND m.revoked_at IS NULL

@@ -18,9 +18,9 @@ const lessonPath = `/courses/${assignmentId}/lessons/${lesson.id}`;
 ---
 <StudentLayout course={assignment} {lessons} {meetings} currentLessonId={lesson.id} workshopId={meeting.id} section="Воркшоп" title={meeting.title}>
   <div class="container page workshop-page">
-    <nav class="lesson-crumbs" aria-label="Путь к воркшопу"><a href={lessonPath}><ArrowLeft size={16} aria-hidden="true" /> К уроку {lesson.position}</a></nav>
+    <nav class="lesson-crumbs" aria-label="Путь к воркшопу"><a href={lesson.is_open ? lessonPath : `/courses/${assignmentId}`}><ArrowLeft size={16} aria-hidden="true" />{lesson.is_open ? `К уроку ${lesson.position}` : 'К программе курса'}</a></nav>
     <UpcomingMeeting {meeting} standalone>
-      <p class="workshop-context">Урок {lesson.position} · <a href={lessonPath}>{lesson.title}</a></p>
+      <p class="workshop-context">Урок {lesson.position} · {lesson.is_open ? <a href={lessonPath}>{lesson.title}</a> : lesson.title}</p>
     </UpcomingMeeting>
   </div>
 </StudentLayout>

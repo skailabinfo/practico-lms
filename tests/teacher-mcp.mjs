@@ -155,6 +155,11 @@ try {
   assert.equal(tools.find(tool=>tool.name==='cancel_consultation').annotations.destructiveHint,true);
   assert.deepEqual((await result('list_my_groups')).items.map(item=>item.assignmentId),[assignment]);
   assert.deepEqual((await result('list_managed_courses')).map(item=>item.id),[course]);
+  const courseRelease={scope:'course',id:course};
+  const initialRelease=await result('get_lesson_release_settings',courseRelease);
+  assert.equal(initialRelease.mode,'all');
+  const manual=await result('update_lesson_release_settings',{...courseRelease,revision:initialRelease.revision,mode:'manual',lessons:[{lessonId,manualOpen:true}]});
+  await result('update_lesson_release_settings',{...courseRelease,revision:manual.revision,mode:'all'});
   const managerSettings=await result('get_course_modules',{courseId:course});
   assert.equal(managerSettings.lessons[0].id,lessonId);
   const cohort={courseId:course,assignmentId:otherAssignment};
@@ -170,6 +175,12 @@ try {
   await denied('get_course_modules',{courseId:course});
   await denied('get_group_material_access',cohort);
   await denied('set_group_material_access',{...cohort,revision:cohortEdit.revision,changes:{notes:true}});
+  await denied('get_lesson_release_settings',courseRelease);
+  await denied('get_lesson_release_settings',{scope:'group',id:otherAssignment});
+  const ownRelease={scope:'group',id:assignment};
+  const ownRules=await result('get_lesson_release_settings',ownRelease);
+  const custom=await result('update_lesson_release_settings',{...ownRelease,revision:ownRules.revision,mode:'manual',lessons:[{lessonId,manualOpen:false}]});
+  await result('update_lesson_release_settings',{...ownRelease,revision:custom.revision,mode:'inherit'});
   await denied('set_lesson_modules',{courseId:course,lessonId,notesEnabled:false,quizzesEnabled:false});
   const groupKey={assignmentId:assignment};
   assert.equal((await result('get_group',groupKey)).lessons[0].id,lessonId);

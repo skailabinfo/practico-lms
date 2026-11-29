@@ -313,3 +313,19 @@
 .material-rule legend { font-weight: 700; overflow-wrap: anywhere; padding: 0; max-width: 100%; margin-bottom: .8rem; }
 .material-rule legend small { display: block; font-size: .8125rem; color: var(--color-muted); font-weight: 550; margin-bottom: .15rem; }
 .material-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .75rem 1rem; }
+
+.release-editor { max-width: 58rem; }
+.release-fieldset { min-inline-size:0; margin:0; padding:0; border:0; }
+.release-fieldset legend { padding:0; }
+.release-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:10px; margin-block-start:16px; }
+.release-choices small { display:block; margin-block-start:4px; }
+.release-rules { border-block-start:1px solid var(--color-line); padding-block-start:18px; }
+.release-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; padding-block:14px; border-block-start:1px solid var(--color-line); }
+.release-row .stack-small { flex:1 1 16rem; min-width:0; overflow-wrap:anywhere; }
+.release-row .field { max-width:100%; }
+.release-row :is(input[type=datetime-local],label.option) { max-width:100%; }
+.release-editor form:has([value=all]:checked) .release-rules,
+.release-editor form[data-course-mode=all]:has([value=inherit]:checked) .release-rules,
+.release-editor form:not(:has([value=scheduled]:checked)) .release-date,
+.release-editor form:not(:has([value=manual]:checked)) .release-manual,
+.release-editor form:not(:has([value=inherit]:checked)) .release-inherit { display:none; }

@@ -11,6 +11,11 @@ export function displayDate(date: Date) {
   return `${timestamp.format(date)} МСК`;
 }
 
+export function lessonOpensLabel(mode:string,date:Date|null) {
+  if (mode==='manual') return 'Откроет преподаватель';
+  return date ? 'Откроется '+displayDate(date) : 'Дата открытия пока не назначена';
+}
+
 export function dateInput(date: Date | null) {
   return date ? inputTimestamp.format(date).replace(' ','T') : '';
 }

@@ -1,0 +1,91 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import TeacherCourseNav from '@/components/TeacherCourseNav.astro';
+import Notice from '@/components/Notice.astro';
+import { getReleaseSettings, saveReleaseSettings, releaseLabels, type ReleaseChoice, type ReleaseChange } from '@/server/lesson-release.ts';
+import { dateInput, displayDate } from '@/server/display.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { teachingCourse } from '@/server/teaching.ts';
+import { field, isUuid, localDate } from '@/server/validation.ts';
+
+const {scope,id}=Astro.params;
+if (!isUuid(id) || (scope!=='course' && scope!=='group')) return inaccessible();
+const actor=Astro.locals.user!;
+const path='/manage-releases/'+scope+'/'+id;
+let issue:FormIssue|undefined;
+if (Astro.request.method==='POST') {
+  const form=await Astro.request.formData();
+  const response=await runForm(async()=>{
+    const mode=field(form,'mode') as ReleaseChoice;
+    const version=field(form,'revision');
+    if (!/^\d+$/.test(version)) return inaccessible();
+    const rules:ReleaseChange[]=[];
+    if (mode==='scheduled' || mode==='manual') {
+      for (const lesson of form.getAll('lesson')) {
+        if (typeof lesson!=='string' || !isUuid(lesson)) return inaccessible();
+        rules.push(mode==='scheduled'
+          ? {lessonId:lesson,opensAt:localDate(field(form,'date-'+lesson))?.toISOString() ?? null}
+          : {lessonId:lesson,manualOpen:form.has('open-'+lesson)});
+      }
+    }
+    return await saveReleaseSettings(actor,scope,id,Number(version),mode,rules) ? seeOther(path+'?saved=1') : inaccessible();
+  },error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status=issue?.field==='revision' ? 409 : 400;
+}
+const settings=await getReleaseSettings(actor,scope,id);
+if (!settings) return inaccessible();
+const group=scope==='group';
+const teacherGroup=actor.role==='teacher' && group ? await teachingCourse(actor.id,id) : null;
+if (actor.role==='teacher' && !teacherGroup) Astro.locals.managedCourseId=settings.courseId;
+const back=teacherGroup ? '/teacher/'+id : '/admin/courses/'+settings.courseId+'/settings#lesson-release';
+const modes:ReleaseChoice[]=group ? ['inherit','all','scheduled','manual'] : ['all','scheduled','manual'];
+const descriptions:Record<ReleaseChoice,string>={
+  inherit:'В курсе выбран режим «'+releaseLabels[settings.courseMode]+'».',
+  all:'Каждый урок доступен с момента публикации.',
+  scheduled:'Укажите дату и время открытия каждого урока.',
+  manual:'Отметьте уроки, которые можно открыть студентам.',
+};
+const inherited=(lesson:typeof settings.lessons[number])=>settings.courseMode==='manual'
+  ? lesson.courseManualOpen?'Открыт':'Закрыт'
+  : lesson.courseOpensAt?displayDate(lesson.courseOpensAt):'Дата не назначена';
+---
+<Shell title="Открытие уроков">
+  <div class="container page">
+    <a class="crumb" href={back}><ArrowLeft size={16} aria-hidden="true" />{teacherGroup?'К группе':'К настройкам курса'}</a>
+    <header class="page-heading"><h1>Открытие уроков</h1><p>{settings.courseTitle}{group && ' · '+settings.groupName}</p></header>
+    {teacherGroup && <TeacherCourseNav assignment={id} homeworkEnabled={teacherGroup.homework_enabled} active="release" />}
+    <section class="panel stack release-editor">
+      <Notice message={Astro.request.method==='GET' && Astro.url.searchParams.has('saved')?'Настройки открытия сохранены.':undefined} />
+      <Notice message={issue?.message} error />
+      <form method="post" class="form" data-course-mode={settings.courseMode}>
+        <input type="hidden" name="revision" value={settings.revision} />
+        <fieldset class="release-fieldset"><legend><h2>{group?'Правила для группы':'Правила курса'}</h2></legend>
+          <p class="hint">{group?'Выберите собственный режим для этой группы или используйте настройки курса.':'Эти правила действуют во всех группах с настройкой «Как в курсе».'}</p>
+          <div class="release-choices">{modes.map(mode=><label class="option">
+            <input type="radio" name="mode" value={mode} checked={settings.mode===mode} required />
+            <span><strong>{releaseLabels[mode]}</strong><small class="hint">{descriptions[mode]}</small></span>
+          </label>)}</div>
+        </fieldset>
+        <div class="release-rules">
+          <h3>Уроки</h3>
+          <p class="hint release-date">Время московское. Урок без даты остается закрытым.</p>
+          <p class="hint release-manual">Отмеченные уроки откроются после сохранения. Чтобы закрыть урок, снимите отметку.</p>
+          {settings.lessons.length ? <ul class="list">{settings.lessons.map(lesson=><li class="release-row">
+            <input type="hidden" name="lesson" value={lesson.lessonId} />
+            <div class="stack-small"><small class="hint">Урок {lesson.position}{!lesson.published && ' · Черновик'}</small>
+              <strong>{lesson.title}</strong></div>
+            <div class="field release-date"><label for={'date-'+lesson.lessonId}>Открыть с (МСК)</label>
+              <input type="datetime-local" id={'date-'+lesson.lessonId} name={'date-'+lesson.lessonId}
+                aria-label={'Дата открытия урока '+lesson.position+' (МСК)'} value={dateInput(lesson.opensAt)} /></div>
+            <label class="option release-manual"><input type="checkbox" name={'open-'+lesson.lessonId} checked={lesson.manualOpen}
+              aria-label={'Открыть урок '+lesson.position} />Открыть урок</label>
+            {group && <span class="hint release-inherit">{inherited(lesson)}</span>}
+          </li>)}</ul> : <p class="empty">Уроков пока нет. Режим можно выбрать заранее.</p>}
+        </div>
+        <button class="button" type="submit">Сохранить настройки</button>
+      </form>
+    </section>
+  </div>
+</Shell>

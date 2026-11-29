@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { auth, courseManagementScope, appearanceScope, contentScope, mailScope, mcpResource } from './auth.ts';
+import { registerReleaseTools } from './lesson-release-mcp.ts';
 import { registerCourseModules } from './course-modules-mcp.ts';
 import { toolResult } from './mcp-result.ts';
 import { appearanceInstructions, appearanceRequestLimit, registerAppearanceTools } from './appearance-mcp.ts';
@@ -66,7 +67,8 @@ const authMetadata = { securitySchemes:[{type:'oauth2',scopes:[contentScope]}] }
 const read = { readOnlyHint:true, destructiveHint:false, openWorldHint:false };
 const write = { readOnlyHint:false, destructiveHint:false, openWorldHint:false };
 const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId?:string) => createMcpHandler(() => {
-  const server = new McpServer({name:'practico-lms',version:'1.2.0'}, {instructions:authoringInstructions+(includeAppearance ? appearanceInstructions : '')});
+  const server = new McpServer({name:'practico-lms',version:'1.2.0'}, {instructions:authoringInstructions+(includeAppearance ? appearanceInstructions : '')+
+    (managerId ? ' Для открытия уроков сначала прочитай get_lesson_release_settings, затем используй update_lesson_release_settings.' : '')});
   server.registerTool('get_authoring_guide', {
     description:'Перед созданием или правкой материала получи правила конспектов Practico, фирменный HTML/CSS-шаблон, ограничения медиа и порядок проверки черновика.',
     inputSchema:z.strictObject({}), _meta:authMetadata, annotations:read,
@@ -122,7 +124,11 @@ const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId?
     const saved = await writeLesson(courseId,lessonId,lessonForm(updated,editToken),false);
     return {courseId,lessonId,editToken:saved.editToken,status:'draft',previewUrl:previewUrl(courseId,lessonId)};
   }));
-  if (managerId) registerCourseModules(server,{id:managerId,role:'admin'},contentScope);
+  if (managerId) {
+    const actor={id:managerId,role:'admin'} as const;
+    registerCourseModules(server,actor,contentScope);
+    registerReleaseTools(server,actor,contentScope,true);
+  }
   if (includeAppearance) registerAppearanceTools(server);
   if (includeMail) {
     const meta={securitySchemes:[{type:'oauth2',scopes:[contentScope,mailScope]}]};

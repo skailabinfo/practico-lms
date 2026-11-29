@@ -15,7 +15,7 @@ import { themePreferencePath } from '@/lib/appearance.ts';
 async function destination(user: Identity | null,target: string) {
   if (user && target===themePreferencePath) return target;
   if (target.startsWith('/homework-files/') && (user?.role === 'teacher' || user?.role === 'student')) return target;
-  if (target.startsWith('/manage-tests/') && (user?.role === 'teacher' || user?.role === 'admin')) return target;
+  if ((target.startsWith('/manage-tests/') || target.startsWith('/manage-releases/')) && (user?.role === 'teacher' || user?.role === 'admin')) return target;
   if (user?.role === 'teacher') return target.startsWith('/teacher') || managedRouteCourse(target) ? target : homeFor(user);
   if (isStaff(user) && target.startsWith('/admin/')) return target;
   if (user?.role === 'student' && target.startsWith('/courses')) {

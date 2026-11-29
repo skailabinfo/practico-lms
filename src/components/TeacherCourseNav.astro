@@ -1,8 +1,9 @@
 ---
-interface Props { assignment: string; homeworkEnabled: boolean; active: 'homework' | 'students' | 'tests' | 'consultations' }
+interface Props { assignment: string; homeworkEnabled: boolean; active: 'homework' | 'students' | 'tests' | 'consultations' | 'release' }
 const {assignment,active,homeworkEnabled} = Astro.props;
 const base = '/teacher/'+assignment;
 const tabs = [
+  {name:'Открытие уроков',key:'release',href:'/manage-releases/group/'+assignment},
   {name:'Домашние задания',key:'homework',href:base},
   {name:'Участники',key:'students',href:base+'/students'},
   {name:'Тесты',key:'tests',href:'/manage-tests/'+assignment},
