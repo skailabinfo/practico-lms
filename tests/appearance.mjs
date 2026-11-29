@@ -243,6 +243,10 @@ try {
   assert.equal(await style(admin.locator('html'),'--radius-panel'),'28px');
   assert.equal(await admin.locator('section.appearance-card').first().evaluate(el=>el.ownerDocument.defaultView.getComputedStyle(el).borderRadius),'28px');
   await shot(admin,'admin-appearance-night');
+  await admin.goto(editorPath+'/lessons/'+lesson);
+  await admin.getByRole('heading',{name:'Содержание урока',exact:true}).waitFor();
+  assert.equal(await html(admin).getAttribute('data-theme'),'dark');
+  await shot(admin,'lesson-builder-dark');
   await admin.goto('/admin/delete/group/'+groupId);
   const confirmDelete=admin.getByRole('button',{name:'Удалить навсегда',exact:true});
   assert.ok(await elementContrast(confirmDelete,'color','background-color')>=4.5);

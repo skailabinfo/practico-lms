@@ -252,10 +252,6 @@ try {
   assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),320);
   await shot(admin,'lesson-builder-mobile');
   await admin.setViewportSize({width:1440,height:950});
-  await admin.getByRole('button',{name:'Включить темную тему',exact:true}).click();
-  await admin.getByRole('button',{name:'Включить светлую тему',exact:true}).waitFor();
-  await shot(admin,'lesson-builder-dark');
-  await admin.getByRole('button',{name:'Включить светлую тему',exact:true}).click();
   await lessonMaterial(admin,'notes');
   await admin.getByLabel('Конспект (Markdown)').fill('Черновой план');
   await admin.getByRole('button',{name:'Сохранить материал'}).click();
