@@ -152,6 +152,7 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
                 <p class="hint">{item.lesson_id ? 'Урок · '+lessons.get(item.lesson_id)?.title : 'Весь курс'}{item.zoom_url && ' · Zoom'}</p>
                 <p class="hint">{teacherLabel(item)}</p></div>
               <div class="actions"><a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>
+                {platformAdmin && <a class="button quiet" href={'/admin/feedback/surveys/new?course='+id+'&meeting='+item.id}>NPS-опрос</a>}
                 <form method="post" action={path}><input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="meeting_id" value={item.id} />
                   <button class="meeting-shortcut" type="submit" name="action" value="cancel">Отменить встречу</button>
                 </form></div>
@@ -165,7 +166,8 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
           </details>
           {pastMeetings.length > 0 && <details class="panel schedule-disclosure"><summary><span>Архив занятий</span><ChevronDown size={18} aria-hidden="true" /></summary><ul class="list">
             {pastMeetings.map(item => <li class="toolbar"><div class="schedule-copy"><strong>{item.title}</strong><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p><p class="hint">{teacherLabel(item)}</p></div>
-              {item.cancelled_at ? <span class="status">Отменена</span> : <a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>}</li>)}
+              {item.cancelled_at ? <span class="status">Отменена</span> : <div class="actions"><a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>
+                {platformAdmin && <a class="button quiet" href={'/admin/feedback/surveys/new?course='+id+'&meeting='+item.id}>NPS-опрос</a>}</div>}</li>)}
           </ul></details>}
         </>}
       </div> : <div class="stack" id="consultations">

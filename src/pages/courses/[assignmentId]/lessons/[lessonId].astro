@@ -2,6 +2,8 @@
 import { ArrowLeft, ArrowRight, Check, ClipboardList } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import HomeworkLinks from '@/components/HomeworkLinks.astro';
+import NpsSurvey from '@/components/NpsSurvey.astro';
+import { learnerSurveys, surveyTeachers } from '@/server/nps.ts';
 import Notice from '@/components/Notice.astro';
 import LessonMaterials from '@/components/LessonMaterials.astro';
 import MaterialMark from '@/components/MaterialMark.astro';
@@ -55,6 +57,8 @@ const homework = assignment.homework_enabled ? await homeworkList(assignmentId,u
 const lessonTasks = homework.filter(task => task.lesson_id === lessonId);
 const index = lessons.findIndex(lesson => lesson.id === lessonId);
 if (index < 0 || !lessons[index].is_open) return inaccessible();
+const surveys=await learnerSurveys(userId,assignmentId,null,lessonId);
+const surveyHosts=surveys.some(s=>s.score===null) ? await surveyTeachers(assignmentId,lessonId) : [];
 const current = lessons[index];
 const sections = visibleLessonSections(current);
 const previous = lessons.slice(0,index).findLast(lesson=>lesson.is_open);
@@ -144,6 +148,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         <div class="panel-header"><ClipboardList size={21} aria-hidden="true" /><h2 id="lesson-homework">Домашние задания</h2></div>
         <HomeworkLinks {assignmentId} tasks={lessonTasks} />
       </section>}
+      {surveys.map(survey=><NpsSurvey {survey} assignment={assignmentId} teachers={surveyHosts} fromLesson />)}
       {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
         {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
         {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}

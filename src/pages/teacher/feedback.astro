@@ -1,0 +1,12 @@
+---
+import Shell from '@/layouts/Shell.astro';
+import NpsResults from '@/components/NpsResults.astro';
+import { npsFilters } from '@/server/nps-results.ts';
+import { inaccessible } from '@/server/http.ts';
+const filters=npsFilters(Astro.url.searchParams);
+if (Astro.locals.user?.role!=='teacher' || !filters) return inaccessible();
+---
+<Shell title="Обратная связь"><div class="container page">
+  <header class="page-heading"><h1>Обратная связь</h1><p>Отзывы, которые студенты ваших курсов и групп оставили вам.</p></header>
+  <NpsResults {filters}/>
+</div></Shell>

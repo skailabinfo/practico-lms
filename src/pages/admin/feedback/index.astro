@@ -1,0 +1,32 @@
+---
+import { Plus } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import NpsResults from '@/components/NpsResults.astro';
+import { surveyLibrary } from '@/server/nps.ts';
+import { npsFilters } from '@/server/nps-results.ts';
+import { inaccessible } from '@/server/http.ts';
+const filters=npsFilters(Astro.url.searchParams);
+if (Astro.locals.user?.role!=='admin' || !filters) return inaccessible();
+const library=Astro.url.searchParams.get('tab')==='surveys';
+const course=filters.courseId;
+const courseQuery=course?'&course='+course:'';
+const surveys=library ? await surveyLibrary(course) : [];
+const create='/admin/feedback/surveys/new'+(course?'?course='+course:'');
+---
+<Shell title="Обратная связь"><div class="container page">
+  <header class="page-heading"><div class="toolbar"><h1>Обратная связь</h1>
+    <a class="button" href={create}><Plus size={16} aria-hidden="true"/>Создать опрос</a></div></header>
+  <nav class="teacher-course-nav" aria-label="Разделы обратной связи">
+    <a class:list={['button',library?'quiet':'secondary']} aria-current={library?undefined:'page'} href={'/admin/feedback'+(course?'?course='+course:'')}>Результаты</a>
+    <a class:list={['button',library?'secondary':'quiet']} aria-current={library?'page':undefined} href={'/admin/feedback?tab=surveys'+courseQuery}>Опросы</a>
+  </nav>
+  {library ? <section class="panel stack"><div class="toolbar"><h2>{course?'Опросы курса':'Все опросы'}</h2>
+    {course && <a href="/admin/feedback?tab=surveys">Показать все курсы</a>}</div>
+    {surveys.length ? <ul class="list nps-responses">{surveys.map(s=><li>
+      <div class="toolbar"><a href={'/admin/feedback/surveys/'+s.id}><strong>{s.title}</strong></a>
+        <span class:list={['status',s.is_open && 'good']}>{s.is_open?'Прием открыт':'Прием закрыт'}</span></div>
+      <p class="hint">{s.course_name} · {s.meeting_title || s.lesson_title || 'Весь курс'} · {s.group_name || 'Все группы'}</p>
+      <a href={'/admin/feedback?survey='+s.id}>Ответы · {s.responses}</a>
+    </li>)}</ul> : <p class="empty">Опросов пока нет. Создайте опрос для курса или отдельного урока.</p>}
+  </section> : <NpsResults {filters}/>}
+</div></Shell>

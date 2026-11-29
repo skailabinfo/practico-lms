@@ -1,5 +1,6 @@
 ---
 import { ArrowLeft, CalendarDays, List, Video, ArrowUpRight } from 'lucide-react';
+import MeetingFeedback from '@/components/MeetingFeedback.astro';
 import CalendarMonthNav from '@/components/CalendarMonthNav.astro';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import { calendarDay, calendarMonth, courseCalendarPath, dayKey, meetingTime, workshopPath, type CalendarView } from '@/server/calendar.ts';
@@ -83,7 +84,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
         </div>
       </section>}
       <div class="calendar-agenda stack">
-        {selected && <section class="panel event-details stack-small" id="event-details" tabindex="-1" aria-labelledby="event-title">
+        {selected && <><section class="panel event-details stack-small" id="event-details" tabindex="-1" aria-labelledby="event-title">
           <div class="toolbar"><p class="meeting-label">{selected.label}</p>
             <a class="crumb" href={`${courseCalendarPath(id,month.month,{view})}#day-${selected.day}`}>К программе</a></div>
           <h2 id="event-title">{selected.title}</h2>
@@ -93,7 +94,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
           {!selected.has_ended && (selected.zoom_url ? <div class="actions"><a class="button" href={selected.zoom_url} target="_blank" rel="noopener noreferrer">
               Открыть Zoom <ArrowUpRight size={16} aria-hidden="true" /></a></div>
             : <p class="hint">Ссылка на встречу пока не добавлена.</p>)}
-        </section>}
+        </section>{!selected.personal && <MeetingFeedback assignment={id} meeting={selected.id}/>}</>}
         <section class="panel agenda-panel stack" aria-labelledby={view === 'list' ? 'month-title' : 'agenda-title'}>
           {view === 'list' ? <CalendarMonthNav {...monthNav} /> :
             <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2 id="agenda-title">Программа</h2></div>}

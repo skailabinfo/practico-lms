@@ -3,6 +3,7 @@ import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { auth, courseManagementScope, appearanceScope, contentScope, mailScope, mcpResource } from './auth.ts';
 import { registerReleaseTools } from './lesson-release-mcp.ts';
+import { registerNps } from './nps-mcp.ts';
 import { registerCourseModules } from './course-modules-mcp.ts';
 import { toolResult } from './mcp-result.ts';
 import { appearanceInstructions, appearanceRequestLimit, registerAppearanceTools } from './appearance-mcp.ts';
@@ -128,6 +129,7 @@ const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId?
     const actor={id:managerId,role:'admin'} as const;
     registerCourseModules(server,actor,contentScope);
     registerReleaseTools(server,actor,contentScope,true);
+    registerNps(server,managerId,'admin');
   }
   if (includeAppearance) registerAppearanceTools(server);
   if (includeMail) {

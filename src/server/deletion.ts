@@ -8,6 +8,8 @@ const targets = {
   course: {
     label: 'Удалить курс', table: 'courses',
     query: `SELECT c.title AS name, (SELECT count(*) FROM lessons WHERE course_id=c.id) AS lessons,
+      (SELECT count(*) FROM nps_surveys WHERE course_id=c.id) AS surveys,
+      (SELECT count(*) FROM nps_responses WHERE course_id=c.id) AS survey_responses,
       (SELECT count(*) FROM homework_tasks t WHERE t.course_id=c.id) AS homework,
       (SELECT count(*) FROM homework_submissions s JOIN course_assignments a ON a.id=s.assignment_id WHERE a.course_id=c.id) AS works,
       (SELECT count(*) FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id WHERE a.course_id=c.id) AS tests,
@@ -21,6 +23,8 @@ const targets = {
   group: {
     label: 'Удалить группу', table: 'groups',
     query: `SELECT g.name, (SELECT count(*) FROM group_memberships WHERE group_id=g.id) AS members,
+      (SELECT count(*) FROM nps_surveys s JOIN course_assignments a ON a.id=s.assignment_id WHERE a.group_id=g.id) AS surveys,
+      (SELECT count(*) FROM nps_responses r JOIN course_assignments a ON a.id=r.assignment_id WHERE a.group_id=g.id) AS survey_responses,
       (SELECT count(*) FROM homework_tasks t JOIN course_assignments a ON a.id=t.assignment_id WHERE a.group_id=g.id) AS homework,
       (SELECT count(*) FROM homework_submissions s JOIN course_assignments a ON a.id=s.assignment_id WHERE a.group_id=g.id) AS works,
       (SELECT count(*) FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id WHERE a.group_id=g.id) AS tests,
@@ -36,11 +40,13 @@ const targets = {
     label: 'Удалить урок', table: 'lessons',
     query: `SELECT COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS name, l.course_id,
       (SELECT count(*) FROM lesson_revisions WHERE lesson_id=l.id) AS revisions,
+      (SELECT count(*) FROM nps_surveys WHERE lesson_id=l.id) AS surveys,
+      (SELECT count(*) FROM nps_responses n JOIN nps_surveys s ON s.id=n.survey_id WHERE s.lesson_id=l.id) AS survey_responses,
       (SELECT count(*) FROM homework_tasks WHERE lesson_id=l.id) AS homework,
       (SELECT count(*) FROM quiz_attempts WHERE lesson_id=l.id) AS attempts
       FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
       LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1`,
-    consequence: 'Черновик, опубликованные редакции, отметки прохождения и результаты квиза этого урока будут удалены во всех группах. При удалении опубликованного урока его домашние задания переместятся в общий раздел курса. Задания неопубликованного урока удалятся вместе с черновиком. Связанные встречи останутся в календаре курса.',
+    consequence: 'Черновик, опубликованные редакции, отметки прохождения и результаты квиза этого урока будут удалены во всех группах. Опросы урока и ответы на них также удалятся. При удалении опубликованного урока его домашние задания переместятся в общий раздел курса. Задания неопубликованного урока удалятся вместе с черновиком. Связанные встречи останутся в календаре курса.',
     list: '/admin/courses',
   },
   participant: {
@@ -49,6 +55,7 @@ const targets = {
       (SELECT count(*) FROM homework_submissions WHERE student_id=u.id) AS works,
       (SELECT count(*) FROM test_attempts WHERE student_id=u.id) AS test_attempts,
       (SELECT count(*) FROM teacher_feedback WHERE student_id=u.id) AS feedback,
+      (SELECT count(*) FROM nps_responses WHERE student_id=u.id) AS survey_responses,
       (SELECT count(*) FROM quiz_attempts WHERE user_id=u.id) AS attempts FROM "user" u WHERE u.id=$1 AND u.role='student'`,
     consequence: 'Участник потеряет вход в кабинет и доступ во всех группах. Его прогресс, результаты квизов и тестов, обратная связь, ответы на домашние задания с файлами, приглашения и записи на консультации будут удалены.',
     list: '/admin/participants',
@@ -62,6 +69,7 @@ export function validTarget(kind: string | undefined, id: string | undefined): k
 }
 
 const countLabels = {
+  surveys: 'NPS-опросов', survey_responses: 'Ответов на NPS-опросы',
   tests: 'Тестов', test_attempts: 'Попыток тестов', feedback: 'Личных комментариев',
   homework: 'Домашних заданий', works: 'Сданных работ с учетом доработок',
   lessons: 'Уроков', groups: 'Групп', attempts: 'Попыток квиза',

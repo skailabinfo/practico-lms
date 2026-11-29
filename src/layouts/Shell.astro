@@ -10,7 +10,7 @@ import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
   themeArea, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
-import { BookOpen, CalendarDays, ContactRound, GraduationCap, Mail, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
+import { BookOpen, CalendarDays, ContactRound, GraduationCap, Mail, MessageSquareText, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
 import Workspace from './Workspace.astro';
 import { managedCourses } from '@/server/course-settings.ts';
 import { homeFor, isStaff } from '@/server/auth.ts';
@@ -48,6 +48,7 @@ const navigation = teacher ? [
   {href:'/teacher',label:'Мои группы',icon:BookOpen},
   ...(hasManagedCourses ? [{href:managedPath,label:'Управление курсами',icon:Settings2}] : []),
   {href:'/teacher/schedule',label:'Расписание',icon:CalendarDays},
+  {href:'/teacher/feedback',label:'Обратная связь',icon:MessageSquareText},
   {href:'/teacher/profile',label:'Профиль',icon:CircleUserRound},
 ] : [
   ...(admin ? [{href:'/admin/groups',label:'Группы',icon:Users}] : []),
@@ -56,6 +57,7 @@ const navigation = teacher ? [
     {href:'/admin/participants',label:'Участники',icon:ContactRound},
     {href:'/admin/team',label:'Команда',icon:GraduationCap},
     {href:'/admin/mail',label:'Письма',icon:Mail},
+    {href:'/admin/feedback',label:'Обратная связь',icon:MessageSquareText},
   ] : []),
   {href:'/admin/profile',label:'Профиль',icon:CircleUserRound},
 ];

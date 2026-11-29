@@ -153,6 +153,8 @@ try {
   const {tools}=await client.listTools();
   assert.ok(tools.every(tool=>tool._meta.securitySchemes[0].scopes.includes(scope)));
   assert.equal(tools.find(tool=>tool.name==='cancel_consultation').annotations.destructiveHint,true);
+  assert.equal((await result('get_nps_results')).total,0);
+  assert.ok(!tools.some(tool=>tool.name==='save_nps_survey'));
   assert.deepEqual((await result('list_my_groups')).items.map(item=>item.assignmentId),[assignment]);
   assert.deepEqual((await result('list_managed_courses')).map(item=>item.id),[course]);
   const courseRelease={scope:'course',id:course};

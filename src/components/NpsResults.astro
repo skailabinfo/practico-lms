@@ -1,0 +1,52 @@
+---
+import { displayDate } from '@/server/display.ts';
+import { npsResults, reportPageSize, type NpsFilters } from '@/server/nps-results.ts';
+interface Props {filters:NpsFilters}
+const {filters}=Astro.props;
+const report=await npsResults(Astro.locals.user!.id,filters);
+const path=Astro.url.pathname;
+const pageLink=(page:number)=>{const query=new URLSearchParams(Astro.url.searchParams);query.set('page',String(page));return path+'?'+query;};
+const pages=Math.ceil(report.total/reportPageSize);
+const hasNext=filters.page<pages;
+const selects=[
+  {name:'course',label:'Курс',all:'Все курсы',options:report.courses,value:filters.courseId},
+  {name:'group',label:'Группа',all:'Все группы',options:report.groups,value:filters.assignmentId},
+  ...(Astro.locals.user?.role==='admin' ? [{name:'teacher',label:'Преподаватель',all:'Все преподаватели',options:report.teachers,value:filters.teacherId}] : []),
+  {name:'survey',label:'Опрос',all:'Все опросы',options:report.surveys,value:filters.surveyId},
+];
+---
+<div class="stack">
+  <section class="panel stack" aria-labelledby="nps-summary">
+    <h2 id="nps-summary">Результаты NPS</h2>
+    <form class="nps-filters" method="get" action={path}>
+      {selects.map(s=><div class="field"><label for={'filter-'+s.name}>{s.label}</label><select id={'filter-'+s.name} name={s.name}>
+        <option value="">{s.all}</option>
+        {s.value && !s.options.some(item=>item.id===s.value) && <option selected value={s.value}>По выбранному фильтру</option>}
+        {s.options.map(item=><option selected={s.value===item.id} value={item.id}>{item.name}</option>)}
+      </select></div>)}
+      <div class="actions"><button class="button quiet">Применить</button>
+        {(filters.assignmentId || filters.surveyId || filters.courseId || filters.teacherId) && <a href={path}>Сбросить</a>}</div>
+    </form>
+    <dl class="nps-totals">
+      <div><dt>Индекс NPS</dt><dd>{report.nps===null?'—':report.nps>0?'+'+report.nps:report.nps}</dd></div>
+      <div><dt>Всего ответов</dt><dd>{report.total}</dd></div>
+      <div><dt>Сторонники · 9–10</dt><dd>{report.promoters}</dd></div>
+      <div><dt>Нейтральные · 7–8</dt><dd>{report.passives}</dd></div>
+      <div><dt>Критики · 0–6</dt><dd>{report.detractors}</dd></div>
+    </dl>
+    <p class="hint">NPS равен разнице между процентом сторонников и процентом критиков. В расчете участвуют все ответы по выбранным фильтрам.</p>
+  </section>
+  <section class="panel stack"><h2>Ответы студентов</h2>
+    {report.items.length ? <ul class="list nps-responses">{report.items.map(row=><li>
+      <div class="toolbar"><strong>{row.survey}</strong><span class="status">{row.score} из 10</span></div>
+      <p class="hint">{row.course} · {row.lesson && row.lesson+' · '}{row.group_name}</p>
+      <p>{row.question}</p>{row.comment && <p class="nps-comment">{row.comment}</p>}
+      <small class="hint">{row.display_name ?? 'Без имени'} · {displayDate(new Date(row.submitted_at))}{row.teacher && ' · Преподаватель: '+row.teacher}</small>
+    </li>)}</ul> : <p class="empty">{report.total?'На этой странице ответов нет.':'По выбранным условиям пока нет ответов.'}</p>}
+    {(pages>1 || filters.page>1) && <nav class="actions" aria-label="Страницы ответов">
+      {filters.page>1 && <a class="button quiet" href={pageLink(Math.min(filters.page-1,Math.max(pages,1)))}>Назад</a>}
+      <span class="hint">Страница {filters.page} из {Math.max(pages,1)}</span>
+      {hasNext && <a class="button quiet" href={pageLink(filters.page+1)}>Далее</a>}
+    </nav>}
+  </section>
+</div>

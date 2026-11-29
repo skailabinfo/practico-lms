@@ -67,6 +67,7 @@ jobs:
           npm run test:teacher-consultations
           npm run test:team-mail
           npm run test:homework
+          npm run test:nps
           npm run test:appearance
           npm run test:enrollment
           docker stop practico-ci

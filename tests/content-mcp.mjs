@@ -220,6 +220,14 @@ try {
       return JSON.parse(reply.content[0].text);
     };
     assert.ok(tools.some(tool=>tool.name==='get_course_modules' && tool._meta.securitySchemes[0].scopes.includes('courses:manage')));
+    const surveyId=randomUUID();
+    const config={courseId,surveyId,revision:0,lessonId,assignmentId:null,title:'Отзыв об уроке',question:'Порекомендуете урок?',lowLabel:'Нет',highLabel:'Да',
+      commentMode:'optional',commentPrompt:'Почему?',named:false,isOpen:false};
+    assert.equal((await result('save_nps_survey',config)).surveyId,surveyId);
+    const savedSurvey=(await result('list_nps_surveys',{courseId})).find(s=>s.id===surveyId);
+    assert.equal(savedSurvey.lesson_id,lessonId);
+    assert.equal(savedSurvey.is_open,false);
+    assert.equal((await result('get_nps_results',{surveyId})).nps,null);
     const initial=await result('get_course_modules',{courseId});
     assert.ok(initial.lessons.some(lesson=>lesson.id===lessonId && lesson.notes_enabled));
     const releaseTarget={scope:'course',id:courseId};

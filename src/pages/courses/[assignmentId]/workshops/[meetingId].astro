@@ -1,6 +1,7 @@
 ---
 import { ArrowLeft } from 'lucide-react';
 import StudentLayout from '@/layouts/StudentLayout.astro';
+import MeetingFeedback from '@/components/MeetingFeedback.astro';
 import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
 import { inaccessible } from '@/server/http.ts';
 import { courseMeetings, program } from '@/server/student.ts';
@@ -22,5 +23,6 @@ const lessonPath = `/courses/${assignmentId}/lessons/${lesson.id}`;
     <UpcomingMeeting {meeting} standalone>
       <p class="workshop-context">Урок {lesson.position} · {lesson.is_open ? <a href={lessonPath}>{lesson.title}</a> : lesson.title}</p>
     </UpcomingMeeting>
+    <MeetingFeedback assignment={assignmentId} meeting={meetingId} lesson={lesson.id}/>
   </div>
 </StudentLayout>

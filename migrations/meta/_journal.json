@@ -104,6 +104,7 @@
     { "idx": 21, "version": "7", "when": 1795737600021, "tag": "0021_course_modules_and_managers", "breakpoints": true },
     { "idx": 22, "version": "7", "when": 1795737600022, "tag": "0022_group_lesson_materials", "breakpoints": true },
     { "idx": 23, "version": "7", "when": 1795737600023, "tag": "0023_lesson_release_policy", "breakpoints": true },
-    { "idx": 24, "version": "7", "when": 1795737600024, "tag": "0024_mail_dispatches", "breakpoints": true }
+    { "idx": 24, "version": "7", "when": 1795737600024, "tag": "0024_mail_dispatches", "breakpoints": true },
+    { "idx": 25, "version": "7", "when": 1795737600025, "tag": "0025_nps_surveys", "breakpoints": true }
   ]
 }

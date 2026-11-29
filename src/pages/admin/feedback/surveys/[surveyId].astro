@@ -1,0 +1,108 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { defaultSurvey, getSurvey, saveSurvey, surveyCourses, surveyPlacement, surveySettings } from '@/server/nps.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+if (Astro.locals.user?.role!=='admin') return inaccessible();
+const route=Astro.params.surveyId;
+const creating=route==='new';
+if (!creating && !isUuid(route)) return inaccessible();
+const existing=creating ? undefined : await getSurvey(route!);
+if (!creating && !existing) return inaccessible();
+const query=Astro.url.searchParams;
+const courseId=existing?.course_id ?? query.get('course');
+if (courseId!==null && !isUuid(courseId)) return inaccessible();
+const placement=courseId ? await surveyPlacement(courseId) : null;
+if (courseId && !placement) return inaccessible();
+const courses=courseId ? [] : await surveyCourses();
+const presetLesson=existing ? existing.lesson_id : query.get('lesson');
+const presetMeeting=existing ? existing.meeting_id : query.get('meeting');
+if (!existing && presetMeeting && (presetLesson || !placement?.meetings.some(m=>m.id===presetMeeting))) return inaccessible();
+if (presetLesson && !placement?.lessons.some(l=>l.id===presetLesson)) return inaccessible();
+const defaults=existing || {...defaultSurvey,...((presetLesson || presetMeeting) ? {
+  title:'Обратная связь по занятию',question:'Насколько вероятно, что вы порекомендуете это занятие коллеге?',
+} : {})};
+let input:FormData|undefined;
+let issue:FormIssue|undefined;
+let requestId:string=existing?.id ?? randomUUID();
+if (Astro.request.method==='POST') {
+  if (!courseId) return inaccessible();
+  input=await Astro.request.formData();
+  requestId=creating ? field(input,'request_id') : existing!.id;
+  const result=await runForm(async()=>{
+    const revision=creating ? 0 : Number(field(input!,'revision'));
+    if (!creating && (!Number.isSafeInteger(revision) || revision<1)) return inaccessible();
+    const target=field(input!,'lesson_id');
+    const meetingId=existing ? existing.meeting_id : target.startsWith('meeting:') ? target.slice(8) : null;
+    const lessonId=existing ? existing.lesson_id : meetingId ? null : target || null;
+    const id=await saveSurvey(Astro.locals.user!.id,requestId,courseId,revision,
+      lessonId,existing ? existing.assignment_id : field(input!,'assignment_id') || null,surveySettings(input!),meetingId);
+    return id ? seeOther('/admin/feedback/surveys/'+id+'?saved=1') : inaccessible();
+  },error=>{issue=error;});
+  if (result) return result;
+  Astro.response.status=400;
+}
+const raw=(key:string,fallback:string)=>input ? field(input,key) : fallback;
+const checked=(key:'named'|'is_open')=>input ? input.has(key) : defaults[key];
+const targetValue=raw('lesson_id',presetMeeting?'meeting:'+presetMeeting:presetLesson ?? '');
+const title=creating?'Новый NPS-опрос':defaults.title;
+const back=presetLesson ? '/admin/courses/'+courseId+'/lessons/'+presetLesson : '/admin/feedback?tab=surveys'+(courseId?'&course='+courseId:'');
+---
+<Shell {title}><div class="container page">
+  <a class="crumb" href={back}><ArrowLeft size={16} aria-hidden="true"/>{presetLesson?'К содержанию урока':'К опросам'}</a>
+  <header class="page-heading"><h1>{title}</h1>{placement && <p>{placement.course.name}</p>}</header>
+  {!placement ? <form class="panel form reading" method="get">
+    {courses.length ? <><div class="field"><label for="survey-course">Курс</label><select id="survey-course" name="course" required>
+      <option value="">Выберите курс</option>{courses.map(c=><option value={c.id}>{c.name}</option>)}</select></div>
+      <button class="button">Продолжить</button></> : <p>Сначала создайте курс. <a href="/admin/courses">Открыть курсы</a></p>}
+  </form> : <form method="post" class="panel form reading nps-config">
+    <Notice message={issue?.message} error /><Notice message={query.has('saved') && !issue ? 'Настройки опроса сохранены.' : undefined} />
+    <input type="hidden" name="request_id" value={requestId}/><input type="hidden" name="revision" value={raw('revision',String(existing?.revision ?? 0))}/>
+    <h2>Вопрос и шкала</h2>
+    <Field name="title" label="Название опроса" value={raw('title',defaults.title)} required max={160} {issue}/>
+    <Field name="question" label="Вопрос для оценки" value={raw('question',defaults.question)} required max={500} rows={2} {issue}/>
+    <div class="lesson-meta-fields"><Field name="low_label" label="Подпись оценки 0" value={raw('low_label',defaults.low_label)} required max={80} {issue}/>
+      <Field name="high_label" label="Подпись оценки 10" value={raw('high_label',defaults.high_label)} required max={80} {issue}/></div>
+    <h2>Комментарий и имя</h2>
+    <div class="field"><label for="comment_mode">Комментарий к оценке</label><select name="comment_mode" id="comment_mode">
+      {[['optional','По желанию'],['required','Обязателен'],['off','Без комментария']].map(([key,label])=><option value={key} selected={raw('comment_mode',defaults.comment_mode)===key}>{label}</option>)}
+    </select></div>
+    <Field name="comment_prompt" label="Вопрос для комментария" value={raw('comment_prompt',defaults.comment_prompt)} max={240} {issue}/>
+    <label class="option"><input type="checkbox" name="named" checked={checked('named')}/>Показывать имя участника рядом с ответом</label>
+    {existing && <p class="hint">В полученных ответах сохраняются исходный вопрос и выбранный на момент отправки режим подписи.</p>}
+    <h2>Где и когда показывать</h2>
+    {creating ? <>
+      <div class="field"><label for="lesson_id">Размещение</label><select name="lesson_id" id="lesson_id">
+        <option value="">Весь курс · раздел «Обратная связь»</option>{placement.lessons.length>0 && <optgroup label="Уроки">{placement.lessons.map(l=><option value={l.id} selected={targetValue===l.id}>{l.name}</option>)}</optgroup>}
+        {placement.meetings.length>0 && <optgroup label="Занятия в календаре">{placement.meetings.map(m=><option value={'meeting:'+m.id} selected={targetValue==='meeting:'+m.id}>{m.name}</option>)}</optgroup>}</select></div>
+      <div class="field" data-survey-audience><label for="assignment_id">Кому доступен опрос</label><select name="assignment_id" id="assignment_id">
+        <option value="">Все группы курса</option>{placement.groups.map(g=><option value={g.id} selected={raw('assignment_id','')===g.id}>{g.name}</option>)}</select></div>
+      <p class="hint" data-meeting-audience hidden>Опрос доступен группе, для которой назначено занятие в календаре.</p>
+    </> : <p>{existing?.meeting_id ? placement.meetings.find(m=>m.id===existing.meeting_id)?.name || 'Занятие в календаре' : placement.lessons.find(l=>l.id===existing?.lesson_id)?.name || 'Весь курс'}{!existing?.meeting_id && ' · '+(existing?.assignment_id ? placement.groups.find(g=>g.id===existing.assignment_id)?.name || 'Архивная группа' : 'Все группы курса')}</p>}
+    <label class="option"><input type="checkbox" name="is_open" checked={checked('is_open')}/>Принимать ответы</label>
+    <p class="hint">Опрос занятия появится у группы после открытия урока. При закрытии опроса все полученные ответы сохранятся.</p>
+    <div class="actions"><button class="button">{creating?'Создать опрос':'Сохранить настройки'}</button>
+      {existing && <a class="button quiet" href={'/admin/feedback?survey='+existing.id}>Посмотреть ответы</a>}</div>
+  </form>}
+</div></Shell>
+<script>
+  const target=document.querySelector<HTMLSelectElement>('#lesson_id');
+  const group=document.querySelector<HTMLSelectElement>('#assignment_id');
+  const audience=document.querySelector<HTMLElement>('[data-survey-audience]');
+  const notice=document.querySelector<HTMLElement>('[data-meeting-audience]');
+  if (target && group && audience && notice) {
+    const sync=()=>{
+      const fixed=target.value.startsWith('meeting:');
+      group.disabled=fixed;
+      audience.hidden=fixed;
+      notice.hidden=!fixed;
+    };
+    target.addEventListener('change',sync);
+    sync();
+  }
+</script>

@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, CalendarDays, ChevronRight, ClipboardList, Eye, ListTodo, Palette, Plus, Settings2, Users } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronRight, ClipboardList, Eye, ListTodo, MessageSquareText, Palette, Plus, Settings2, Users } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
@@ -71,13 +71,14 @@ const cover=look?.theme.cover?.mode==='image' ? assetUrl(look.image) : undefined
                 </div>
               </div>
               {course.status==='archived' ? <DeleteLink kind="lesson" id={lesson.id} /> : <>
-                {kinds.length>0 && <div class="builder-material-shortcuts" aria-label="Материалы урока">
+                {(kinds.length>0 || admin && lesson.nps_count>0) && <div class="builder-material-shortcuts" aria-label="Материалы урока">
                   {kinds.map(kind=>{
                     const {label,icon:Icon}=lessonMaterialTypes[kind];
                     return <a href={kind==='homework'?path+'#lesson-contents-title':path+'?material='+kind}>
                       <Icon size={15} aria-hidden="true" />{kind==='homework'?'Задания · '+lesson.homework_count:label}
                     </a>;
                   })}
+                  {admin && lesson.nps_count>0 && <a href={path+'#lesson-contents-title'}><MessageSquareText size={15} aria-hidden="true"/>Опросы · {lesson.nps_count}</a>}
                 </div>}
                 <div class="builder-lesson-actions">
                   {(manage || kinds.length<3) && <a href={path+'?add=1#add-material'}><Plus size={15} aria-hidden="true" />Добавить материал</a>}
@@ -95,6 +96,7 @@ const cover=look?.theme.cover?.mode==='image' ? assetUrl(look.image) : undefined
         {course.status!=='archived' && <nav aria-label="Инструменты курса" class="builder-tool-links">
           {tools.map(([Icon,text,destination])=>
             <a href={`/admin/courses/${id}/${destination}`}><Icon size={17} aria-hidden="true" /><span>{text}</span><ChevronRight size={15} aria-hidden="true" /></a>)}
+          {admin && <a href={'/admin/feedback?tab=surveys&course='+id}><MessageSquareText size={17} aria-hidden="true"/><span>NPS-опросы</span><ChevronRight size={15} aria-hidden="true"/></a>}
           {admin && <a href="/admin/groups"><Users size={17} aria-hidden="true" /><span>Перейти к группам</span><ChevronRight size={15} aria-hidden="true" /></a>}
         </nav>}
         <DeleteLink kind="course" id={id} />

@@ -9,6 +9,7 @@ import LessonBuilderForm from '@/components/LessonBuilderForm.astro';
 import { isLessonMaterialType, lessonMaterialTypes } from '@/lib/lesson-material-types.ts';
 import { setLessonModules } from '@/server/course-settings.ts';
 import { courseHomework, saveCourseHomework } from '@/server/homework.ts';
+import { surveyLibrary } from '@/server/nps.ts';
 import { homeworkGroups } from '@/server/homework-access.ts';
 import { getLessonEditor, hasLessonQuiz, lessonForm, readEditorForm, validateLessonField, writeLesson } from '@/server/lesson-editor.ts';
 import { readNotes, readNotesFormat } from '@/server/notes.ts';
@@ -32,9 +33,11 @@ if (removing && (!material || !['notes','video','quiz'].includes(material))) ret
 const data=await getLessonEditor(courseId,lessonId);
 if (!data) return inaccessible();
 const {course,version,hasDraft}=data;
-const [tasks,groups]=await Promise.all([
+const canSurvey=Astro.locals.user?.role==='admin' && lessonId && !material;
+const [tasks,groups,surveys]=await Promise.all([
   lessonId && manage && (!material || material==='homework' && taskId) ? courseHomework(courseId,taskId ?? undefined,lessonId) : [],
   material==='homework' && !taskId ? homeworkGroups(courseId) : [],
+  canSurvey ? surveyLibrary(courseId,lessonId!) : [],
 ]);
 const task=taskId ? tasks[0] : undefined;
 if (taskId && !task) return inaccessible();
@@ -129,7 +132,7 @@ const fix=overview && issue?.field && ['title','video','notes','quiz'].includes(
       <Field name="title" label="Название урока" value={content.title} required max={160} issue={issue} />
       <button class="button" name="action" value="create">Создать урок</button>
     </form> : overview ? <div class="builder-layout">
-      <LessonBuilderContents {path} {content} {manage} {tasks} choose={query.has('add')} notesVisible={course.notes_enabled && data.notesEnabled} quizVisible={course.quizzes_enabled && data.quizzesEnabled} />
+      <LessonBuilderContents {path} {content} {manage} {tasks} {surveys} newSurvey={canSurvey?'/admin/feedback/surveys/new?course='+courseId+'&lesson='+lessonId:undefined} choose={query.has('add')} notesVisible={course.notes_enabled && data.notesEnabled} quizVisible={course.quizzes_enabled && data.quizzesEnabled} />
       <aside class="builder-tools">
         <section class="panel stack"><h2>Публикация урока</h2>
           {hasDraft ? <>

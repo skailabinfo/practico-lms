@@ -13,6 +13,7 @@ import { homeworkDetail, homeworkFile, homeworkLessons, homeworkList, reviewHome
 import { registerReleaseTools } from './lesson-release-mcp.ts';
 import { registerCourseModules } from './course-modules-mcp.ts';
 import { toolResult } from './mcp-result.ts';
+import { registerNps } from './nps-mcp.ts';
 import { teacherMeetings } from './meetings.ts';
 import { appendQuiz, buildQuiz, publicQuiz, quizMaximum } from './quiz.ts';
 import { teachingCourse } from './teaching.ts';
@@ -378,6 +379,7 @@ function buildTeacherServer(teacherId:string,courseManagement:boolean) {
   }));
   registerReleaseTools(server,{id:teacherId,role:'teacher'},teachingScope,courseManagement);
   if (courseManagement) registerCourseModules(server,{id:teacherId,role:'teacher'},teachingScope);
+  registerNps(server,teacherId,'teacher');
   registerHomework(server,teacherId);
   registerTests(server,teacherId);
   registerConsultations(server,teacherId);
