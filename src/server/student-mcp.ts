@@ -19,7 +19,7 @@ const courseUrl=(id:string)=>origin+'/courses/'+id;
 const lessonUrl=(assignment:string,id:string)=>courseUrl(assignment)+'/lessons/'+id;
 
 function buildStudentServer(userId:string) {
-  const server=new McpServer({name:'practico-student',version:'1.0.0'},{instructions});
+  const server=new McpServer({name:'practico-student',version:'1.1.0'},{instructions});
   server.registerTool('list_my_courses',{...read,description:'Курсы и группы, доступные вошедшему участнику.',inputSchema:z.strictObject({})},
     ()=>toolResult(async()=>(await myCourses(userId)).map(course=>({assignmentId:course.id,title:course.title,group:course.group_name,url:courseUrl(course.id)}))));
 
@@ -33,20 +33,21 @@ function buildStudentServer(userId:string) {
 
   server.registerTool('search_course_materials',{...read,description:'Найти тему по ключевым словам в заголовках и конспектах курса. Возвращает до 12 подходящих уроков с фрагментами и ссылками.',
     inputSchema:z.strictObject({assignmentId,query:z.string().trim().min(1).max(200)})},
-    ({assignmentId,query})=>toolResult(async()=>{
+    ({assignmentId,query})=>toolResult(async filter=>{
       if (!await studentAssignment(userId,assignmentId)) throw new FieldError('Курс недоступен.');
+      if (filter(query)!==query) return [];
       const rows=await searchPublishedLessons(userId,assignmentId,query);
       return rows.map(row=>({lessonId:row.id,number:row.position,title:row.title,url:lessonUrl(assignmentId,row.id),
-        excerpt:studyExcerpt(studyText(row.notes,row.notes_format),query)}));
+        excerpt:studyExcerpt(filter(studyText(row.notes,row.notes_format)),query)}));
     }));
 
   server.registerTool('read_lesson_material',{...read,description:'Прочитать опубликованный конспект и получить ссылки на доступные материалы. Передай nextOffset в offset для продолжения длинного конспекта.',
     inputSchema:z.strictObject({assignmentId,lessonId,offset:z.number().int().nonnegative().default(0)})},
-    ({assignmentId,lessonId,offset})=>toolResult(async()=>{
+    ({assignmentId,lessonId,offset})=>toolResult(async filter=>{
       const lesson=await getLesson(userId,assignmentId,lessonId);
       if (!lesson) throw new FieldError('Урок недоступен.');
       const url=lessonUrl(assignmentId,lessonId);
-      const notes=studyText(lesson.notes,lesson.notes_format);
+      const notes=filter(studyText(lesson.notes,lesson.notes_format));
       const end=offset+8000;
       return {title:lesson.title,url,notes:notes.slice(offset,end),nextOffset:end<notes.length?end:null,
         notesUrl:lesson.notes.trim()?url+'?view=notes':null,videoUrl:lesson.video_id?url+'?view=video':null,quizUrl:lesson.quiz.length?url+'?view=quiz':null};

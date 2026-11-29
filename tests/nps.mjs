@@ -89,13 +89,14 @@ try {
   await first.getByRole('button',{name:'Включить светлую тему'}).click();
   await first.locator('html[data-theme="light"]').waitFor({state:'attached'});
   assert.equal((await post(first,surveyUrl,{score:'10',revision:firstVersion,teacher_id:teacherA})).status(),400);
+  await card.getByLabel(/Главная причина/).selectOption('practice');
   await card.getByRole('textbox').fill('Практика помогла');
   await card.getByRole('button',{name:'Отправить отзыв'}).click();
   await card.getByText(/Спасибо за отзыв/).waitFor();
   assert.equal(new URL(first.url()).pathname,lessonUrl);
   await post(first,surveyUrl,{score:'0',revision:firstVersion,teacher_id:teacherB,comment:'Повтор'});
   assert.equal((await firstTeacher.request.get(editor)).status(),404);
-  await admin.getByLabel('Показывать имя участника рядом с ответом').check();
+  assert.equal(await admin.locator('input[name=named]').count(),0);
   await admin.getByLabel('Вопрос для оценки').fill('Посоветовали бы практикум коллеге?');
   await admin.getByRole('button',{name:'Сохранить настройки'}).click();
   const revision=String((await getSurvey(id)).revision);
@@ -115,9 +116,11 @@ try {
   assert.deepEqual([all.total,all.promoters,all.passives,all.detractors,all.nps],[3,1,1,1,0]);
   assert.equal((await npsResults(adminId,{...options,teacherId:teacherB})).nps,-100);
   assert.equal((await npsResults(teacherA,{...options,teacherId:teacherB})).total,0);
-  assert.equal(all.items.find(row=>row.score===10).display_name,null);
+  assert.equal(all.items.find(row=>row.score===10).reason,'practice');
+  assert.ok(all.items.every(row=>!('display_name' in row)));
   assert.equal(all.items.find(row=>row.score===10).question,'Порекомендовали бы это занятие?');
-  assert.equal(all.items.find(row=>row.score===6).display_name,'Борис');
+  // A response recorded before the privacy update must also render without its signature.
+  await db.query('UPDATE nps_responses SET display_name=$1 WHERE survey_id=$2 AND student_id=$3',['Борис',id,boris]);
   const general=randomUUID();
   await saveSurvey(adminId,general,course,0,null,other,{...defaultSurvey,is_open:true,comment_mode:'off'});
   const generalUrl='/courses/'+other+'/feedback/'+general;
@@ -139,7 +142,7 @@ try {
   await admin.goto('/admin/feedback?survey='+id);
   assert.equal(await admin.getByText('Нужно больше примеров',{exact:true}).count(),1);
   const reportText=await admin.locator('main').innerText();
-  assert.ok(!reportText.includes('Приватное имя'));
+  assert.ok(!reportText.includes('Приватное имя') && !reportText.includes('Борис'));
   assert.ok(reportText.includes('Без имени'));
   if (process.env.DEMO_DIR) await admin.locator('main').screenshot({path:join(process.env.DEMO_DIR,'nps-admin-results.png')});
   const {rows:[hosted]}=await db.query('SELECT id FROM course_meetings WHERE assignment_id=$1 AND teacher_id=$2',[assignment,teacherB]);

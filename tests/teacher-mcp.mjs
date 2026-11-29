@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Buffer, File } from 'node:buffer';
+import { File } from 'node:buffer';
 import { URLSearchParams } from 'node:url';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -13,6 +13,7 @@ import { dayKey } from '../src/server/calendar.ts';
 import { changeBooking } from '../src/server/consultations.ts';
 import { submitTest, takeTest } from '../src/server/course-tests.ts';
 import { db, transaction } from '../src/server/db.ts';
+import { answerSurvey } from '../src/server/nps.ts';
 import { saveCourseHomework, submitHomework } from '../src/server/homework.ts';
 import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
 import { writeMeeting } from '../src/server/meetings.ts';
@@ -154,7 +155,8 @@ try {
   assert.ok(tools.every(tool=>tool._meta.securitySchemes[0].scopes.includes(scope)));
   assert.equal(tools.find(tool=>tool.name==='cancel_consultation').annotations.destructiveHint,true);
   assert.equal((await result('get_nps_results')).total,0);
-  assert.ok(!tools.some(tool=>tool.name==='save_nps_survey'));
+  assert.ok(!tools.some(tool=>tool.name==='save_nps_survey' || tool.name==='list_nps_surveys'));
+  assert.ok(!tools.some(tool=>tool.name==='get_homework_file'));
   assert.deepEqual((await result('list_my_groups')).items.map(item=>item.assignmentId),[assignment]);
   assert.deepEqual((await result('list_managed_courses')).map(item=>item.id),[course]);
   const courseRelease={scope:'course',id:course};
@@ -198,12 +200,18 @@ try {
   assert.equal(classes.items[0].zoomUrl,classZoom);
   await denied('list_my_classes',{assignmentId:otherAssignment});
   await denied('get_group',{assignmentId:otherAssignment});
-  assert.deepEqual((await result('list_group_students',{...groupKey,query:'Анна'})).items.map(item=>item.studentId),[student]);
+  const [member]=(await result('list_group_students',groupKey)).items;
+  assert.match(member.studentId,/^st_[0-9a-f]{24}$/u);
+  assert.deepEqual(Object.keys(member).sort(),['comments','studentId']);
+  assert.equal((await result('list_group_students',{...groupKey,query:'Анна'})).total,0);
+  assert.equal((await result('list_group_students',{...groupKey,query:email(student)})).total,0);
   await denied('get_student_feedback',{...groupKey,studentId:peer});
-  const feedback={...groupKey,studentId:student,requestId:randomUUID(),subject:'Рабочий сценарий',message:'Проверьте критерий завершения.'};
+  const feedback={...groupKey,studentId:member.studentId,requestId:randomUUID(),subject:'Рабочий сценарий',message:'Проверьте критерий завершения.'};
   const sent=await result('add_student_feedback',feedback);
   assert.equal((await result('add_student_feedback',feedback)).feedbackId,sent.feedbackId);
-  assert.equal((await result('get_student_feedback',{...groupKey,studentId:student})).feedback.items[0].message,feedback.message);
+  const history=await result('get_student_feedback',{...groupKey,studentId:member.studentId});
+  assert.equal(history.feedback.items[0].id,sent.feedbackId);
+  assert.ok(!JSON.stringify(history).includes(feedback.message));
   await denied('add_student_feedback',{...feedback,assignmentId:otherAssignment,studentId:peer,requestId:randomUUID()});
 
   const {taskId}=await result('create_homework',{...groupKey,requestId:randomUUID(),title:'Проверка работы',instructions:'Составьте план.',lessonId});
@@ -223,22 +231,15 @@ try {
   assert.equal(await submitHomework(student,assignment,taskId,upload),true);
   const mine=(await result('list_homework_submissions',{...taskKey,status:'pending'})).items[0];
   const work=await result('get_homework_submission',{...taskKey,submissionId:mine.submissionId});
-  const fileId=work.files[0].fileId;
-  assert.match(work.files[0].downloadUrl,/\/homework-files\//u);
-  const chunks=[];
-  let cursor=0;
-  do {
-    const chunk=await result('get_homework_file',{...groupKey,fileId,offset:cursor});
-    chunks.push(Buffer.from(chunk.data,'base64'));
-    cursor=chunk.nextOffset;
-  } while (cursor!==null);
-  assert.equal(Buffer.concat(chunks).toString(),bytes);
-  await denied('get_homework_file',{assignmentId:otherAssignment,fileId});
-  const outside=formOf({revision:1,answer:'В другой группе.'});
-  outside.set('files',new File(['За пределами доступа'],'закрыто.txt'));
-  assert.equal(await submitHomework(peer,otherAssignment,general,outside),true);
-  const foreign=(await db.query('SELECT f.id FROM homework_files f JOIN homework_submissions s ON s.id=f.submission_id WHERE s.student_id=$1',[peer])).rows[0].id;
-  await denied('get_homework_file',{...groupKey,fileId:foreign,offset:0});
+  assert.equal(work.studentId,member.studentId);
+  assert.equal(work.hasAnswer,true);
+  assert.equal(mine.fileCount,1);
+  assert.equal(work.fileCount,1);
+  for (const field of ['files','name','answer','feedback','workUrl']) assert.ok(!(field in work));
+  assert.ok(!JSON.stringify(work).includes(student));
+  const fileId=randomUUID();
+  const outdated=await call('get_homework_file',{...groupKey,fileId,offset:0}).catch(()=>null);
+  assert.ok(!outdated || outdated.isError);
   const review={...taskKey,submissionId:mine.submissionId,decision:'revision'};
   await denied('review_homework',review);
   await result('review_homework',{...review,feedback:'Добавьте критерий.'});
@@ -247,7 +248,7 @@ try {
   await result('review_homework',{...taskKey,submissionId:retry.submissionId,decision:'accepted',feedback:'Работа принята.'});
   assert.equal((await result('list_homework_submissions',taskKey)).total,2);
   assert.equal((await result('list_homework',groupKey)).items.find(task=>task.taskId===taskId).pending,0);
-  console.log('Teacher groups, roster, feedback and homework round trip with scoped files passed');
+  console.log('Teacher feedback, anonymous roster and protected homework attachments passed');
 
   const quiz=[
     {prompt:'Выберите один вариант',options:['Первый','Второй'],correct:'0'},
@@ -278,6 +279,9 @@ try {
   assert.equal((await result('list_test_results',testKey)).items[0].score,6);
   const attempt=await result('get_test_result',{...testKey,attemptId});
   assert.equal(attempt.questions.length,4);
+  assert.ok(attempt.questions.every(q=>!('submitted' in q)));
+  assert.equal(attempt.studentId,member.studentId);
+  assert.ok(!JSON.stringify(attempt).includes(student));
   assert.equal(attempt.passed,true);
   assert.equal(attempt.passPercent,80);
   assert.equal(attempt.timeZone,'Europe/Moscow');
@@ -298,6 +302,7 @@ try {
   await denied('close_consultation_slot',{...groupKey,slotId:foreignSlot});
   const opened=(await result('list_consultation_slots',groupKey)).items;
   assert.equal(opened.length,2);
+  assert.ok(opened.every(s=>!('participant' in s)));
   const [{slotId},{slotId:freeId}]=opened;
   assert.equal((await db.query('SELECT zoom_url FROM consultation_slots WHERE id=$1',[slotId])).rows[0].zoom_url,zoomUrl);
   const bookingId=await changeBooking(student,assignment,formOf({action:'book',slot_id:slotId,request_id:randomUUID()}));
@@ -309,11 +314,71 @@ try {
   assert.equal((await result('list_consultation_slots',{...groupKey,period:'past'})).total,2);
   assert.ok((await db.query('SELECT cancelled_at FROM consultation_bookings WHERE id=$1',[bookingId])).rows[0].cancelled_at);
   await denied('preview_consultation_slots',{...schedule,assignmentId:otherAssignment});
+  const colleague=randomUUID(), manager=randomUUID();
+  await transaction(async connection=>{
+    for (const [id,role,label] of [[colleague,'teacher','Ведущий Б'],[manager,'admin','Администратор опросов']]) {
+      await connection.query('INSERT INTO "user"(id,name,email,role,"emailVerified",activated_at) VALUES ($1,$2,$3,$4,true,now())',[id,label,email(id),role]);
+      await setCredential(connection,id,hash);
+    }
+    await connection.query('INSERT INTO teaching_assignments(teacher_id,assignment_id) VALUES ($1,$2)',[colleague,assignment]);
+    await connection.query('INSERT INTO group_memberships(group_id,user_id) VALUES ($1,$2)',[group,peer]);
+  });
+  async function connectRole(id,target,scopes,path) {
+    const page=await browser.newPage({baseURL:origin});
+    await signIn(page,id,path);
+    const grant=await authorize(page,true,target,scopes);
+    await page.close();
+    const c=new Client({name:'nps-access-check',version:'1.0.0'});
+    await c.connect(new StreamableHTTPClientTransport(new URL(target),{requestInit:{headers:{Authorization:'Bearer '+grant.access_token}}}));
+    return c;
+  }
+  const adminClient=await connectRole(manager,origin+'/mcp','content:write courses:manage','/admin');
+  const peerClient=await connectRole(colleague,resource,scope,'/teacher');
+  async function mcp(c,name,args) {
+    const reply=await c.callTool({name,arguments:args});
+    assert.ok(!reply.isError,name);
+    return JSON.parse(reply.content[0].text);
+  }
+  const surveyId=randomUUID();
+  const config={surveyId,courseId:course,lessonId:null,assignmentId:assignment,revision:0,title:'Проверка опроса',
+    question:'Порекомендуете курс?',lowLabel:'Нет',highLabel:'Да',commentMode:'optional',commentPrompt:'Почему?',isOpen:false};
+  try {
+    assert.equal((await mcp(adminClient,'save_nps_survey',config)).surveyId,surveyId);
+    const [created]=await mcp(adminClient,'list_nps_surveys',{courseId:course});
+    assert.equal(created.is_open,false);
+    await mcp(adminClient,'save_nps_survey',{...config,revision:created.revision,isOpen:true});
+    const bad='Контакт Анна Участник, privacy-qa@example.test, +7 (999) 111-22-33';
+    for(const [who,host,score,reason] of [[student,teacher,10,'practice'],[peer,colleague,6,'pace']]) {
+      assert.equal(await answerSurvey(who,assignment,surveyId,formOf({revision:2,score,reason,teacher_id:host,comment:bad})),true);
+    }
+    await db.query('UPDATE nps_responses SET display_name=$1 WHERE survey_id=$2',['Старая подпись',surveyId]);
+    for(const [c,expected,nps] of [[adminClient,[6,10],0],[client,[10],100],[peerClient,[6],-100]]) {
+      const report=await mcp(c,'get_nps_results',{surveyId});
+      assert.deepEqual(report.items.map(row=>row.score).sort((a,b)=>a-b),expected);
+      assert.equal(report.total,expected.length);
+      assert.equal(report.nps,nps);
+      assert.equal(report.nextPage,null);
+      for(const row of report.items) {
+        assert.equal(row.hasComment,true);
+        assert.equal(row.reason,row.score===10?'practice':'pace');
+        assert.deepEqual(Object.keys(row).sort(),['assignmentId','courseId','hasComment','reason','score','surveyId','teacherId']);
+      }
+      const out=JSON.stringify(report);
+      for(const value of ['Анна','privacy-qa','+7 (999)','Старая подпись',student,peer]) assert.ok(!out.includes(value));
+    }
+    assert.equal((await client.callTool({name:'get_nps_results',arguments:{surveyId,teacherId:colleague}})).isError,true);
+    await mcp(adminClient,'save_nps_survey',{...config,revision:2,isOpen:false});
+    await db.query('DELETE FROM teaching_assignments WHERE teacher_id=$1 AND assignment_id=$2',[colleague,assignment]);
+    assert.equal((await mcp(peerClient,'get_nps_results',{surveyId})).total,0);
+    console.log('MCP NPS: admin created, opened and closed survey; same-group responses: admin=2, teacher A=1, teacher B=1, revoked teacher=0. Privacy checks passed.');
+  } finally {
+    await Promise.all([adminClient.close(),peerClient.close()]);
+  }
   await db.query('DELETE FROM teaching_assignments WHERE teacher_id=$1 AND assignment_id=$2',[teacher,assignment]);
   assert.deepEqual((await result('list_my_groups')).items,[]);
   assert.deepEqual((await result('list_my_classes')).items,[]);
   await denied('get_homework',taskKey);
-  await denied('get_homework_file',{...groupKey,fileId,offset:0});
+  await denied('get_student_feedback',{...groupKey,studentId:member.studentId});
   await denied('create_homework',{...groupKey,requestId:randomUUID(),title:'Нет доступа',instructions:'Нет доступа.'});
   await db.query("UPDATE \"user\" SET role='student' WHERE id=$1",[teacher]);
   assert.equal((await fetch(resource,{headers:{Authorization:'Bearer '+rotated.access_token}})).status,403);

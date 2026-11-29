@@ -67,9 +67,9 @@ const previewUrl = (course:string, lesson:string) => origin + '/admin/courses/' 
 const authMetadata = { securitySchemes:[{type:'oauth2',scopes:[contentScope]}] };
 const read = { readOnlyHint:true, destructiveHint:false, openWorldHint:false };
 const write = { readOnlyHint:false, destructiveHint:false, openWorldHint:false };
-const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId?:string) => createMcpHandler(() => {
-  const server = new McpServer({name:'practico-lms',version:'1.2.0'}, {instructions:authoringInstructions+(includeAppearance ? appearanceInstructions : '')+
-    (managerId ? ' Для открытия уроков сначала прочитай get_lesson_release_settings, затем используй update_lesson_release_settings.' : '')});
+const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId:string|undefined,courseManagement:boolean) => createMcpHandler(() => {
+  const server = new McpServer({name:'practico-lms',version:'1.3.0'}, {instructions:authoringInstructions+(includeAppearance ? appearanceInstructions : '')+
+    (courseManagement ? ' Для открытия уроков сначала прочитай get_lesson_release_settings, затем используй update_lesson_release_settings.' : '')});
   server.registerTool('get_authoring_guide', {
     description:'Перед созданием или правкой материала получи правила конспектов Practico, фирменный HTML/CSS-шаблон, ограничения медиа и порядок проверки черновика.',
     inputSchema:z.strictObject({}), _meta:authMetadata, annotations:read,
@@ -125,11 +125,11 @@ const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId?
     const saved = await writeLesson(courseId,lessonId,lessonForm(updated,editToken),false);
     return {courseId,lessonId,editToken:saved.editToken,status:'draft',previewUrl:previewUrl(courseId,lessonId)};
   }));
-  if (managerId) {
+  if (managerId) registerNps(server,managerId,'admin',courseManagement);
+  if (managerId && courseManagement) {
     const actor={id:managerId,role:'admin'} as const;
     registerCourseModules(server,actor,contentScope);
     registerReleaseTools(server,actor,contentScope,true);
-    registerNps(server,managerId,'admin');
   }
   if (includeAppearance) registerAppearanceTools(server);
   if (includeMail) {
@@ -153,6 +153,7 @@ export const handleContentMcp = requireMcpAuth(auth, async (request, claims) => 
   const admin = await db.query('SELECT role FROM "user" WHERE id=$1 AND role IN (\'admin\',\'editor\') AND activated_at IS NOT NULL', [claims.sub]);
   if (!admin.rowCount) return new Response(null,{status:403});
   const scopes = admin.rows[0].role==='admin' && typeof claims.scope==='string' ? claims.scope.split(' ') : [];
-  const transport = buildTransport(scopes.includes(mailScope),scopes.includes(appearanceScope),scopes.includes(courseManagementScope) ? claims.sub : undefined);
+  const transport = buildTransport(scopes.includes(mailScope),scopes.includes(appearanceScope),
+    admin.rows[0].role==='admin' ? claims.sub : undefined,scopes.includes(courseManagementScope));
   return transport.fetch(request);
 }, {resource:mcpResource, requiredScopes:[contentScope], challengeScopes:[contentScope,mailScope,appearanceScope,courseManagementScope,'offline_access']});

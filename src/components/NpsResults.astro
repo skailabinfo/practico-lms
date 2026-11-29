@@ -1,9 +1,12 @@
 ---
 import { displayDate } from '@/server/display.ts';
+import { npsReasons } from '@/lib/nps-reasons.ts';
+import { mcpPrivacyFilter } from '@/server/mcp-privacy.ts';
 import { npsResults, reportPageSize, type NpsFilters } from '@/server/nps-results.ts';
 interface Props {filters:NpsFilters}
 const {filters}=Astro.props;
 const report=await npsResults(Astro.locals.user!.id,filters);
+const mask=await mcpPrivacyFilter();
 const path=Astro.url.pathname;
 const pageLink=(page:number)=>{const query=new URLSearchParams(Astro.url.searchParams);query.set('page',String(page));return path+'?'+query;};
 const pages=Math.ceil(report.total/reportPageSize);
@@ -40,8 +43,8 @@ const selects=[
     {report.items.length ? <ul class="list nps-responses">{report.items.map(row=><li>
       <div class="toolbar"><strong>{row.survey}</strong><span class="status">{row.score} из 10</span></div>
       <p class="hint">{row.course} · {row.lesson && row.lesson+' · '}{row.group_name}</p>
-      <p>{row.question}</p>{row.comment && <p class="nps-comment">{row.comment}</p>}
-      <small class="hint">{row.display_name ?? 'Без имени'} · {displayDate(new Date(row.submitted_at))}{row.teacher && ' · Преподаватель: '+row.teacher}</small>
+      <p>{row.question}</p>{row.reason && <p>{npsReasons[row.reason]}</p>}{row.comment && <p class="nps-comment">{mask(row.comment)}</p>}
+      <small class="hint">Без имени · {displayDate(new Date(row.submitted_at))}{row.teacher && ' · Преподаватель: '+row.teacher}</small>
     </li>)}</ul> : <p class="empty">{report.total?'На этой странице ответов нет.':'По выбранным условиям пока нет ответов.'}</p>}
     {(pages>1 || filters.page>1) && <nav class="actions" aria-label="Страницы ответов">
       {filters.page>1 && <a class="button quiet" href={pageLink(Math.min(filters.page-1,Math.max(pages,1)))}>Назад</a>}

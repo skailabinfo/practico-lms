@@ -48,7 +48,7 @@ if (Astro.request.method==='POST') {
   Astro.response.status=400;
 }
 const raw=(key:string,fallback:string)=>input ? field(input,key) : fallback;
-const checked=(key:'named'|'is_open')=>input ? input.has(key) : defaults[key];
+const isOpen=input ? input.has('is_open') : defaults.is_open;
 const targetValue=raw('lesson_id',presetMeeting?'meeting:'+presetMeeting:presetLesson ?? '');
 const title=creating?'Новый NPS-опрос':defaults.title;
 const back=presetLesson ? '/admin/courses/'+courseId+'/lessons/'+presetLesson : '/admin/feedback?tab=surveys'+(courseId?'&course='+courseId:'');
@@ -73,8 +73,7 @@ const back=presetLesson ? '/admin/courses/'+courseId+'/lessons/'+presetLesson : 
       {[['optional','По желанию'],['required','Обязателен'],['off','Без комментария']].map(([key,label])=><option value={key} selected={raw('comment_mode',defaults.comment_mode)===key}>{label}</option>)}
     </select></div>
     <Field name="comment_prompt" label="Вопрос для комментария" value={raw('comment_prompt',defaults.comment_prompt)} max={240} {issue}/>
-    <label class="option"><input type="checkbox" name="named" checked={checked('named')}/>Показывать имя участника рядом с ответом</label>
-    {existing && <p class="hint">В полученных ответах сохраняются исходный вопрос и выбранный на момент отправки режим подписи.</p>}
+    <p class="hint">Все ответы без подписи. Через MCP доступны оценки и выбранные причины. Текст комментариев можно прочитать в кабинете.</p>
     <h2>Где и когда показывать</h2>
     {creating ? <>
       <div class="field"><label for="lesson_id">Размещение</label><select name="lesson_id" id="lesson_id">
@@ -84,7 +83,7 @@ const back=presetLesson ? '/admin/courses/'+courseId+'/lessons/'+presetLesson : 
         <option value="">Все группы курса</option>{placement.groups.map(g=><option value={g.id} selected={raw('assignment_id','')===g.id}>{g.name}</option>)}</select></div>
       <p class="hint" data-meeting-audience hidden>Опрос доступен группе, для которой назначено занятие в календаре.</p>
     </> : <p>{existing?.meeting_id ? placement.meetings.find(m=>m.id===existing.meeting_id)?.name || 'Занятие в календаре' : placement.lessons.find(l=>l.id===existing?.lesson_id)?.name || 'Весь курс'}{!existing?.meeting_id && ' · '+(existing?.assignment_id ? placement.groups.find(g=>g.id===existing.assignment_id)?.name || 'Архивная группа' : 'Все группы курса')}</p>}
-    <label class="option"><input type="checkbox" name="is_open" checked={checked('is_open')}/>Принимать ответы</label>
+    <label class="option"><input type="checkbox" name="is_open" checked={isOpen}/>Принимать ответы</label>
     <p class="hint">Опрос занятия появится у группы после открытия урока. При закрытии опроса все полученные ответы сохранятся.</p>
     <div class="actions"><button class="button">{creating?'Создать опрос':'Сохранить настройки'}</button>
       {existing && <a class="button quiet" href={'/admin/feedback?survey='+existing.id}>Посмотреть ответы</a>}</div>

@@ -1,3 +1,4 @@
+import { isNpsReason } from '../lib/nps-reasons.ts';
 import { displayDate } from './display.ts';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
@@ -6,7 +7,7 @@ import { field, FieldError, isUuid, readText } from './validation.ts';
 
 export type SurveySettings = {
   title:string; question:string; low_label:string; high_label:string; comment_mode:'optional'|'required'|'off';
-  comment_prompt:string; named:boolean; is_open:boolean;
+  comment_prompt:string; is_open:boolean;
 };
 export type Survey = SurveySettings & {
   id:string; course_id:string; lesson_id:string|null; meeting_id:string|null; assignment_id:string|null; revision:number;
@@ -17,7 +18,7 @@ type Connection = Pick<PoolClient,'query'>;
 export const defaultSurvey:SurveySettings={
   title:'Обратная связь по курсу',question:'Насколько вероятно, что вы порекомендуете этот курс коллеге?',
   low_label:'Точно не порекомендую',high_label:'Точно порекомендую',
-  comment_mode:'optional',comment_prompt:'Что повлияло на вашу оценку?',named:false,is_open:false,
+  comment_mode:'optional',comment_prompt:'Что повлияло на вашу оценку?',is_open:false,
 };
 export function surveySettings(form:FormData):SurveySettings {
   const mode=field(form,'comment_mode');
@@ -26,7 +27,7 @@ export function surveySettings(form:FormData):SurveySettings {
     title:readText(form,'title','Название опроса'),question:readText(form,'question','Вопрос',500),
     low_label:readText(form,'low_label','Подпись оценки 0',80),high_label:readText(form,'high_label','Подпись оценки 10',80),
     comment_mode:mode,comment_prompt:readText(form,'comment_prompt','Вопрос для комментария',240,mode!=='off') || defaultSurvey.comment_prompt,
-    named:form.has('named'),is_open:form.has('is_open'),
+    is_open:form.has('is_open'),
   };
 }
 
@@ -79,7 +80,7 @@ export async function saveSurvey(adminId:string,id:string,courseId:string,revisi
       assignmentId=meeting.rows[0].assignment_id;
     }
     const values=[id,courseId,lessonId,assignmentId,settings.title,settings.question,settings.low_label,settings.high_label,
-      settings.comment_mode,settings.comment_prompt,settings.named,settings.is_open,meetingId];
+      settings.comment_mode,settings.comment_prompt,settings.is_open,meetingId];
     if (revision===0) {
       const placed=await client.query(`SELECT
         ($2::uuid IS NULL OR EXISTS(SELECT 1 FROM lessons WHERE id=$2 AND course_id=$1)) AND
@@ -87,8 +88,8 @@ export async function saveSurvey(adminId:string,id:string,courseId:string,revisi
          WHERE a.id=$3 AND a.course_id=$1 AND a.status<>'archived' AND g.status='active')) AS valid`,[courseId,lessonId,assignmentId]);
       if (!placed.rows[0].valid) throw new FieldError('Урок и группа должны относиться к выбранному курсу.');
       const created=await client.query(`INSERT INTO nps_surveys
-        (id,course_id,lesson_id,assignment_id,title,question,low_label,high_label,comment_mode,comment_prompt,named,is_open,meeting_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (id) DO NOTHING RETURNING id`,values);
+        (id,course_id,lesson_id,assignment_id,title,question,low_label,high_label,comment_mode,comment_prompt,is_open,meeting_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (id) DO NOTHING RETURNING id`,values);
       if (created.rowCount) return id;
     }
     const {rows:[current]}=await client.query<Survey>('SELECT * FROM nps_surveys WHERE id=$1 AND course_id=$2 FOR UPDATE',[id,courseId]);
@@ -98,8 +99,8 @@ export async function saveSurvey(adminId:string,id:string,courseId:string,revisi
     if (Object.entries(settings).every(([key,value])=>current[key as keyof SurveySettings]===value)) return id;
     if (current.revision!==revision) throw new FieldError('Настройки уже изменились. Обновите страницу, чтобы увидеть сохраненную версию.');
     await client.query(`UPDATE nps_surveys SET title=$2,question=$3,low_label=$4,high_label=$5,comment_mode=$6,
-      comment_prompt=$7,named=$8,is_open=$9,revision=revision+1 WHERE id=$1`,
-      [id,settings.title,settings.question,settings.low_label,settings.high_label,settings.comment_mode,settings.comment_prompt,settings.named,settings.is_open]);
+      comment_prompt=$7,named=false,is_open=$8,revision=revision+1 WHERE id=$1`,
+      [id,settings.title,settings.question,settings.low_label,settings.high_label,settings.comment_mode,settings.comment_prompt,settings.is_open]);
     return id;
   });
 }
@@ -154,6 +155,8 @@ export async function answerSurvey(student:string,assignment:string,id:string,fo
     if (String(survey.revision)!==field(form,'revision')) throw new FieldError('Условия опроса изменились. Проверьте вопрос и отправьте ответ еще раз.');
     const score=field(form,'score');
     if (!/^(?:[0-9]|10)$/.test(score)) throw new FieldError('Выберите оценку от 0 до 10.','score');
+    const reason=field(form,'reason');
+    if (reason && !isNpsReason(reason)) throw new FieldError('Выберите причину из списка.','reason');
     const comment=survey.comment_mode==='off' ? '' : field(form,'comment').trim();
     if (!comment && survey.comment_mode==='required') throw new FieldError('Добавьте комментарий к оценке.','comment');
     if (comment.length>4000) throw new FieldError('Сократите комментарий до 4000 символов.','comment');
@@ -161,9 +164,9 @@ export async function answerSurvey(student:string,assignment:string,id:string,fo
     const teacher=field(form,'teacher_id') || null;
     if (choices.length ? !choices.some(choice=>choice.id===teacher) : teacher!==null)
       throw new FieldError('Список преподавателей обновлен. Проверьте, кому адресован отзыв.','teacher_id');
-    await client.query(`INSERT INTO nps_responses (survey_id,course_id,assignment_id,student_id,teacher_id,display_name,question,score,comment)
-      SELECT $1,$2,$3,u.id,$5,CASE WHEN $6::boolean THEN u.name END,$7,$8,$9 FROM "user" u WHERE u.id=$4
-      ON CONFLICT(survey_id,student_id) DO NOTHING`,[id,survey.course_id,assignment,student,teacher,survey.named,survey.question,Number(score),comment]);
+    await client.query(`INSERT INTO nps_responses (survey_id,course_id,assignment_id,student_id,teacher_id,question,score,comment,reason)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(survey_id,student_id) DO NOTHING`,
+      [id,survey.course_id,assignment,student,teacher,survey.question,Number(score),comment,reason || null]);
     return true;
   });
 }

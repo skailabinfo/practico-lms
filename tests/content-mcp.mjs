@@ -107,7 +107,12 @@ try {
   }));
   assert.match(client.getInstructions(),/get_authoring_guide/);
   const {tools} = await client.listTools();
-  assert.deepEqual(tools.map(tool => tool.name).sort(),['create_course','create_lesson','get_authoring_guide','get_lesson','list_courses','list_lessons','update_lesson']);
+  assert.deepEqual(tools.map(tool=>tool.name).sort(),['create_course','create_lesson','get_authoring_guide','get_lesson','get_nps_results',
+    'list_courses','list_lessons','list_nps_surveys','save_nps_survey','update_lesson']);
+  const stepUp=await client.callTool({name:'get_nps_results',arguments:{}});
+  assert.equal(stepUp.isError,true);
+  assert.match(stepUp._meta['mcp/www_authenticate'][0],/insufficient_scope.*error_description/u);
+  assert.match(stepUp._meta['mcp/www_authenticate'][0],/scope="content:write courses:manage"/u);
   assert.equal(tools.find(tool => tool.name === 'get_authoring_guide').annotations.readOnlyHint,true);
   for (const name of ['create_lesson','update_lesson']) {
     assert.match(tools.find(tool => tool.name === name).description,/get_authoring_guide/);
@@ -309,7 +314,7 @@ try {
     await editorClient.connect(new StreamableHTTPClientTransport(new URL(resource),{
       requestInit:{headers:{Authorization:'Bearer '+editorTokens.access_token}},
     }));
-    assert.ok(!(await editorClient.listTools()).tools.some(t=>t.name==='update_mail_template'));
+    assert.ok(!(await editorClient.listTools()).tools.some(t=>t.name==='update_mail_template' || t.name.includes('nps')));
     const reply=await editorClient.callTool({name:'create_lesson',arguments:{courseId,title:'Черновик редактора'}});
     assert.ok(!reply.isError);
     const created=JSON.parse(reply.content[0].text);

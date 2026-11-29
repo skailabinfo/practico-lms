@@ -1,5 +1,6 @@
 ---
 import { Check } from 'lucide-react';
+import { npsReasons } from '@/lib/nps-reasons.ts';
 import type { LearnerSurvey, surveyTeachers } from '@/server/nps.ts';
 import type { FormIssue } from '@/server/http.ts';
 import Notice from './Notice.astro';
@@ -32,10 +33,14 @@ const post='/courses/'+assignment+'/feedback/'+survey.id;
           {teachers.map(t=><option value={t.id} selected={input?.get('teacher_id')===t.id}>{t.name}</option>)}
         </select></div> : teachers.length===1 && <><input type="hidden" name="teacher_id" value={teachers[0].id} />
           <p class="hint">Преподаватель · {teachers[0].name}</p></>}
+      <div class="field"><label for={prefix+'-reason'}>Главная причина оценки <small class="hint">(необязательно)</small></label>
+        <select id={prefix+'-reason'} name="reason"><option value="">Выберите причину</option>
+          {Object.entries(npsReasons).map(([value,label])=><option value={value} selected={input?.get('reason')===value}>{label}</option>)}
+        </select></div>
       {survey.comment_mode!=='off' && <div class="field"><label for={prefix+'-comment'}>{survey.comment_prompt}
         {survey.comment_mode==='optional' && <small class="hint"> (необязательно)</small>}</label>
         <textarea id={prefix+'-comment'} name="comment" rows="3" maxlength="4000" required={survey.comment_mode==='required'}>{input?.get('comment') as string ?? ''}</textarea></div>}
-      <p class="hint">{survey.named?'В отчете будет видно ваше имя.':'В отчете ваш ответ будет без имени.'}
+      <p class="hint">В отчете ваш ответ будет без имени. Через ИИ доступны оценка и выбранная причина.
         {teachers.length ? ' Отзыв увидят администратор и преподаватель, которому он адресован.' : ' Отзыв увидит администратор.'}</p>
       <button class="button" type="submit">Отправить отзыв</button>
     </form>}
