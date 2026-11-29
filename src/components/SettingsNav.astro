@@ -1,13 +1,12 @@
 ---
-import { UserRound, Plug, Mail, Palette } from 'lucide-react';
-const {active}=Astro.props as {active:'profile'|'integrations'|'mail'|'appearance'};
+import { UserRound, Plug, Palette } from 'lucide-react';
+const {active}=Astro.props as {active:'profile'|'integrations'|'appearance'};
 const path=Astro.locals.user?.role==='teacher' ? '/teacher/profile' : '/admin/profile';
 const items=[
   {key:'profile',name:'Профиль',href:path,icon:UserRound},
   {key:'integrations',name:'Интеграции',href:path+'?tab=integrations',icon:Plug},
   ...(Astro.locals.user?.role==='admin' ? [
     {key:'appearance',name:'Оформление',href:'/admin/appearance',icon:Palette},
-    {key:'mail',name:'Письма',href:'/admin/mail',icon:Mail},
   ] : []),
 ];
 ---

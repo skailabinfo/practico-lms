@@ -191,7 +191,10 @@ try {
   await participant.waitForURL('**/courses/**');
   assert.equal((await admin.request.get(linkFrom(resent).href)).status(),404);
   const customSubject='Расписание '+uid;
-  await admin.goto('/admin/mail');
+  const mainNav=admin.getByRole('navigation',{name:'Основная навигация'});
+  await mainNav.getByRole('link',{name:'Письма',exact:true}).click();
+  assert.equal(await mainNav.getByRole('link',{name:'Письма',exact:true}).getAttribute('aria-current'),'page');
+  assert.equal(await admin.getByRole('navigation',{name:'Настройки кабинета'}).count(),0);
   await admin.getByRole('link',{name:'Создать шаблон'}).click();
   await admin.getByLabel('Тема письма').fill(customSubject);
   await admin.getByLabel('Загрузить HTML').setInputFiles({name:'mail.html',mimeType:'text/html',buffer:Buffer.from('<h2>Здравствуйте, {{имя}}!</h2><p>Группа {{группа}}.</p>')});
@@ -200,22 +203,89 @@ try {
   await admin.getByRole('button',{name:'Сохранить шаблон'}).click();
   await capture(admin,'templates');
   const customRow=admin.locator('.mail-library li').filter({hasText:customSubject});
-  await customRow.getByRole('link',{name:'Отправить',exact:true}).click();
-  await admin.getByLabel('Получатели').selectOption(group.id+'/');
-  await admin.getByRole('button',{name:'Проверить письмо'}).click();
-  await admin.getByRole('button',{name:'Отправить группе (1)'}).click();
+  await customRow.getByRole('link',{name:'Использовать',exact:true}).click();
+  await admin.getByLabel('Группа',{exact:true}).selectOption(group.id);
+  await admin.getByRole('button',{name:'Предпросмотр письма'}).click();
+  await admin.frameLocator('iframe[title="Письмо перед отправкой"]').getByRole('heading',{name:'Здравствуйте, Анна!'}).waitFor();
+  assert.equal((await db.query('SELECT count(*) AS n FROM mail_batches WHERE subject=$1',[customSubject])).rows[0].n,'0');
+  await admin.getByRole('button',{name:'Отправить 1 письмо'}).click();
   assert.ok((await emailTo(studentEmail,customSubject)).HTML.includes('<h2>Здравствуйте, Анна!</h2>'));
   await admin.getByRole('link',{name:'Шаблоны',exact:true}).click();
   const accessRow=admin.locator('.mail-library li').filter({hasText:'Повторная отправка доступа'});
   const accessSubject=await accessRow.locator('.mail-row-title a').innerText();
-  await accessRow.getByRole('link',{name:'Отправить',exact:true}).click();
-  const target=await admin.getByLabel('Получатели').getByRole('option',{name:studentEmail}).getAttribute('value');
-  await admin.getByLabel('Получатели').selectOption(target);
-  await admin.getByRole('button',{name:'Проверить письмо'}).click();
-  await admin.getByRole('button',{name:'Отправить участнику (1)'}).click();
+  await accessRow.getByRole('link',{name:'Использовать',exact:true}).click();
+  await admin.getByRole('radio',{name:'Отдельные участники'}).check();
+  await admin.getByRole('searchbox',{name:'Найти участника'}).fill(studentEmail);
+  await admin.getByRole('checkbox',{name:'Анна '+studentEmail}).check();
+  await admin.getByRole('button',{name:'Предпросмотр письма'}).click();
+  await admin.getByRole('button',{name:'Отправить 1 письмо'}).click();
   const accessMail=await emailTo(studentEmail,accessSubject,2);
   assert.ok(accessMail.Text.includes('Логин: '+studentEmail));
   assert.ok(!accessMail.Text.includes('Временный пароль'));
+
+  const {rows:[person]}=await db.query('SELECT id FROM "user" WHERE email=$1',[studentEmail]);
+  const otherGroup=randomUUID(), otherUser=randomUUID(), skipped=randomUUID();
+  const otherEmail='second+'+uid+'@practico.test';
+  await transaction(async conn=>{
+    await conn.query("INSERT INTO groups(id,name,timezone) VALUES ($1,'Второй поток','Europe/Moscow')",[otherGroup]);
+    await conn.query(`INSERT INTO "user"(id,name,email,role,"emailVerified",activated_at) VALUES
+      ($1,'Борис',$2,'student',true,now()),($3,'Вне выборки',$4,'student',true,now())`,[otherUser,otherEmail,skipped,skipped+'@practico.test']);
+    await conn.query('INSERT INTO group_memberships(group_id,user_id) VALUES ($1,$2),($1,$3),($1,$4)',[otherGroup,otherUser,person.id,skipped]);
+  });
+  const {rows:[template]}=await db.query('SELECT id FROM mail_templates WHERE subject=$1',[customSubject]);
+  const postAudience=(entries)=>admin.request.post('/admin/mail?view=send',{
+    headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},
+    data:new globalThis.URLSearchParams([['template',template.id],['mode','people'],...entries]).toString(),
+    maxRedirects:0,
+  });
+  assert.equal((await postAudience([['action','review']])).status(),400);
+  assert.equal((await postAudience([['action','review'],['member',otherUser],['group-'+otherUser,group.id]])).status(),400);
+  assert.equal((await postAudience([['action','send'],['member',otherUser],['group-'+otherUser,otherGroup]])).status(),400);
+  // A participant can belong to two groups but still receives a single personalized copy.
+  await admin.getByRole('link',{name:'Шаблоны',exact:true}).click();
+  await customRow.getByRole('link',{name:'Использовать',exact:true}).click();
+  await admin.getByRole('radio',{name:'Отдельные участники'}).check();
+  assert.equal(await admin.getByRole('checkbox',{name:'Анна '+studentEmail}).count(),1);
+  await admin.getByRole('checkbox',{name:'Анна '+studentEmail}).check();
+  await admin.getByLabel('Группа для '+studentEmail,{exact:true}).selectOption(group.id);
+  const search=admin.getByRole('searchbox',{name:'Найти участника'});
+  await search.fill(otherEmail);
+  await admin.getByRole('checkbox',{name:'Борис '+otherEmail}).check();
+  await admin.setViewportSize({width:320,height:800});
+  assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),320);
+  await capture(admin,'mail-composer-mobile');
+  await admin.getByRole('button',{name:'Предпросмотр письма'}).click();
+  await admin.getByRole('heading',{name:'Получатели · 2'}).waitFor();
+  await admin.getByRole('list',{name:'Список адресатов'}).getByRole('button',{name:/Борис/}).click();
+  await admin.frameLocator('iframe').getByText('Группа Второй поток.').waitFor();
+  await admin.frameLocator('iframe').getByRole('heading',{name:'Здравствуйте, Борис!'}).waitFor();
+  assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),320);
+  await capture(admin,'mail-review-mobile');
+  await admin.setViewportSize({width:1280,height:840});
+  await capture(admin,'mail-review-desktop');
+  await admin.getByRole('button',{name:'Изменить выбор'}).click();
+  assert.equal(await admin.getByRole('checkbox',{checked:true}).count(),2);
+  assert.equal(await admin.getByLabel('Группа для '+studentEmail,{exact:true}).inputValue(),group.id);
+  await admin.getByRole('button',{name:'Предпросмотр письма'}).click();
+  await db.query('UPDATE "user" SET name=$2 WHERE id=$1',[otherUser,'Борис Иванов']);
+  await admin.getByRole('button',{name:'Отправить 2 письма'}).click();
+  await admin.getByRole('alert').getByText(/изменились/).waitFor();
+  assert.equal((await db.query('SELECT count(*) AS n FROM mail_batches WHERE subject=$1',[customSubject])).rows[0].n,'1');
+  await admin.getByRole('button',{name:'Предпросмотр письма'}).click();
+  const confirmation=await admin.locator('form.mail-confirm').evaluate(form=>{
+    const window=form.ownerDocument.defaultView;
+    const data=new window.URLSearchParams(new window.FormData(form));data.set('action','send');return data.toString();
+  });
+  const confirmedId=new globalThis.URLSearchParams(confirmation).get('request_id');
+  await admin.getByRole('button',{name:'Отправить 2 письма'}).click();
+  await admin.getByRole('heading',{name:'История отправок'}).waitFor();
+  const again=await admin.request.post('/admin/mail?view=send',{headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},data:confirmation,maxRedirects:0});
+  assert.equal(again.status(),303);
+  const delivery=await db.query('SELECT o.user_id FROM email_outbox o JOIN mail_batches b ON b.id=o.batch_id WHERE b.dispatch_id=$1',[confirmedId]);
+  assert.deepEqual(delivery.rows.map(item=>item.user_id).sort(),[person.id,otherUser].sort());
+  assert.ok((await emailTo(otherEmail,customSubject)).HTML.includes('Здравствуйте, Борис Иванов!'));
+  const history=admin.locator('.panel li').filter({hasText:customSubject}).filter({hasText:'Получателей: 2'});
+  assert.equal(await history.count(),1);
   await admin.getByRole('link',{name:'Шаблоны',exact:true}).click();
   await customRow.getByRole('link',{name:/Удалить/}).click();
   await admin.getByRole('button',{name:'Удалить шаблон'}).click();

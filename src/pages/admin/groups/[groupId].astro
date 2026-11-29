@@ -113,7 +113,7 @@ const saved = Astro.url.searchParams.get('saved') ?? '';
           <section class="panel stack">
             <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Участники группы</h2><span class="roster-count">{members.length}</span></div>
             <div class="roster-tools">
-              {group.status === 'active' && <a href={'/admin/mail?view=send&target='+id+'/'}><Mail size={15} aria-hidden="true" /> Написать группе</a>}
+              {group.status === 'active' && <a href={'/admin/mail?view=send&group='+id}><Mail size={15} aria-hidden="true" /> Написать группе</a>}
               <a href={path+'/members.csv'}><Download size={15} aria-hidden="true" /> Скачать CSV</a>
               {group.status === 'active' && <details><summary><Upload size={15} aria-hidden="true" /> Импорт из CSV</summary>
                 <form method="post" enctype="multipart/form-data" class="form">

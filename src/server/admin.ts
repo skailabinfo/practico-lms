@@ -6,7 +6,7 @@ import { defaultCourseTheme, type CoverSettings } from '../lib/appearance.ts';
 import { saveCourseAppearance } from './appearance.ts';
 import { homeworkAccess } from './homework-access.ts';
 import { readLimit, type MemberInput } from './member-csv.ts';
-import { dispatch, prepareDispatch } from './mail-templates.ts';
+import { dispatch, prepareDispatch, type MailAudience } from './mail-dispatch.ts';
 import { enqueueAccess } from './mail.ts';
 import { groupMembers } from './participants.ts';
 import { MOSCOW_TIME_ZONE } from './display.ts';
@@ -190,8 +190,9 @@ export async function resendInvite(groupId: string, userId: string) {
   if (!isUuid(userId)) throw new FieldError('Выберите участника для повторной отправки.');
   const {rows:[template]}=await db.query<{id:string}>('SELECT id FROM mail_templates WHERE repeat_access');
   if (!template) throw new FieldError('Шаблон повторной отправки доступа недоступен.');
-  const preview=await prepareDispatch(template.id,groupId,userId);
-  await dispatch(template.id,groupId,userId,randomUUID(),preview.version);
+  const audience:MailAudience={mode:'people',people:[{groupId,userId}]};
+  const preview=await prepareDispatch(template.id,audience);
+  await dispatch(template.id,audience,randomUUID(),preview.version);
 }
 
 export async function getGroup(id: string) {

@@ -67,11 +67,13 @@ export function renderEnvelope(message:MailContent, support?:string) {
   return {html,text:[intro,details,action+': '+url.href,expiry,contact].filter(Boolean).join('\n\n')};
 }
 
-export function exampleMail(template:{subject:string;body:string;purpose:Purpose;format:MailFormat}, person:Person, base:string, activated=false) {
+export function exampleMail(template:{subject:string;body:string;purpose:Purpose;format:MailFormat}, person:Person, base:string, activated=false, options:{assignmentId?:string|null;support?:string}={}) {
   const invite=template.purpose==='invite' || template.purpose==='access' && !activated;
   const body=renderMailBody(template.body,template.format,person);
-  return renderEnvelope({email:person.email ?? '',subject:personalize(template.subject,person),intro:body.text,bodyHtml:body.html,
-    url:new URL('/login',base),action:invite?'Активировать аккаунт':template.purpose==='access'?'Открыть курс':'Открыть кабинет',
+  const subject=personalize(template.subject,person);
+  const path=!invite && template.purpose==='access' && options.assignmentId ? '/courses/'+options.assignmentId : '/login';
+  return {subject,...renderEnvelope({email:person.email ?? '',subject,intro:body.text,bodyHtml:body.html,
+    url:new URL(path,base),action:invite?'Активировать аккаунт':template.purpose==='access'?'Открыть курс':'Открыть кабинет',
     credentials:template.purpose==='message'?undefined:{login:person.email ?? '',temporary:invite?'Демонстрационный пароль':undefined},
-    expiry:invite?'Ссылка действует 72 часа с момента создания.':''});
+    expiry:invite?'Ссылка действует 72 часа с момента создания.':''},options.support)};
 }
