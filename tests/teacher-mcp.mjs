@@ -189,7 +189,7 @@ try {
   const groupKey={assignmentId:assignment};
   assert.equal((await result('get_group',groupKey)).lessons[0].id,lessonId);
   const classDay=dayKey(new Date(Date.now()+3*86400000));
-  const classZoom='https://zoom.us/my/practico-teacher-class-qa';
+  const classZoom='https://zoom.us/j/12345678909';
   await writeMeeting(course,formOf({action:'save',assignment_id:assignment,teacher_id:teacher,lesson_id:lessonId,title:'Воркшоп преподавателя',
     starts_at:classDay+'T14:00',ends_at:classDay+'T15:00',zoom_url:classZoom}));
   const classes=await result('list_my_classes',groupKey);
@@ -198,6 +198,10 @@ try {
   assert.equal(classes.items[0].startsAt,classDay+'T14:00');
   assert.equal(classes.items[0].lesson,'Рабочий сценарий');
   assert.equal(classes.items[0].zoomUrl,classZoom);
+  await db.query('UPDATE course_meetings SET zoom_url=$2 WHERE id=$1',[classes.items[0].meetingId,'https://zoom.us/my/'+encodeURIComponent('Анна')]);
+  const [privateLink]=(await result('list_my_classes',groupKey)).items;
+  assert.equal(privateLink.zoomUrl,null);
+  assert.equal(privateLink.url,origin+'/teacher/schedule#meeting-'+privateLink.meetingId);
   await denied('list_my_classes',{assignmentId:otherAssignment});
   await denied('get_group',{assignmentId:otherAssignment});
   const [member]=(await result('list_group_students',groupKey)).items;

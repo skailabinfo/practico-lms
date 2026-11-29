@@ -56,7 +56,7 @@ function buildStudentServer(userId:string) {
   server.registerTool('list_course_meetings',{...read,description:'Получить расписание и Zoom на ближайший воркшоп или свою консультацию. Для прошлых дат выбери past или all. Даты фильтра и время встреч московские.',
     inputSchema:z.strictObject({assignmentId,lessonId:lessonId.optional(),when:z.enum(['upcoming','past','all']).default('upcoming'),
       fromDate:z.iso.date().optional(),toDate:z.iso.date().optional(),offset:z.number().int().nonnegative().default(0)})},
-    ({assignmentId,lessonId,when,fromDate,toDate,offset})=>toolResult(async()=>{
+    ({assignmentId,lessonId,when,fromDate,toDate,offset})=>toolResult(async filter=>{
       if (fromDate && toDate && fromDate>toDate) throw new FieldError('Конечная дата должна быть не раньше начальной.');
       const data=await program(userId,assignmentId);
       if (!data) throw new FieldError('Курс недоступен.');
@@ -70,7 +70,8 @@ function buildStudentServer(userId:string) {
         const lesson=m.lesson_id && lessons.get(m.lesson_id);
         const path=lesson?workshopPath(assignmentId,m.id):courseCalendarPath(assignmentId,dayKey(m.starts_at).slice(0,7),{event:'meeting-'+m.id});
         return {title:m.title,kind:m.personal?'consultation':'workshop',startsAt:displayDate(m.starts_at),endsAt:displayDate(m.ends_at),
-          state:m.has_ended?'past':m.in_progress?'in_progress':'upcoming',url:origin+path,zoomUrl:m.has_ended?null:m.zoom_url,
+          state:m.has_ended?'past':m.in_progress?'in_progress':'upcoming',url:origin+path,
+          zoomUrl:!m.has_ended && m.zoom_url && filter(m.zoom_url)===m.zoom_url ? m.zoom_url : null,
           lesson:lesson?{lessonId:lesson.id,number:lesson.position,title:lesson.title,url:lesson.is_open?lessonUrl(assignmentId,lesson.id):null}:null};
       })};
     }));

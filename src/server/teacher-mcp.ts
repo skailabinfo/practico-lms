@@ -330,13 +330,14 @@ function buildTeacherServer(teacherId:string,courseManagement:boolean) {
   server.registerTool('list_my_classes',{
     ...read,description:'Личное расписание преподавателя по всем его группам или по одному назначению. Время московское. Для прошедших и отмененных занятий выбери archive.',
     inputSchema:z.strictObject({assignmentId:assignmentId.optional(),period:z.enum(['upcoming','archive','all']).default('upcoming'),offset}),
-  },({assignmentId,period,offset})=>toolResult(async()=>{
+  },({assignmentId,period,offset})=>toolResult(async filter=>{
     if (assignmentId) await groupFor(teacherId,assignmentId);
     const meetings=await teacherMeetings(teacherId,period,assignmentId);
     return {...pageOf(meetings.map(meeting=>({
       meetingId:meeting.id,assignmentId:meeting.assignment_id,title:meeting.title,course:meeting.course_title,group:meeting.group_name,
       lesson:meeting.lesson_title,startsAt:dateInput(meeting.starts_at),endsAt:dateInput(meeting.ends_at),state:meeting.state,
-      zoomUrl:meeting.zoom_url,url:origin+'/teacher/schedule'+(meeting.state==='ended' || meeting.state==='cancelled' ? '?view=archive' : '')+'#meeting-'+meeting.id,
+      zoomUrl:meeting.zoom_url && filter(meeting.zoom_url)===meeting.zoom_url ? meeting.zoom_url : null,
+      url:origin+'/teacher/schedule'+(meeting.state==='ended' || meeting.state==='cancelled' ? '?view=archive' : '')+'#meeting-'+meeting.id,
     })),offset),timeZone:MOSCOW_TIME_ZONE};
   }));
   server.registerTool('list_group_students',{
