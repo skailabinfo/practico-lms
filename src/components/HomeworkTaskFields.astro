@@ -1,0 +1,17 @@
+---
+import Field from './Field.astro';
+import { field } from '@/server/validation.ts';
+import type { FormIssue } from '@/server/http.ts';
+interface Props {
+  form:FormData; issue?:FormIssue; groups?:{id:string;name:string}[];
+}
+const {form,issue,groups}=Astro.props;
+---
+<Field name="title" label="Название задания" value={field(form,'title')} max={160} required issue={issue} />
+<Field name="instructions" label="Условие задания" value={field(form,'instructions')} rows={6} max={16000} required issue={issue} />
+{groups && groups.length>0 && <label class="field">Кому доступно
+  <select name="assignment_id">
+    <option value="" selected={!field(form,'assignment_id')}>Все группы курса с заданиями</option>
+    {groups.map(group=><option value={group.id} selected={field(form,'assignment_id')===group.id}>{group.name}</option>)}
+  </select>
+</label>}

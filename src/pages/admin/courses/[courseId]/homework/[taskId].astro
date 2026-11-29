@@ -16,7 +16,7 @@ const path = base+'/'+taskId;
 const [{rows:[course]},[task],lessons] = await Promise.all([
   db.query<{title:string}>("SELECT title FROM courses WHERE id=$1 AND status<>'archived'",[courseId]),
   courseHomework(courseId,taskId),
-  homeworkLessons(courseId),
+  homeworkLessons(courseId,true),
 ]);
 if (!course || !task) return inaccessible();
 

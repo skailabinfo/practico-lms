@@ -49,9 +49,16 @@ export async function getCourse(id: string) {
   if (!course) return null;
   const { rows: lessons } = await db.query<{
     id: string; title: string; position: number; version: number | null; has_draft: boolean; has_quiz: boolean;
+    editor_title:string; has_notes:boolean; has_video:boolean; editor_quiz:boolean; homework_count:number;
   }>(
     `SELECT l.id,l.position,r.version,COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS title,
-            d.lesson_id IS NOT NULL AS has_draft, COALESCE(jsonb_array_length(r.quiz)>0,false) AS has_quiz
+            d.lesson_id IS NOT NULL AS has_draft, COALESCE(jsonb_array_length(r.quiz)>0,false) AS has_quiz,
+            COALESCE(NULLIF(COALESCE(d.title,r.title),''),'Урок без названия') AS editor_title,
+            COALESCE(d.notes,r.notes,'')<>'' AS has_notes,
+            COALESCE(d.video_url,r.video_id,'')<>'' AS has_video,
+            COALESCE(d.quiz @? '$[*] ? (@.prompt != "" || @.explanation != "" || @.correct != "" || @.options[*] != "" || @.accepted[*] != "" || @.correctChoices[*] != "")',
+                     jsonb_array_length(r.quiz)>0,false) AS editor_quiz,
+            (SELECT count(*)::int FROM homework_tasks h WHERE h.lesson_id=l.id) AS homework_count
      FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
      LEFT JOIN lesson_drafts d ON d.lesson_id=l.id
      WHERE l.course_id=$1 ORDER BY l.position`, [id],

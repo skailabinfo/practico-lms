@@ -1,9 +1,10 @@
 ---
-import { ArrowLeft, CalendarDays, ClipboardList, Eye, ListTodo, Palette, Plus, Settings2 } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronRight, ClipboardList, Eye, ListTodo, Palette, Plus, Settings2, Users } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
 import { getCourse, publishCourse } from '@/server/admin.ts';
+import { lessonMaterialTypes, type LessonMaterialType } from '@/lib/lesson-material-types.ts';
 import { assetUrl } from '@/lib/appearance.ts';
 import { getCourseAppearances } from '@/server/appearance.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
@@ -26,6 +27,12 @@ if (Astro.request.method === 'POST') {
 const [data,appearances] = await Promise.all([getCourse(id),getCourseAppearances([id])]);
 if (!data) return inaccessible();
 const { course, lessons } = data;
+const outline=lessons.map(lesson=>{
+  const available={notes:lesson.has_notes,video:lesson.has_video,quiz:lesson.editor_quiz,homework:manage && lesson.homework_count>0};
+  const kinds=(Object.keys(lessonMaterialTypes) as LessonMaterialType[]).filter(kind=>available[kind]);
+  return {lesson,path:`/admin/courses/${id}/lessons/${lesson.id}`,kinds};
+});
+const tools=[[CalendarDays,'Календарь','calendar'],[ListTodo,'Тесты по группам','tests'],[ClipboardList,'Домашние задания','homework']] as const;
 const published = Astro.url.searchParams.get('published');
 const look=appearances.get(id);
 const cover=look?.theme.cover?.mode==='image' ? assetUrl(look.image) : undefined;
@@ -46,45 +53,52 @@ const cover=look?.theme.cover?.mode==='image' ? assetUrl(look.image) : undefined
         {course.status === 'published' ? 'Опубликован' : course.status === 'archived' ? 'В архиве' : 'Черновик'}
       </span>
     </header>
-    <div class="grid-main">
-      <section class="panel stack">
-        <div class="toolbar">
-          <h2>Программа</h2>
-          {course.status !== 'archived' && <div class="actions">
-            {manage && <a class="button quiet" href={`/admin/courses/${id}/calendar`}><CalendarDays size={16} aria-hidden="true" /> Календарь</a>}
-            {manage && <a class="button quiet" href={`/admin/courses/${id}/tests`}><ListTodo size={16} aria-hidden="true" /> Тесты по группам</a>}
-            {manage && <a class="button quiet" href={`/admin/courses/${id}/homework`}><ClipboardList size={16} aria-hidden="true" /> Домашние задания</a>}
-            <a class="button secondary" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" /> Добавить урок</a>
-          </div>}
-        </div>
-        <Notice message={published === 'lesson' ? 'Урок опубликован.' : Astro.url.searchParams.get('deleted') === 'lesson' ? 'Урок удален.' : undefined} />
-        {lessons.length ? <ol class="list">
-          {lessons.map(lesson => <li class="toolbar">
-            <div>
-              <span class="hint">Урок {lesson.position}</span>
-              <p class="list-title"><a href={`/admin/courses/${id}/lessons/${lesson.id}`}>{lesson.title}</a></p>
-            </div>
-            <div class="actions">
-              {course.status === 'archived' && <DeleteLink kind="lesson" id={lesson.id} />}
-              {lesson.version && <span class="status good">Редакция {lesson.version}{lesson.has_quiz ? ' · с квизом' : ''}</span>}
-              {lesson.has_draft && <span class="status pending">{lesson.version ? 'Есть неопубликованные правки' : 'Черновик'}</span>}
-              {lesson.has_draft && <a class="button quiet" href={`/admin/courses/${id}/lessons/${lesson.id}/preview`}>
-                <Eye size={16} aria-hidden="true" /> Предпросмотр
-              </a>}
-            </div>
-          </li>)}
-        </ol> : <p class="empty">Уроков пока нет. Добавьте первый урок с материалами.</p>}
+    <div class="builder-layout">
+      <section class="panel stack builder-program" aria-labelledby="program-heading">
+        <header class="toolbar"><h2 id="program-heading">Программа</h2>
+          {course.status!=='archived' && <a class="button" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" />Добавить урок</a>}
+        </header>
+        <Notice message={published==='lesson'?'Урок опубликован.':Astro.url.searchParams.get('deleted')==='lesson'?'Урок удален.':undefined} />
+        {lessons.length ? <ol class="builder-lessons">
+          {outline.map(({lesson,path,kinds})=><li>
+              <div class="builder-lesson-heading">
+                <div class="builder-row-copy"><small>Урок {lesson.position}</small>
+                  <h3>{course.status==='archived'?lesson.editor_title:<a href={path}>{lesson.editor_title}</a>}</h3>
+                </div>
+                <div class="builder-revisions">
+                  {lesson.version && <span class="status good">Редакция {lesson.version}</span>}
+                  {lesson.has_draft && <span class="status pending">{lesson.version?'Есть неопубликованные правки':'Черновик'}</span>}
+                </div>
+              </div>
+              {course.status==='archived' ? <DeleteLink kind="lesson" id={lesson.id} /> : <>
+                {kinds.length>0 && <div class="builder-material-shortcuts" aria-label="Материалы урока">
+                  {kinds.map(kind=>{
+                    const {label,icon:Icon}=lessonMaterialTypes[kind];
+                    return <a href={kind==='homework'?path+'#lesson-contents-title':path+'?material='+kind}>
+                      <Icon size={15} aria-hidden="true" />{kind==='homework'?'Задания · '+lesson.homework_count:label}
+                    </a>;
+                  })}
+                </div>}
+                <div class="builder-lesson-actions">
+                  {(manage || kinds.length<3) && <a href={path+'?add=1#add-material'}><Plus size={15} aria-hidden="true" />Добавить материал</a>}
+                  {lesson.has_draft && <a href={path+'/preview'}><Eye size={15} aria-hidden="true" />Предпросмотр</a>}
+                </div>
+              </>}
+            </li>)}
+        </ol> : <p class="empty">В программе пока нет уроков.</p>}
       </section>
-      {manage && <section class="panel stack">
-        <h2>Публикация курса</h2>
-        <Notice message={issue?.message} error />
-        <Notice message={published === 'course' ? 'Курс опубликован.' : undefined} />
-        {course.status === 'draft' ? <>
-          <p class="muted">После публикации курс можно назначить группе.</p>
-          <form method="post"><button class="button" type="submit">Опубликовать курс</button></form>
-        </> : admin && <a class="button secondary" href="/admin/groups">Перейти к группам</a>}
+      {manage && <aside class="panel stack builder-course-tools">
+        <h2>Управление курсом</h2>
+        <Notice message={issue?.message} error /><Notice message={published==='course'?'Курс опубликован.':undefined} />
+        {course.status==='draft' && <div class="stack-small"><p class="hint">Когда программа готова, опубликуйте курс и назначьте его группе.</p>
+          <form method="post"><button class="button">Опубликовать курс</button></form></div>}
+        {course.status!=='archived' && <nav aria-label="Инструменты курса" class="builder-tool-links">
+          {tools.map(([Icon,text,destination])=>
+            <a href={`/admin/courses/${id}/${destination}`}><Icon size={17} aria-hidden="true" /><span>{text}</span><ChevronRight size={15} aria-hidden="true" /></a>)}
+          {admin && <a href="/admin/groups"><Users size={17} aria-hidden="true" /><span>Перейти к группам</span><ChevronRight size={15} aria-hidden="true" /></a>}
+        </nav>}
         <DeleteLink kind="course" id={id} />
-      </section>}
+      </aside>}
     </div>
   </div>
 </Shell>

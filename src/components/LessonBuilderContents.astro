@@ -1,0 +1,38 @@
+---
+import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { lessonMaterialTypes, type LessonMaterialType } from '@/lib/lesson-material-types.ts';
+import { hasLessonQuiz, type LessonDraft } from '@/server/lesson-editor.ts';
+
+interface Props {
+  path:string; content:LessonDraft; manage:boolean; choose:boolean; notesVisible:boolean; quizVisible:boolean;
+  tasks:{id:string;title:string;group_name:string|null}[];
+}
+const {path,content,manage,choose,tasks,notesVisible,quizVisible}=Astro.props;
+const items:{kind:LessonMaterialType;title:string;detail:string;href:string}[]=[];
+if (content.notes.trim()) items.push({kind:'notes',title:'Конспект',detail:content.notesFormat==='html'?'HTML':'Markdown',href:path+'?material=notes'});
+if (content.video.trim()) items.push({kind:'video',title:'Видео',detail:'YouTube',href:path+'?material=video'});
+if (hasLessonQuiz(content.quiz)) items.push({kind:'quiz',title:'Тест',detail:'Вопросов · '+content.quiz.length,href:path+'?material=quiz'});
+for (const task of tasks) items.push({kind:'homework',title:task.title,detail:'Домашнее задание · '+(task.group_name ?? 'Все группы с доступом'),href:path+'?material=homework&task='+task.id});
+const options=(Object.keys(lessonMaterialTypes) as LessonMaterialType[]).filter(kind=>kind==='homework' ? manage : !items.some(item=>item.kind===kind));
+---
+<section class="panel stack builder-contents" aria-labelledby="lesson-contents-title">
+  <h2 id="lesson-contents-title">Содержание урока</h2>
+  {items.length>0 && <ul class="builder-material-list">{items.map(item=>{
+    const Icon=lessonMaterialTypes[item.kind].icon;
+    const hiddenByDefault=item.kind==='notes' && !notesVisible || item.kind==='quiz' && !quizVisible;
+    return <li><a href={item.href} class="builder-material-row">
+      <span class="builder-icon"><Icon size={19} aria-hidden="true" /></span>
+      <span class="builder-row-copy"><strong>{item.title}</strong><small>{item.detail}{hiddenByDefault && ' · Скрыт по умолчанию'}</small></span>
+      <ChevronRight size={17} aria-hidden="true" />
+    </a></li>;
+  })}</ul>}
+  {options.length>0 && <details class="builder-picker" id="add-material" open={choose || !items.length}>
+    <summary><Plus size={17} aria-hidden="true" />Добавить материал<ChevronDown size={16} aria-hidden="true" /></summary>
+    <div class="builder-options">{options.map(kind=>{
+      const {label,description,icon:Icon}=lessonMaterialTypes[kind];
+      return <a href={path+'?material='+kind} class="builder-option">
+        <Icon size={19} aria-hidden="true" /><span class="builder-row-copy"><strong>{label}</strong><small>{description}</small></span>
+      </a>;
+    })}</div>
+  </details>}
+</section>

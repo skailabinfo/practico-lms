@@ -1,110 +1,160 @@
 ---
-import { ArrowLeft, ClipboardList, Eye, Settings2 } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Eye, Pencil, Settings2 } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
-import NotesEditor from '@/components/NotesEditor.astro';
-import QuizEditor from '@/components/QuizEditor.tsx';
+import LessonBuilderContents from '@/components/LessonBuilderContents.astro';
+import LessonBuilderForm from '@/components/LessonBuilderForm.astro';
+import { isLessonMaterialType, lessonMaterialTypes } from '@/lib/lesson-material-types.ts';
 import { setLessonModules } from '@/server/course-settings.ts';
-import { getLessonEditor, readEditorForm, writeLesson } from '@/server/lesson-editor.ts';
-import { readNotes, readNotesFormat, renderNotes } from '@/server/notes.ts';
+import { courseHomework, saveCourseHomework } from '@/server/homework.ts';
+import { homeworkGroups } from '@/server/homework-access.ts';
+import { getLessonEditor, hasLessonQuiz, lessonForm, readEditorForm, validateLessonField, writeLesson } from '@/server/lesson-editor.ts';
+import { readNotes, readNotesFormat } from '@/server/notes.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { field, isUuid } from '@/server/validation.ts';
+import { field, isUuid, readText } from '@/server/validation.ts';
 
-const { courseId, lessonId: route } = Astro.params;
-if (!isUuid(courseId) || (route !== 'new' && !isUuid(route))) return inaccessible();
-
-const lessonId = route === 'new' ? null : route;
-const coursePath = `/admin/courses/${courseId}`;
-const editorPath = `${coursePath}/lessons`;
-const data = await getLessonEditor(courseId,lessonId);
+const {courseId,lessonId:route}=Astro.params;
+if (!isUuid(courseId) || (route!=='new' && !isUuid(route))) return inaccessible();
+const lessonId=route==='new' ? null : route;
+const coursePath='/admin/courses/'+courseId;
+const path=coursePath+'/lessons/'+route;
+const query=Astro.url.searchParams;
+const requested=query.get('material');
+if (requested!==null && (!lessonId || requested!=='title' && !isLessonMaterialType(requested))) return inaccessible();
+const material=requested==='title' || isLessonMaterialType(requested) ? requested : null;
+const taskId=query.get('task');
+const removing=query.has('remove');
+const manage=Astro.locals.user?.role==='admin' || Astro.locals.managedCourseId===courseId;
+if (material==='homework' && !manage || taskId && (material!=='homework' || !isUuid(taskId))) return inaccessible();
+if (removing && (!material || !['notes','video','quiz'].includes(material))) return inaccessible();
+const data=await getLessonEditor(courseId,lessonId);
 if (!data) return inaccessible();
-const { course, version, hasDraft } = data;
-const manage = Astro.locals.user?.role==='admin' || Astro.locals.managedCourseId===courseId;
-let content = data.content;
-let editToken = data.editToken;
-let issue: FormIssue | undefined;
-let previewMode = false;
-let html = renderNotes(content.notes,content.notesFormat);
-
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  const action = field(form,'action');
-  if (action==='visibility') {
-    if (!manage || !lessonId || !await setLessonModules(Astro.locals.user!,courseId,lessonId,form.has('show_notes'),form.has('show_quiz'))) return inaccessible();
-    return seeOther(`${editorPath}/${lessonId}?saved=visibility#lesson-visibility`);
-  }
-  if (action === 'publish' && !manage) return inaccessible();
-  if (!['draft','publish','preview'].includes(action)) return inaccessible();
-  content = readEditorForm(form);
-  editToken = field(form,'edit_token');
-  previewMode = action === 'preview';
-  const result = await runForm(async () => {
-    const format = readNotesFormat(field(form,'notes_format'));
-    html = renderNotes(readNotes(content.notes,format),format);
-    if (previewMode) return new Response(null);
-    const {id} = await writeLesson(courseId,lessonId,form,action === 'publish',Astro.locals.user!);
-    return seeOther(action === 'publish' ? `${coursePath}?published=lesson` : `${editorPath}/${id}?saved=draft`);
-  }, error => { issue = error; });
-  if (result && !previewMode) return result;
-  if (!result) Astro.response.status = issue?.field === 'edit_token' ? 409 : 400;
+const {course,version,hasDraft}=data;
+const [tasks,groups]=await Promise.all([
+  lessonId && manage && (!material || material==='homework' && taskId) ? courseHomework(courseId,taskId ?? undefined,lessonId) : [],
+  material==='homework' && !taskId ? homeworkGroups(courseId) : [],
+]);
+const task=taskId ? tasks[0] : undefined;
+if (taskId && !task) return inaccessible();
+let content=data.content;
+let editToken=data.editToken;
+let input=new FormData();
+if (task) {
+  input.set('title',task.title);
+  input.set('instructions',task.instructions);
+  input.set('revision',String(task.revision));
 }
-
-const heading = lessonId ? 'Редактор урока' : 'Новый урок';
-const saved = Astro.request.method === 'GET' && hasDraft && Astro.url.searchParams.get('saved') === 'draft';
+let issue:FormIssue|undefined;
+let previewMode=false, legacy=false;
+if (Astro.request.method==='POST') {
+  input=await Astro.request.formData();
+  const action=field(input,'action');
+  if (action==='visibility') {
+    if (!manage || !lessonId || !await setLessonModules(Astro.locals.user!,courseId,lessonId,input.has('show_notes'),input.has('show_quiz'))) return inaccessible();
+    return seeOther(path+'?saved=visibility#lesson-visibility');
+  }
+  const result=await runForm(async()=>{
+    if (action==='homework' && lessonId && material==='homework' && manage) {
+      input.set('lesson_id',lessonId);
+      const saved=await saveCourseHomework(courseId,input,taskId ?? undefined,Astro.locals.user!);
+      return saved ? seeOther(path+'?saved=homework') : inaccessible();
+    }
+    if (action==='create' && !lessonId) {
+      content={...content,title:field(input,'title')};
+      readText(input,'title','Название урока');
+      const {id}=await writeLesson(courseId,null,lessonForm(content,''),false,Astro.locals.user!);
+      return seeOther(coursePath+'/lessons/'+id+'?saved=created');
+    }
+    editToken=field(input,'edit_token');
+    if (action==='publish-saved' && lessonId && !material && manage) {
+      await writeLesson(courseId,lessonId,lessonForm(content,editToken),true,Astro.locals.user!);
+      return seeOther(coursePath+'?published=lesson');
+    }
+    if (lessonId && material && material!=='homework') {
+      if (action==='remove' && removing) {
+        content={...content,[material]:material==='quiz'?[]:''};
+      } else if (['save-material','preview'].includes(action) && !removing) {
+        const submitted=readEditorForm(input);
+        content={...content,[material]:submitted[material]};
+        if (material==='notes') content.notesFormat=readNotesFormat(field(input,'notes_format'));
+        if (action==='preview' && material==='notes') {
+          readNotes(content.notes,content.notesFormat);
+          previewMode=true;
+          return new Response(null);
+        }
+        if (action!=='save-material') return inaccessible();
+        validateLessonField(material,content);
+      } else return inaccessible();
+      await writeLesson(courseId,lessonId,lessonForm(content,editToken),false,Astro.locals.user!);
+      return seeOther(path+'?saved='+(removing?'removed':material==='title'?'title':'material'));
+    }
+    // Support full-revision forms already open before the lesson builder was deployed.
+    if (material || !['draft','publish','preview'].includes(action) || action==='publish' && !manage) return inaccessible();
+    legacy=true;
+    content=readEditorForm(input);
+    readNotes(content.notes,readNotesFormat(field(input,'notes_format')));
+    if (action==='preview') {previewMode=true;return new Response(null);}
+    const {id}=await writeLesson(courseId,lessonId,input,action==='publish',Astro.locals.user!);
+    return seeOther(action==='publish'?coursePath+'?published=lesson':coursePath+'/lessons/'+id+'?saved=draft');
+  },error=>{issue=error;});
+  if (result && !previewMode) return result;
+  if (issue) Astro.response.status=issue.field==='edit_token'?409:400;
+}
+const saved=query.get('saved') ?? '';
+const messages:Record<string,string>={created:'Урок создан.',material:'Материал сохранен в черновике.',removed:'Материал удален из черновика.',title:'Название сохранено.',homework:'Задание сохранено.',draft:'Черновик сохранен.'};
+const label=material==='title' ? 'Название урока' : material ? lessonMaterialTypes[material].label : '';
+const heading=!lessonId ? 'Новый урок' : removing ? 'Удалить материал?' : material==='homework' ? (task?'Редактировать задание':'Новое домашнее задание') : material ? label : content.title || 'Урок без названия';
+const overview=Boolean(lessonId && !material && !legacy);
+const hasMaterial=material==='notes'?Boolean(data.content.notes.trim()):material==='video'?Boolean(data.content.video):material==='quiz' && hasLessonQuiz(data.content.quiz);
+const fix=overview && issue?.field && ['title','video','notes','quiz'].includes(issue.field) ? issue.field : null;
 ---
 <Shell title={heading}>
-  <div class="container page">
-    <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
+  <div class="container page builder-page">
+    <a class="crumb" href={material?path:coursePath}><ArrowLeft size={16} aria-hidden="true" /> {material?'К содержанию урока':'Программа курса'}</a>
     <header class="page-heading">
-      <div class="toolbar"><h1>{heading}</h1>{lessonId && <DeleteLink kind="lesson" id={lessonId} />}</div>
-      <p>{course.title}</p>
-      <div class="actions">
+      <p class="builder-context">{course.title}{lessonId && ' · Урок '+data.position}{material && ' · '+(data.content.title || 'Урок без названия')}</p>
+      <div class="toolbar"><h1>{heading}</h1>{overview && <a class="button quiet" href={path+'?material=title'}><Pencil size={15} aria-hidden="true" />Изменить название</a>}</div>
+      {overview && <div class="actions">
         {version && <span class="status good">Опубликована редакция {version}</span>}
-        {hasDraft && <span class="status pending">{version ? 'Есть неопубликованные правки' : 'Черновик'}</span>}
-        {lessonId && manage && <a class="crumb" href="#lesson-visibility"><Settings2 size={16} aria-hidden="true" />Доступ к материалам</a>}
-        {lessonId && version && manage && <a class="crumb" href={coursePath+'/homework?lesson='+lessonId}>
-          <ClipboardList size={16} aria-hidden="true" /> Добавить домашнее задание
-        </a>}
-      </div>
+        {hasDraft && <span class="status pending">{version?'Есть неопубликованные правки':'Черновик'}</span>}
+      </div>}
     </header>
-    <form method="post" action={`${editorPath}/${route}`} class="form">
+    <Notice message={issue?.message} error />
+    {issue?.field==='edit_token' && <a class="crumb" href={Astro.url.pathname+Astro.url.search}>Открыть сохраненную версию</a>}
+    {fix && <a class="crumb" href={path+'?material='+fix}>Исправить {fix==='title'?'название':fix==='quiz'?'тест':fix==='video'?'видео':'конспект'}</a>}
+    <Notice message={!issue && (messages[saved] || (previewMode?'Предпросмотр обновлен.':undefined)) || undefined} />
+    {!lessonId && !legacy ? <form class="panel form reading" method="post">
+      <Field name="title" label="Название урока" value={content.title} required max={160} issue={issue} />
+      <button class="button" name="action" value="create">Создать урок</button>
+    </form> : overview ? <div class="builder-layout">
+      <LessonBuilderContents {path} {content} {manage} {tasks} choose={query.has('add')} notesVisible={course.notes_enabled && data.notesEnabled} quizVisible={course.quizzes_enabled && data.quizzesEnabled} />
+      <aside class="builder-tools">
+        <section class="panel stack"><h2>Публикация урока</h2>
+          {hasDraft ? <>
+            <p class="hint">{manage?'После публикации материалы появятся у групп по правилам открытия урока.':'Администратор или управляющий курсом может опубликовать ваш черновик.'}</p>
+            <a class="button quiet" href={path+'/preview'} aria-label="Предпросмотр черновика"><Eye size={16} aria-hidden="true" />Предпросмотр</a>
+            {manage && <form method="post"><input type="hidden" name="edit_token" value={editToken} /><button class="button" name="action" value="publish-saved">{version?'Опубликовать редакцию':'Опубликовать урок'}</button></form>}
+          </> : <p class="hint">Текущая редакция опубликована. Сохраненные правки появятся здесь для проверки.</p>}
+          <DeleteLink kind="lesson" id={lessonId!} />
+        </section>
+        {manage && <details class="panel builder-settings" id="lesson-visibility" open={saved==='visibility'}>
+          <summary><Settings2 size={17} aria-hidden="true" />Доступ к материалам<ChevronDown size={16} aria-hidden="true" /></summary>
+          <form method="post" class="form">
+            <p class="hint">Изменения доступа вступают в силу сразу. Для отдельных групп действуют настройки курса.</p>
+            <Notice message={saved==='visibility'?'Доступ к материалам сохранен.':undefined} />
+            <label class="module-row"><span>Конспект{!course.notes_enabled && <small>Скрыт в настройках курса</small>}</span><input type="checkbox" name="show_notes" checked={data.notesEnabled} /></label>
+            <label class="module-row"><span>Квиз{!course.quizzes_enabled && <small>Скрыт в настройках курса</small>}</span><input type="checkbox" name="show_quiz" checked={data.quizzesEnabled} /></label>
+            <button class="button quiet" name="action" value="visibility">Сохранить доступ к материалам</button>
+          </form>
+        </details>}
+      </aside>
+    </div> : removing ? <form method="post" class="panel form reading">
+      <p>Материал «{label}» будет удален из черновика. Чтобы обновить урок для участников, опубликуйте редакцию.</p>
       <input type="hidden" name="edit_token" value={editToken} />
-      <Notice message={issue?.message} error />
-      <Notice message={saved ? 'Черновик сохранен.' : previewMode && !issue ? 'Предпросмотр обновлен.' : undefined} />
-      {issue?.field === 'edit_token' && <a class="crumb" href={`${editorPath}/${route}`}>Открыть сохраненную версию</a>}
-      <section class="panel stack">
-        <h2>Материалы</h2>
-        <div class="lesson-meta-fields">
-          <Field name="title" label="Название урока" value={content.title} required max={160} issue={issue} />
-          <Field name="video" label="Ссылка на YouTube" value={content.video} type="url" max={600} issue={issue} />
-        </div>
-        <NotesEditor endpoint={Astro.locals.managedCourseId ? coursePath+"/notes-preview" : undefined} notes={content.notes} format={content.notesFormat} html={html} previewMode={previewMode} issue={issue} />
-      </section>
-      <div class="panel editor-quiz">
-        <QuizEditor client:load initial={content.quiz} invalid={issue?.field === 'quiz'} />
-      </div>
-      <div class="editor-commit">
-        {course.status === 'published' && <p class="hint">Публикация обновит урок во всех группах с активным назначением курса.</p>}
-        <div class="actions">
-          {hasDraft && <a class="button quiet" href={`${editorPath}/${route}/preview`}><Eye size={16} aria-hidden="true" /> Предпросмотр черновика</a>}
-          <button class="button secondary" type="submit" name="action" value="draft" formnovalidate>Сохранить черновик</button>
-          {manage && <button class="button" type="submit" name="action" value="publish">{version ? 'Опубликовать редакцию' : 'Опубликовать урок'}</button>}
-        </div>
-      </div>
-    </form>
-    {manage && lessonId && <section class="panel stack lesson-visibility" id="lesson-visibility" aria-labelledby="visibility-heading">
-      <h2 id="visibility-heading">Доступ к материалам урока</h2>
-      <p class="hint">Изменения сразу видны участникам. Сами материалы сохраняются в редакторе.</p>
-      <Notice message={Astro.url.searchParams.get('saved')==='visibility' ? 'Доступ к материалам сохранен.' : undefined} />
-      <form method="post" class="form">
-        <div class="course-options">
-          <label class="module-row"><span>Конспект{!course.notes_enabled && <small>Скрыт в настройках курса</small>}</span><input type="checkbox" name="show_notes" checked={data.notesEnabled} /></label>
-          <label class="module-row"><span>Квиз{!course.quizzes_enabled && <small>Скрыт в настройках курса</small>}</span><input type="checkbox" name="show_quiz" checked={data.quizzesEnabled} /></label>
-        </div>
-        <button class="button quiet" name="action" value="visibility">Сохранить доступ к материалам</button>
-      </form>
-    </section>}
+      <div class="actions"><a class="button quiet" href={path}>Отмена</a><button class="button delete-confirm" name="action" value="remove">Удалить из черновика</button></div>
+    </form> : <LessonBuilderForm material={material ?? 'full'} {content} {input} path={lessonId?path:coursePath}
+      endpoint={Astro.locals.managedCourseId?coursePath+'/notes-preview':undefined} token={editToken} {issue} {previewMode} published={Boolean(version)} {hasMaterial} {groups} {task} />}
   </div>
 </Shell>

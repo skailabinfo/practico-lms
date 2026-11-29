@@ -4,6 +4,7 @@ import Shell from '@/layouts/Shell.astro';
 import LessonMaterials from '@/components/LessonMaterials.astro';
 import QuizQuestions from '@/components/QuizQuestions.astro';
 import Notice from '@/components/Notice.astro';
+import { courseHomework } from '@/server/homework.ts';
 import { getLessonEditor, lessonForm, reviewLesson, writeLesson } from '@/server/lesson-editor.ts';
 import { lessonViews } from '@/server/lesson-views.ts';
 import { publicQuiz } from '@/server/quiz.ts';
@@ -39,6 +40,7 @@ catch (error) {
   if (!(error instanceof FieldError)) throw error;
   issue ??= { message:error.message,field:error.field };
 }
+const tasks=manage ? await courseHomework(courseId,undefined,lessonId) : [];
 const requested = Astro.url.searchParams.get('view') ?? (material?.notes.trim() ? 'notes' : null);
 const display = material ? lessonViews({ videoId:material.videoId, notes:material.notes, hasQuiz:Boolean(material.quiz.length) },requested) : null;
 const title = data.content.title.trim() || 'Урок без названия';
@@ -54,7 +56,7 @@ const title = data.content.title.trim() || 'Урок без названия';
         <h1>{title}</h1>
       </header>
       <div class="panel review-actions toolbar">
-        <p class="muted">После одобрения {data.course.status === 'published' ? 'участники курса сразу увидят урок.' : 'урок будет опубликован в черновике курса.'}</p>
+        <p class="muted">После одобрения {data.course.status === 'published' ? 'доступ к уроку будет определяться настройками групп и расписанием открытия.' : 'урок будет опубликован в черновике курса.'}</p>
         <div class="actions">
           <a class="button quiet" href={editorPath}><Pencil size={16} aria-hidden="true" /> Редактор</a>
           {manage && material && !issue && <form method="post" action={path}>
@@ -85,6 +87,12 @@ const title = data.content.title.trim() || 'Урок без названия';
           </details>
         </section>
       </LessonMaterials>}
+      {tasks.length>0 && <section class="panel stack"><h2>Домашние задания</h2>
+        <ul class="list">{tasks.map(task=><li class="stack-small">
+          <strong>{task.title}</strong><small class="hint">{task.group_name ?? 'Все группы с доступом'}</small>
+          <p class="preserve-lines">{task.instructions}</p>
+        </li>)}</ul>
+      </section>}
     </div>
   </div>
 </Shell>

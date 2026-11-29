@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { ArrowLeft, ChevronRight, ClipboardList, Settings2 } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
-import Field from '@/components/Field.astro';
+import HomeworkTaskFields from '@/components/HomeworkTaskFields.astro';
 import Notice from '@/components/Notice.astro';
 import HomeworkAccessForm from '@/components/HomeworkAccessForm.astro';
 import HomeworkLessonField from '@/components/HomeworkLessonField.astro';
@@ -41,7 +41,7 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 400;
 }
 
-const [tasks,groups,lessons] = await Promise.all([courseHomework(courseId),homeworkGroups(courseId),homeworkLessons(courseId)]);
+const [tasks,groups,lessons] = await Promise.all([courseHomework(courseId),homeworkGroups(courseId),homeworkLessons(courseId,true)]);
 const preselectedLesson = Astro.url.searchParams.get('lesson');
 const selectedLesson = field(form,'lesson_id') || lessons.find(lesson => lesson.id === preselectedLesson)?.id;
 ---
@@ -101,15 +101,7 @@ const selectedLesson = field(form,'lesson_id') || lessons.find(lesson => lesson.
           <h2>Новое задание</h2>
           <input type="hidden" name="action" value="create" />
           <input type="hidden" name="request_id" value={field(form,'request_id') || randomUUID()} />
-          <Field name="title" label="Название задания" value={field(form,'title')} max={160} required issue={issue} />
-          <Field name="instructions" label="Условие задания" value={field(form,'instructions')} rows={6} max={16000} required issue={issue} />
-          {groups.length > 0 && <div class="field">
-            <label for="homework-recipients">Кому доступно</label>
-            <select id="homework-recipients" name="assignment_id">
-              <option value="" selected={!field(form,'assignment_id')}>Все группы курса с заданиями</option>
-              {groups.map(group => <option value={group.id} selected={field(form,'assignment_id') === group.id}>{group.name}</option>)}
-            </select>
-          </div>}
+          <HomeworkTaskFields {form} {issue} {groups} />
           <HomeworkLessonField {lessons} value={selectedLesson} />
           <button class="button" type="submit">Добавить задание</button>
         </form>

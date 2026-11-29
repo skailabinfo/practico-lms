@@ -36,10 +36,11 @@ const targets = {
     label: 'Удалить урок', table: 'lessons',
     query: `SELECT COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS name, l.course_id,
       (SELECT count(*) FROM lesson_revisions WHERE lesson_id=l.id) AS revisions,
+      (SELECT count(*) FROM homework_tasks WHERE lesson_id=l.id) AS homework,
       (SELECT count(*) FROM quiz_attempts WHERE lesson_id=l.id) AS attempts
       FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
       LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1`,
-    consequence: 'Черновик, опубликованные редакции, отметки прохождения и результаты квиза этого урока будут удалены во всех группах. Связанные домашние задания переместятся в общий раздел курса. Связанные встречи останутся в календаре курса.',
+    consequence: 'Черновик, опубликованные редакции, отметки прохождения и результаты квиза этого урока будут удалены во всех группах. При удалении опубликованного урока его домашние задания переместятся в общий раздел курса. Задания неопубликованного урока удалятся вместе с черновиком. Связанные встречи останутся в календаре курса.',
     list: '/admin/courses',
   },
   participant: {
@@ -105,6 +106,8 @@ export async function deleteConfirmed(kind: DeletionKind, id: string, expected: 
     }
     if (kind === 'participant') await client.query('DELETE FROM verification WHERE value=$1', [id]);
     if (kind === 'lesson') {
+      await client.query(`DELETE FROM homework_tasks t USING lessons l WHERE l.id=$1
+        AND t.lesson_id=l.id AND l.published_revision_id IS NULL`,[id]);
       const { rows: [removed] } = await client.query('DELETE FROM lessons WHERE id=$1 RETURNING course_id,position', [id]);
       await client.query('UPDATE lessons SET position=position-1 WHERE course_id=$1 AND position>$2', [removed.course_id, removed.position]);
     } else {

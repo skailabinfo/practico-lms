@@ -44,6 +44,17 @@ async function open(target, path) {
   return response;
 }
 
+async function lessonMaterial(page,kind) {
+  const item=page.locator('.builder-material-list a[href$="?material='+kind+'"]');
+  if (await item.count()) {
+    await item.click();
+    return;
+  }
+  const chooser=page.locator('#add-material');
+  if (!await chooser.evaluate(node=>node.open)) await chooser.locator('summary').click();
+  await chooser.locator('a[href$="?material='+kind+'"]').click();
+}
+
 async function shown(target, text, options = {}) {
   await target.getByText(text,options).filter({visible:true}).first().waitFor();
 }
@@ -199,16 +210,23 @@ try {
   await admin.getByRole('alert').getByText('Опубликуйте хотя бы один урок перед публикацией курса.').waitFor();
   await admin.getByRole('link',{ name:'Добавить урок',exact:true }).click();
   await admin.getByLabel('Название урока').fill(lesson);
+  await admin.getByRole('button',{name:'Создать урок'}).click();
+  await admin.getByRole('heading',{name:'Содержание урока'}).waitFor();
+  await lessonMaterial(admin,'video');
   await admin.getByLabel('Ссылка на YouTube').fill('https://example.test/video');
-  await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
   await admin.getByRole('alert').getByText('Вставьте ссылку на видео YouTube.').waitFor();
-  assert.equal(await admin.getByLabel('Название урока').inputValue(),lesson);
+  assert.equal(await admin.getByLabel('Ссылка на YouTube').inputValue(),'https://example.test/video');
   await admin.getByLabel('Ссылка на YouTube').fill('https://youtu.be/aircAruvnKk');
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
+  await lessonMaterial(admin,'notes');
   await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill(
     '## Выбор задачи\n\nОпишите входные данные, ожидаемый результат и способ его проверить.\n\n'
     + '| Шаг | Действие |\n| --- | --- |\n| 1 | Выбрать повторяющуюся операцию |\n'
     + '| 2 | Проверить ответ на нескольких примерах |',
   );
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
+  await lessonMaterial(admin,'quiz');
   await admin.locator('astro-island:not([ssr])').waitFor({ state:'attached' });
   const q1 = admin.getByRole('group',{ name:'Вопрос 1',exact:true });
   await q1.getByLabel('Формулировка').fill('С какой задачи начать работу?');
@@ -222,20 +240,37 @@ try {
   await q2.getByLabel('Вариант 1',{ exact:true }).fill('Принять без проверки');
   await q2.getByLabel('Вариант 2',{ exact:true }).fill('Сверить с критериями на нескольких примерах');
   await q2.getByLabel('Правильный ответ').selectOption('1');
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
   await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
   await shown(admin,lesson,{ exact:true });
 
   await admin.getByRole('link',{ name:'Добавить урок',exact:true }).click();
   await admin.getByLabel('Название урока').fill(secondLesson);
-  await admin.getByRole('button',{ name:'Сохранить черновик',exact:true }).click();
-  await shown(admin,'Черновик сохранен.',{ exact:true });
+  await admin.getByRole('button',{name:'Создать урок'}).click();
+  await shown(admin,'Урок создан.',{exact:true});
+  await admin.setViewportSize({width:320,height:820});
+  assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),320);
+  await shot(admin,'lesson-builder-mobile');
+  await admin.setViewportSize({width:1440,height:950});
+  await admin.getByRole('button',{name:'Включить темную тему',exact:true}).click();
+  await admin.getByRole('button',{name:'Включить светлую тему',exact:true}).waitFor();
+  await shot(admin,'lesson-builder-dark');
+  await admin.getByRole('button',{name:'Включить светлую тему',exact:true}).click();
+  await lessonMaterial(admin,'notes');
+  await admin.getByLabel('Конспект (Markdown)').fill('Черновой план');
+  await admin.getByRole('button',{name:'Сохранить материал'}).click();
+  await lessonMaterial(admin,'notes');
+  await admin.getByRole('link',{name:'Удалить материал'}).click();
+  await admin.getByRole('button',{name:'Удалить из черновика'}).click();
+  assert.equal(await admin.locator('.builder-material-list a[href$="material=notes"]').count(),0);
   const draftPath = new URL(admin.url()).pathname;
   assert.match(draftPath,/\/lessons\/[a-f0-9-]{36}$/);
   await open(admin,coursePath);
+  await shot(admin,'course-builder-program');
   const draftRow = admin.getByRole('listitem').filter({ hasText:secondLesson });
   await draftRow.getByText('Черновик',{ exact:true }).waitFor();
   await draftRow.getByRole('link',{ name:secondLesson,exact:true }).click();
-  assert.equal(await admin.getByLabel('Название урока').inputValue(),secondLesson);
+  await admin.getByRole('heading',{name:secondLesson,exact:true}).waitFor();
   await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
   await shown(admin,secondLesson,{ exact:true });
   await admin.getByRole('button',{ name:'Опубликовать курс',exact:true }).click();
@@ -421,7 +456,9 @@ try {
   assert.equal((await replay(student,secondPath,{action:'complete'})).status(),404);
   assert.equal(await student.locator('.lesson-meeting').count(),0);
   await open(admin,draftPath);
+  await lessonMaterial(admin,'notes');
   await admin.getByLabel('Конспект (Markdown)',{exact:true}).fill('## Подготовка к занятию\n\nМатериалы второго урока.');
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
   await admin.getByRole('button',{name:'Опубликовать редакцию',exact:true}).click();
   await shown(admin,secondLesson,{exact:true});
   await open(student,secondPath);
@@ -855,14 +892,11 @@ try {
   await open(admin,coursePath);
   await admin.getByRole('link',{ name:lesson,exact:true }).click();
   const editorPath = new URL(admin.url()).pathname;
+  await lessonMaterial(admin,'notes');
   const editorToken = await admin.locator('[name=edit_token]').inputValue();
   const draftMarkdown = '## Проверка в редакции 2\n\n[Полезный источник](https://example.test/guide)\n\n'
     + '[Небезопасная ссылка](javascript:alert(1))\n\n<script id="test-preview-script">alert(1)</script>';
   await admin.getByLabel('Конспект (Markdown)',{ exact:true }).fill(draftMarkdown);
-  const updatedPrompt = 'Как выбрать следующий рабочий процесс?';
-  const quizEditor = admin.locator('.quiz-editor[aria-busy="false"]').getByRole('group',{ name:'Вопрос 1',exact:true });
-  await quizEditor.getByLabel('Формулировка').fill(updatedPrompt);
-  await quizEditor.getByLabel('Пояснение после сдачи').fill('Пояснение для второй редакции.');
   const preview = admin.getByRole('region',{ name:'Предпросмотр конспекта',exact:true });
   await admin.getByRole('button',{ name:'Обновить предпросмотр',exact:true }).click();
   await preview.getByRole('heading',{ name:'Проверка в редакции 2',exact:true }).waitFor();
@@ -878,11 +912,22 @@ try {
   await switcher.getByText('Редактор',{ exact:true }).click();
   assert.equal(await admin.getByLabel('Конспект (Markdown)',{ exact:true }).isVisible(),true);
   await admin.setViewportSize({ width:1440,height:950 });
-  await admin.getByRole('button',{ name:'Сохранить черновик',exact:true }).click();
-  await shown(admin,'Есть неопубликованные правки',{ exact:true });
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
+  await shown(admin,'Есть неопубликованные правки',{exact:true});
+  await lessonMaterial(admin,'quiz');
+  const updatedPrompt = 'Как выбрать следующий рабочий процесс?';
+  const quizEditor = admin.locator('.quiz-editor[aria-busy="false"]').getByRole('group',{ name:'Вопрос 1',exact:true });
+  await quizEditor.getByLabel('Формулировка').fill(updatedPrompt);
+  await quizEditor.getByLabel('Пояснение после сдачи').fill('Пояснение для второй редакции.');
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
+  await lessonMaterial(admin,'notes');
+  assert.equal(await admin.getByLabel('Конспект (Markdown)',{exact:true}).inputValue(),draftMarkdown);
+  const stale=await replay(admin,editorPath+'?material=notes',{action:'save-material',edit_token:editorToken,notes:'До изменений',notes_format:'markdown'});
+  assert.equal(stale.status(),409);
   await open(admin,editorPath);
-  assert.equal(await admin.getByLabel('Конспект (Markdown)',{ exact:true }).inputValue(),draftMarkdown);
+  await lessonMaterial(admin,'quiz');
   assert.equal(await quizEditor.getByLabel('Формулировка').inputValue(),updatedPrompt);
+  await open(admin,editorPath);
   assert.equal((await replay(admin,editorPath,{ action:'draft',edit_token:editorToken,title:'Старая вкладка',notes_format:'markdown' })).status(),409);
 
   assert.equal((await student.request.get(editorPath)).status(),404);
@@ -895,7 +940,7 @@ try {
   assert.equal(await student.getByText(updatedPrompt,{ exact:false }).count(),0);
 
   await admin.getByRole('button',{ name:'Опубликовать редакцию',exact:true }).click();
-  await shown(admin,'Редакция 2 · с квизом',{ exact:true });
+  await shown(admin,'Редакция 2',{ exact:true });
   await open(student,lessonPath+'?view=notes');
   await student.getByRole('heading',{ name:'Проверка в редакции 2',exact:true }).waitFor();
   assert.equal(await student.locator('#test-preview-script, [href^="javascript:"]').count(),0);
@@ -938,6 +983,7 @@ try {
     <script id="unsafe-html-script">alert(1)</script><meta http-equiv="refresh" content="0;url=https://example.test">
     </body></html>`;
   await open(admin,editorPath);
+  await lessonMaterial(admin,'notes');
   await admin.getByLabel('Формат конспекта').selectOption('html');
   await admin.getByLabel('Конспект (HTML)',{ exact:true }).fill(htmlNotes);
   await admin.getByRole('button',{ name:'Обновить предпросмотр',exact:true }).click();
@@ -948,14 +994,15 @@ try {
   assert.equal(await previewFrame.getByRole('link',{ name:'Открыть источник' }).getAttribute('rel'),'noopener noreferrer');
   assert.notEqual(await admin.locator('h1').evaluate(node => getComputedStyle(node).color),'rgb(0, 95, 204)');
   await shot(admin,'08-html-preview');
-  await admin.getByRole('button',{ name:'Сохранить черновик' }).click();
-  await open(admin,editorPath);
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
+  await lessonMaterial(admin,'notes');
   assert.equal(await admin.getByLabel('Формат конспекта').inputValue(),'html');
   assert.equal(await admin.getByLabel('Конспект (HTML)',{ exact:true }).inputValue(),htmlNotes);
+  await open(admin,editorPath);
   await open(student,lessonPath+'?view=notes');
   assert.equal(await student.locator('iframe[title="HTML-конспект"]').count(),0);
   await admin.getByRole('button',{ name:'Опубликовать редакцию' }).click();
-  await shown(admin,'Редакция 3 · с квизом',{ exact:true });
+  await shown(admin,'Редакция 3',{ exact:true });
   await open(student,lessonPath+'?view=notes');
   const publishedFrame = student.frameLocator('iframe[title="HTML-конспект"]');
   await publishedFrame.getByRole('heading',{ name:'Упражнение в HTML' }).waitFor();

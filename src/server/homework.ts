@@ -70,31 +70,33 @@ export async function homeworkDetail(assignment: string,id: string,student?: str
   return {task,submissions};
 }
 
-export async function homeworkLessons(courseId: string) {
+export async function homeworkLessons(courseId: string, includeDrafts=false) {
   return (await db.query<{id:string;position:number;title:string}>(
-    `SELECT l.id,l.position,r.title FROM lessons l JOIN lesson_revisions r ON r.id=l.published_revision_id
-     WHERE l.course_id=$1 ORDER BY l.position`,[courseId],
+    `SELECT l.id,l.position,COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS title
+     FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id LEFT JOIN lesson_drafts d ON d.lesson_id=l.id
+     WHERE l.course_id=$1 AND ($2::boolean OR r.id IS NOT NULL) ORDER BY l.position`,[courseId,includeDrafts],
   )).rows;
 }
 
-export async function courseHomework(courseId: string,taskId?: string) {
+export async function courseHomework(courseId: string,taskId?: string,lessonId?: string) {
   return (await db.query<Task & {group_name:string|null; lesson_position:number|null}>(
     `SELECT t.*,g.name AS group_name,l.position AS lesson_position
      FROM homework_tasks t LEFT JOIN course_assignments a ON a.id=t.assignment_id
      LEFT JOIN groups g ON g.id=a.group_id LEFT JOIN lessons l ON l.id=t.lesson_id
-     WHERE t.course_id=$1 AND ($2::uuid IS NULL OR t.id=$2) ORDER BY l.position NULLS LAST,t.created_at,t.id`,[courseId,taskId??null],
+     WHERE t.course_id=$1 AND ($2::uuid IS NULL OR t.id=$2) AND ($3::uuid IS NULL OR t.lesson_id=$3)
+     ORDER BY l.position NULLS LAST,t.created_at,t.id`,[courseId,taskId??null,lessonId??null],
   )).rows;
 }
 
-async function writeTask(client: PoolClient,courseId: string,assignmentId: string|null,form: FormData,editing?: string) {
+async function writeTask(client: PoolClient,courseId: string,assignmentId: string|null,form: FormData,editing?: string,allowDraftLesson=false) {
   const title = readText(form,'title','Название задания');
   const instructions = readText(form,'instructions','Условие задания',16000);
   const id = editing ?? field(form,'request_id');
   if (!isUuid(id)) throw new FieldError('Обновите страницу задания.');
   const lesson = field(form,'lesson_id') || null;
   if (lesson && (!isUuid(lesson) || !(await client.query(
-    'SELECT id FROM lessons WHERE id=$1 AND course_id=$2 AND published_revision_id IS NOT NULL FOR KEY SHARE',[lesson,courseId],
-  )).rowCount)) throw new FieldError('Выберите опубликованный урок этого курса.','lesson_id');
+    'SELECT id FROM lessons WHERE id=$1 AND course_id=$2 AND ($3::boolean OR published_revision_id IS NOT NULL) FOR KEY SHARE',[lesson,courseId,allowDraftLesson],
+  )).rowCount)) throw new FieldError(allowDraftLesson ? 'Выберите урок этого курса.' : 'Выберите опубликованный урок этого курса.','lesson_id');
 
   const values = [id,courseId,assignmentId,lesson,title,instructions];
   if (editing) {
@@ -144,7 +146,7 @@ export async function saveCourseHomework(courseId: string,form: FormData,editing
       )).rowCount)) throw new FieldError('Выберите группу этого курса.','assignment_id');
     }
     if (!(await client.query("SELECT id FROM courses WHERE id=$1 AND status<>'archived' FOR SHARE",[courseId])).rowCount) return null;
-    return writeTask(client,courseId,assignmentId,form,editing);
+    return writeTask(client,courseId,assignmentId,form,editing,true);
   });
 }
 

@@ -182,13 +182,18 @@ try {
   await student.setViewportSize({width:320,height:780});
   assert.ok(await student.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await admin.goto(courseAdmin+'/lessons/'+lessonId);
-  await admin.getByRole('link',{name:'Добавить домашнее задание',exact:true}).click();
-  assert.equal(await admin.getByLabel('Урок',{exact:true}).inputValue(),lessonId);
+  await admin.locator('#add-material summary').click();
+  await admin.locator('#add-material').getByRole('link',{name:/Домашнее задание/}).click();
   await admin.getByLabel('Название задания').fill('Подготовьте критерии оценки');
   await admin.getByLabel('Условие задания').fill('Опишите, как проверить результат вашей работы.');
   await admin.getByRole('button',{name:'Добавить задание',exact:true}).click();
   await admin.getByText('Задание сохранено.',{exact:true}).waitFor();
-  const sharedId = new URL(admin.url()).pathname.split('/').pop();
+  const sharedLink=admin.getByRole('link',{name:/Подготовьте критерии оценки/});
+  const sharedId=new URL(await sharedLink.getAttribute('href'),base).searchParams.get('task');
+  assert.ok(sharedId);
+  await sharedLink.click();
+  assert.equal(await admin.getByLabel('Название задания').inputValue(),'Подготовьте критерии оценки');
+  await admin.getByRole('link',{name:'К содержанию урока'}).click();
   const sharedPath = firstProgram+'/homework/'+sharedId;
   const parallelPath = parallelProgram+'/homework/'+sharedId;
   await db.query('INSERT INTO group_memberships(user_id,group_id) VALUES ($1,$2)',[studentId,groupB]);
@@ -216,6 +221,25 @@ try {
   assert.equal(await student.getByRole('heading',{name:'Домашние задания',exact:true}).count(),0);
   assert.equal(await sidebar.getByRole('link',{name:'Домашние задания',exact:true}).count(),0);
 
+  // Prepare tasks before publication. They must remain inside the selected lesson and group.
+  await admin.goto(courseAdmin);
+  await admin.getByRole('link',{name:'Добавить урок'}).click();
+  await admin.getByLabel('Название урока').fill('Самостоятельная практика');
+  await admin.getByRole('button',{name:'Создать урок'}).click();
+  const draftEditor=new URL(admin.url()).pathname;
+  await screenshot(admin,'lesson-builder-empty');
+  await admin.locator('#add-material').getByRole('link',{name:/Домашнее задание/}).click();
+  await admin.getByLabel('Название задания').fill('Работа для одной группы');
+  await admin.getByLabel('Условие задания').fill('Опишите решение.');
+  await admin.getByLabel('Кому доступно').selectOption(first);
+  await admin.getByRole('button',{name:'Добавить задание'}).click();
+  const draftTask=new URL(await admin.getByRole('link',{name:/Работа для одной группы/}).getAttribute('href'),base).searchParams.get('task');
+  assert.equal((await student.request.get(firstProgram+'/homework/'+draftTask)).status(),404);
+  assert.equal((await teacher.request.get(draftEditor+'?material=homework')).status(),404);
+  assert.equal((await admin.request.get(courseAdmin+'/lessons/'+lessonId+'?material=homework&task='+draftTask)).status(),404);
+  await admin.getByRole('button',{name:'Опубликовать урок'}).click();
+  assert.equal((await student.request.get(firstProgram+'/homework/'+draftTask)).status(),200);
+  assert.equal((await student.request.get(parallelProgram+'/homework/'+draftTask)).status(),404);
   await admin.goto(homeworkAdmin);
   await admin.getByLabel('По умолчанию для групп курса').selectOption('on');
   await admin.getByRole('button',{name:'Сохранить настройку курса'}).click();

@@ -90,7 +90,7 @@ const buildTransport = (includeMail:boolean,includeAppearance:boolean,managerId?
   }, ({courseId}) => toolResult(async () => {
     const course = await getCourse(courseId);
     if (!course) throw new FieldError('Курс недоступен.');
-    return course.lessons;
+    return course.lessons.map(({id,title,position,version,has_draft,has_quiz})=>({id,title,position,version,has_draft,has_quiz}));
   }));
   server.registerTool('get_lesson', {
     description:'Прочитать последнюю рабочую версию урока. Используйте editToken для следующей правки.',

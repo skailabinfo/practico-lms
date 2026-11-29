@@ -13,20 +13,20 @@ export function readEditorForm(form: FormData): LessonDraft {
 }
 
 type EditorRow = {
-  id: string; notes_enabled:boolean; quizzes_enabled:boolean; published_revision_id: string | null; version: number | null; edit_token: string | null;
+  id: string; position:number; notes_enabled:boolean; quizzes_enabled:boolean; published_revision_id: string | null; version: number | null; edit_token: string | null;
   draft_title: string | null; video_url: string | null; draft_notes: string | null; draft_notes_format: NotesFormat | null; draft_quiz: QuizDraft[] | null;
   published_title: string | null; video_id: string | null; published_notes: string | null; published_notes_format: NotesFormat | null; published_quiz: QuizQuestion[] | null;
 };
 
 export async function getLessonEditor(courseId: string, lessonId: string | null) {
-  const { rows: [course] } = await db.query<Pick<Course,'title' | 'status' | 'notes_enabled' | 'quizzes_enabled'>>(
-    "SELECT title,status,notes_enabled,quizzes_enabled FROM courses WHERE id=$1 AND status<>'archived'", [courseId],
+  const { rows: [course] } = await db.query<Pick<Course,'title' | 'status' | 'notes_enabled' | 'quizzes_enabled' | 'homework_enabled'>>(
+    "SELECT title,status,notes_enabled,quizzes_enabled,homework_enabled FROM courses WHERE id=$1 AND status<>'archived'", [courseId],
   );
   if (!course) return null;
-  if (!lessonId) return { course, notesEnabled:true, quizzesEnabled:true, version:null, hasDraft:false, editToken:'', content:blank };
+  if (!lessonId) return { course, position:null, notesEnabled:true, quizzesEnabled:true, version:null, hasDraft:false, editToken:'', content:blank };
 
   const { rows: [row] } = await db.query<EditorRow>(
-    `SELECT l.id,l.notes_enabled,l.quizzes_enabled,l.published_revision_id,r.version,r.title AS published_title,
+    `SELECT l.id,l.position,l.notes_enabled,l.quizzes_enabled,l.published_revision_id,r.version,r.title AS published_title,
             r.video_id,r.notes AS published_notes,r.notes_format AS published_notes_format,r.quiz AS published_quiz,
             d.edit_token,d.title AS draft_title,d.video_url,d.notes AS draft_notes,d.notes_format AS draft_notes_format,d.quiz AS draft_quiz
      FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
@@ -41,7 +41,7 @@ export async function getLessonEditor(courseId: string, lessonId: string | null)
     notes:row.published_notes ?? '', notesFormat:row.published_notes_format ?? 'markdown',
     quiz:draftFromQuiz(row.published_quiz ?? []),
   };
-  return { course, notesEnabled:row.notes_enabled, quizzesEnabled:row.quizzes_enabled, version:row.version, hasDraft:Boolean(row.edit_token), editToken:row.edit_token ?? row.published_revision_id ?? '', content };
+  return { course, position:row.position, notesEnabled:row.notes_enabled, quizzesEnabled:row.quizzes_enabled, version:row.version, hasDraft:Boolean(row.edit_token), editToken:row.edit_token ?? row.published_revision_id ?? '', content };
 }
 
 export function lessonForm(content: LessonDraft, editToken: string) {
@@ -53,6 +53,20 @@ export function lessonForm(content: LessonDraft, editToken: string) {
   form.set('edit_token',editToken);
   appendQuiz(form,content.quiz);
   return form;
+}
+
+export type LessonField = 'title' | 'video' | 'notes' | 'quiz';
+
+export function validateLessonField(kind:LessonField, content:LessonDraft) {
+  if (kind==='title' && !content.title.trim()) throw new FieldError('Введите название урока.','title');
+  if (kind==='notes' && !content.notes.trim()) throw new FieldError('Добавьте текст конспекта.','notes');
+  if (kind==='quiz' && !hasLessonQuiz(content.quiz)) throw new FieldError('Добавьте хотя бы один вопрос теста.','quiz');
+  if (kind==='video' && !youtubeId(content.video.trim())) throw new FieldError('Вставьте ссылку на видео YouTube.','video');
+}
+
+export function hasLessonQuiz(questions:QuizDraft[]) {
+  return questions.some(q=>Boolean(q.prompt || q.explanation || q.correct || q.correctChoices?.length ||
+    q.accepted?.some(Boolean) || q.options.some(Boolean)));
 }
 
 function validateLesson(form: FormData, publish: boolean) {

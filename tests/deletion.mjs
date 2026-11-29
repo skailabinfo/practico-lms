@@ -57,6 +57,14 @@ try {
   await page.getByLabel('Пароль', {exact:true}).fill(process.env.ADMIN_PASSWORD ?? 'Local-practico-123');
   await page.getByRole('button', {name:'Войти',exact:true}).click();
   await page.waitForURL('**/admin/groups');
+  // Removing a never-published lesson must not release its tasks as standalone homework.
+  const draftId=randomUUID(), hiddenTask=randomUUID();
+  await db.query('INSERT INTO lessons(id,course_id,position) VALUES($1,$2,3)',[draftId,course]);
+  await db.query("INSERT INTO lesson_drafts(lesson_id,title) VALUES ($1,'Черновой урок')",[draftId]);
+  await db.query("INSERT INTO homework_tasks(id,course_id,lesson_id,title,instructions) VALUES ($1,$2,$3,'Черновое задание','Задание')",[hiddenTask,course,draftId]);
+  await page.goto('/admin/delete/lesson/'+draftId);
+  await confirm('/admin/courses/'+course);
+  assert.equal(await count('SELECT id FROM homework_tasks WHERE id=$1',hiddenTask),0);
   const post = (path, form, from = origin) => page.request.post(path, {form, headers:{origin:from}, maxRedirects:0});
   assert.equal((await page.request.get('/admin/delete/participant/'+admin.id)).status(),404);
   await page.goto('/admin/courses/'+course+'/lessons/'+first);
