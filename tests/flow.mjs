@@ -978,10 +978,26 @@ try {
     </section>
     <script id="unsafe-html-script">alert(1)</script><meta http-equiv="refresh" content="0;url=https://example.test">
     </body></html>`;
-  await open(admin,editorPath);
-  await lessonMaterial(admin,'notes');
+  // Select HTML as soon as the native options arrive, before the deferred editor code can run.
+  await admin.addInitScript(() => {
+    if (!new URL(window.location.href).searchParams.has('early_format')) return;
+    const observer = new window.MutationObserver(() => {
+      const option = document.querySelector('select[name="notes_format"] option[value="html"]');
+      if (!option) return;
+      observer.disconnect();
+      option.selected = true;
+      option.parentElement.dispatchEvent(new window.Event('change',{bubbles:true}));
+    });
+    observer.observe(document,{subtree:true,childList:true});
+  });
+  await open(admin,editorPath+'?material=notes&early_format=1');
+  const htmlInput=admin.getByLabel('Конспект (HTML)',{exact:true});
+  await htmlInput.waitFor();
+  assert.equal(await htmlInput.getAttribute('maxlength'),'160000');
+  await admin.getByLabel('Формат конспекта').selectOption('markdown');
+  await admin.getByLabel('Конспект (Markdown)',{exact:true}).waitFor();
   await admin.getByLabel('Формат конспекта').selectOption('html');
-  await admin.getByLabel('Конспект (HTML)',{ exact:true }).fill(htmlNotes);
+  await htmlInput.fill(htmlNotes);
   await admin.getByRole('button',{ name:'Обновить предпросмотр',exact:true }).click();
   const previewFrame = admin.frameLocator('iframe[title="HTML-конспект"]');
   await previewFrame.getByRole('heading',{ name:'Упражнение в HTML' }).waitFor();

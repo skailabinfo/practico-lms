@@ -7,7 +7,7 @@ import type { FormIssue } from '@/server/http.ts';
 interface Props { endpoint?:string; notes: string; format: NotesFormat; html: string; previewMode: boolean; issue?: FormIssue }
 const { notes, format, html, previewMode, issue } = Astro.props;
 ---
-<div class="stack-small" data-notes-editor data-preview-url={Astro.props.endpoint ?? "/admin/notes-preview"} data-html-max={maxNotesLength.html} data-markdown-max={maxNotesLength.markdown}>
+<div class="stack-small" data-notes-editor data-initial-format={format} data-preview-url={Astro.props.endpoint ?? "/admin/notes-preview"} data-html-max={maxNotesLength.html} data-markdown-max={maxNotesLength.markdown}>
   <div class="toolbar">
     <h3>Конспект</h3>
     <button class="button quiet" type="submit" name="action" value="preview" formnovalidate data-preview-refresh>
@@ -101,12 +101,15 @@ const { notes, format, html, previewMode, issue } = Astro.props;
       void update();
     });
     previewSwitch.addEventListener('change', () => void update());
-    format.addEventListener('change', () => {
+    const syncFormat = () => {
       const isHtml = format.value === 'html';
       label.textContent = isHtml ? 'Конспект (HTML)' : 'Конспект (Markdown)';
       htmlHint.hidden = !isHtml;
       input.maxLength = Number(isHtml ? editor.dataset.htmlMax : editor.dataset.markdownMax);
       void update();
-    });
+    };
+    format.addEventListener('change', syncFormat);
+    // The native select can change before the deferred editor script attaches.
+    if (format.value !== editor.dataset.initialFormat) syncFormat();
   }
 </script>
