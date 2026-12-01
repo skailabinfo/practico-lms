@@ -1,5 +1,7 @@
 ---
 import type { FormIssue } from '@/server/http.ts';
+import EnrollmentChecklist from './EnrollmentChecklist.astro';
+import GroupIdCopy from './GroupIdCopy.astro';
 
 interface Props {
   groups: {id:string; name:string; revoked_at?:Date|null}[];
@@ -7,14 +9,14 @@ interface Props {
   issue?: FormIssue;
 }
 const {groups,checked,issue} = Astro.props;
-const invalid = issue?.field === 'group_id';
 ---
-<fieldset class="enrollment-picker" aria-invalid={invalid || undefined} aria-describedby={invalid ? 'form-error' : undefined}>
-  <legend>Выберите одну или несколько групп</legend>
-  <div class="enrollment-options">
-    {groups.map(g => <label class="option">
+<EnrollmentChecklist title="Выберите одну или несколько групп" name="group_id" {issue}
+  searchLabel="Найти группу по названию или ID" emptyLabel="Группы с таким названием или ID не найдены.">
+  {groups.map(g => <div class="enrollment-group-option" data-option={g.name+' '+g.id} data-group-identity>
+    <label class="option">
       <input type="checkbox" name="group_id" value={g.id} checked={checked.includes(g.id)} />
-      <span>{g.name}{g.revoked_at && <small>Доступ был отозван. Выбор восстановит его.</small>}</span>
-    </label>)}
-  </div>
-</fieldset>
+      <span>{g.name}{g.revoked_at && <small>Доступ был отозван. Выбор восстановит его.</small>}<small>ID <code>{g.id}</code></small></span>
+    </label>
+    <GroupIdCopy id={g.id} group={g.name} compact />
+  </div>)}
+</EnrollmentChecklist>

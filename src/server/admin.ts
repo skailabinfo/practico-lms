@@ -5,7 +5,7 @@ import { db, transaction } from './db.ts';
 import { defaultCourseTheme, type CoverSettings } from '../lib/appearance.ts';
 import { saveCourseAppearance } from './appearance.ts';
 import { homeworkAccess } from './homework-access.ts';
-import { readLimit, type MemberInput } from './member-csv.ts';
+import { parseDirectoryList, readLimit, type DirectoryMember, type MemberInput } from './member-csv.ts';
 import { dispatch, prepareDispatch, type MailAudience } from './mail-dispatch.ts';
 import { enqueueAccess } from './mail.ts';
 import { groupMembers } from './participants.ts';
@@ -161,11 +161,16 @@ export async function addMember(groupId: string, form: FormData) {
   return addMembers(groupId,[{name,email,limit:consultationLimit(form)}]);
 }
 
+function compareEnrollmentEmails(a:{email:string},b:{email:string}) {
+  if (a.email === b.email) return 0;
+  return a.email < b.email ? -1 : 1;
+}
+
 export async function addMembers(groupId:string, members:(MemberInput & {line?:number})[]) {
   return transaction(async connection => {
     await lockGroup(connection,groupId);
     let added = 0;
-    for (const member of [...members].sort((a,b) => a.email.localeCompare(b.email))) {
+    for (const member of [...members].sort(compareEnrollmentEmails)) {
       try {
         if ((await addToGroup(connection,groupId,member)).added) added++;
       } catch (error) {
@@ -184,23 +189,100 @@ export async function addToGroup(connection:PoolClient, groupId:string, {name,em
   return grantGroupMembership(connection,groupId,studentId,limit,purchase);
 }
 
-export async function addParticipantToGroups(form: FormData, participantId?: string) {
+function selectedGroupIds(form:FormData, required:boolean) {
   const groupIds = [...new Set(form.getAll('group_id').map(value => typeof value === 'string' ? value.toLowerCase() : ''))];
-  if (!groupIds.length || !groupIds.every(isUuid)) throw new FieldError('Выберите хотя бы одну доступную группу.', 'group_id');
-  const person = participantId ? {id:participantId} : {name:readText(form,'name','Имя участника'),email:readEmail(field(form,'email'))};
+  if ((required && !groupIds.length) || !groupIds.every(isUuid)) throw new FieldError('Выберите хотя бы одну доступную группу.','group_id');
+  return groupIds;
+}
+
+async function resolveEnrollmentGroups(connection:PoolClient|typeof db, groupIds:string[], lock:boolean, members:DirectoryMember[] = []) {
+  if (!groupIds.length) return [];
+  // Lock overlapping groups in the same order before locking any accounts.
+  const {rows} = await connection.query<{id:string;name:string}>(
+    "SELECT id,name FROM groups WHERE id=ANY($1::uuid[]) AND status='active' ORDER BY id"+(lock ? ' FOR UPDATE' : ''),[groupIds],
+  );
+  if (rows.length === groupIds.length) return rows;
+  const active = new Set(rows.map(g=>g.id));
+  const row = members.find(member=>member.groupId && !active.has(member.groupId));
+  if (row) throw new FieldError('Строка '+row.line+'. Группа с таким ID не найдена среди активных.','member_list');
+  throw new FieldError('Одна из выбранных групп больше недоступна. Проверьте список.','group_id');
+}
+
+async function grantSelectedGroups(connection:PoolClient, studentId:string, groupIds:string[], limit:number) {
+  let added = 0;
+  for (const id of groupIds) {
+    if ((await grantGroupMembership(connection,id,studentId,limit)).added) added++;
+  }
+  return added;
+}
+
+function directoryEnrollmentPlan(form:FormData) {
+  const groups = selectedGroupIds(form,false);
+  const limit = consultationLimit(form);
+  const members:DirectoryMember[] = field(form,'action') === 'paste'
+    ? parseDirectoryList(field(form,'member_list'))
+    : [{name:readText(form,'name','Имя участника'),email:readEmail(field(form,'email'))}];
+  const groupIds = [...new Set([...groups,...members.flatMap(member=>member.groupId ? [member.groupId] : [])])];
+  if (limit && !groupIds.length) throw new FieldError('Выберите группу для консультаций.','group_id');
+  const entries = members.map(member=>{
+    const targets = member.groupId ? [member.groupId] : groups;
+    if (!targets.length && member.limit) throw new FieldError('Строка '+member.line+'. Для консультаций укажите ID группы или выберите группу для списка.','member_list');
+    return {...member,targets,limit:member.limit ?? limit};
+  });
+  return {entries,groupIds};
+}
+
+export async function previewDirectoryMembers(form:FormData) {
+  const {entries,groupIds} = directoryEnrollmentPlan(form);
+  const groups = await resolveEnrollmentGroups(db,groupIds,false,entries);
+  const byId = new Map(groups.map(group=>[group.id,group]));
+  const {rows:staff} = await db.query<{email:string}>('SELECT email FROM "user" WHERE email=ANY($1::text[]) AND role<>$2',[entries.map(e=>e.email),'student']);
+  const staffEmails = new Set(staff.map(person=>person.email));
+  return entries.map(entry=>{
+    if (staffEmails.has(entry.email)) throw new FieldError('Строка '+entry.line+'. Этот email используется сотрудником.','member_list');
+    return {line:entry.line,name:entry.name,email:entry.email,groups:entry.targets.map(id=>byId.get(id)!)};
+  });
+}
+
+export async function saveDirectoryMembers(form:FormData) {
+  const {entries,groupIds} = directoryEnrollmentPlan(form);
+  return transaction(async connection => {
+    await resolveEnrollmentGroups(connection,groupIds,true,entries);
+    let created = 0;
+    let added = 0;
+    let studentId = '';
+    for (const member of entries.sort(compareEnrollmentEmails)) {
+      try {
+        const account = await lockEnrollmentStudent(connection,member);
+        studentId = account.id;
+        if (account.created) created++;
+        added += await grantSelectedGroups(connection,account.id,member.targets,member.limit);
+      } catch (error) {
+        if (error instanceof FieldError && member.line) throw new FieldError('Строка '+member.line+'. '+error.message,'member_list');
+        throw error;
+      }
+    }
+    return {created,existing:entries.length-created,added,groupIds,studentId};
+  });
+}
+
+export async function enrollSelectedParticipants(form:FormData, participantId?:string) {
+  const groupIds = selectedGroupIds(form,true);
+  const ids = participantId ? [participantId] : [...new Set(form.getAll('participant_id').map(String))];
+  if (!ids.length || !ids.every(isUuid)) throw new FieldError('Отметьте участников для зачисления.','participant_id');
   const limit = participantId ? 0 : consultationLimit(form);
   return transaction(async connection => {
-    // All enrollment paths lock groups before the account. Order overlapping batches by group ID.
-    const {rows:groups} = await connection.query<{id:string}>(
-      "SELECT id FROM groups WHERE id=ANY($1::uuid[]) AND status='active' ORDER BY id FOR UPDATE", [groupIds],
+    await resolveEnrollmentGroups(connection,groupIds,true);
+    const {rows} = await connection.query<{id:string;email:string}>(
+      `SELECT id,email FROM "user" WHERE id=ANY($1::text[]) AND role='student'`,[ids],
     );
-    if (groups.length !== groupIds.length) throw new FieldError('Одна из выбранных групп больше недоступна. Проверьте список.', 'group_id');
-    const {id:studentId} = await lockEnrollmentStudent(connection,person);
+    if (rows.length !== ids.length) throw new FieldError('Один из участников больше недоступен. Проверьте список.','participant_id');
     let added = 0;
-    for (const group of groups) {
-      if ((await grantGroupMembership(connection,group.id,studentId,limit)).added) added++;
+    for (const person of rows.sort(compareEnrollmentEmails)) {
+      await lockEnrollmentStudent(connection,{id:person.id});
+      added += await grantSelectedGroups(connection,person.id,groupIds,limit);
     }
-    return {studentId,groupIds,added};
+    return {groupIds,added,skipped:groupIds.length*ids.length-added};
   });
 }
 

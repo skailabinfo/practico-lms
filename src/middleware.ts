@@ -71,7 +71,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         const directory=url.searchParams.get('directory');
         if (directory && /^(?:none|[a-f0-9-]{36})$/i.test(directory)) params.set('directory',directory);
         if (params.size) destination=url.pathname+'?'+params;
-      } else if (url.pathname==='/admin/groups/participants') {
+      } else if (['/admin/groups/participants','/admin/groups/participants/enroll'].includes(url.pathname)) {
         const group=url.searchParams.get('group');
         if (group && /^(?:none|[a-f0-9-]{36})$/i.test(group)) destination+='?group='+group;
       }

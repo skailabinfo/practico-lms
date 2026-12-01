@@ -1,8 +1,9 @@
 import { parse } from 'csv-parse/sync';
-import { FieldError, readEmail } from './validation.ts';
+import { FieldError, isUuid, readEmail } from './validation.ts';
 
 export type MemberInput = {name:string; email:string; limit:number};
 export type MemberListRow = MemberInput & {line:number};
+export type DirectoryMember = {name:string; email:string; groupId?:string; limit?:number; line?:number};
 const headings = ['Имя','Email','Количество консультаций'];
 const maxMembers = 1000;
 
@@ -52,9 +53,9 @@ export function parseMembers(source: string): MemberInput[] {
   });
 }
 
-export function parseMemberList(source: string): MemberListRow[] {
+function parseListRows<T>(source:string, header:(cells:string[])=>boolean, read:(cells:string[],seen:Set<string>)=>T): (T & {line:number})[] {
   if (Buffer.byteLength(source,'utf8') > 512000) throw new FieldError('Список больше 500 КБ. Разделите его на части.','member_list');
-  const members: MemberListRow[] = [];
+  const members: (T & {line:number})[] = [];
   const seen = new Set<string>();
   let first = true;
   for (const [index,line] of source.replace(/^\uFEFF/,'').split(/\r\n|[\r\n]/).entries()) {
@@ -70,10 +71,10 @@ export function parseMemberList(source: string): MemberListRow[] {
     } catch {
       throw new FieldError('Строка '+lineNumber+'. Проверьте кавычки и разделители.','member_list');
     }
-    if (first && isHeader(cells)) { first = false; continue; }
+    if (first && header(cells)) { first = false; continue; }
     first = false;
     try {
-      members.push({...readMemberRow(cells,seen,3),line:lineNumber});
+      members.push({...read(cells,seen),line:lineNumber});
     } catch (error) {
       if (error instanceof FieldError) throw new FieldError('Строка '+lineNumber+'. '+error.message,'member_list');
       throw error;
@@ -81,6 +82,23 @@ export function parseMemberList(source: string): MemberListRow[] {
   }
   if (!members.length) throw new FieldError('Введите хотя бы одну строку с именем и email.','member_list');
   return members;
+}
+
+export function parseMemberList(source:string): MemberListRow[] {
+  return parseListRows(source,isHeader,(cells,seen)=>readMemberRow(cells,seen,3));
+}
+
+export function parseDirectoryList(source:string): DirectoryMember[] {
+  const columns = ['имя','email','id группы','количество консультаций'];
+  return parseListRows(source,
+    cells => cells.length >= 2 && cells.length <= 4 && cells.every((cell,i)=>cell.toLowerCase() === columns[i]),
+    (cells,seen) => {
+      if (cells.length > 4) throw new FieldError('Укажите имя, email, затем при необходимости ID группы и количество консультаций.');
+      const {name,email} = readMemberRow(cells.slice(0,2),seen,2);
+      const groupId = cells[2]?.trim().toLowerCase();
+      if (groupId && !isUuid(groupId)) throw new FieldError('Проверьте ID группы в третьем поле. Его можно скопировать в карточке группы.');
+      return {name,email,groupId:groupId || undefined,limit:cells[3] ? readLimit(cells[3]) : undefined};
+    });
 }
 
 export function exportMembers(members:MemberInput[]) {

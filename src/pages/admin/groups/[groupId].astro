@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, CalendarDays, ClipboardList, Download, Mail, Uploa
 import Shell from '@/layouts/Shell.astro';
 import GroupActionPanel from '@/components/GroupActionPanel.astro';
 import GroupMemberEntry from '@/components/GroupMemberEntry.astro';
+import GroupIdCopy from '@/components/GroupIdCopy.astro';
 import ParticipantRoster from '@/components/ParticipantRoster.astro';
 import ParticipantRow from '@/components/ParticipantRow.astro';
 import Notice from '@/components/Notice.astro';
@@ -86,6 +87,7 @@ const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
     <header class="group-page-heading">
       <a class="crumb" href="/admin/groups"><ArrowLeft size={16} aria-hidden="true" /> К списку групп</a>
       <div class="toolbar"><h1>{group.name}</h1><DeleteLink kind="group" id={id} /></div>
+      <div class="group-identity" data-group-identity><span>ID группы</span><code>{id}</code><GroupIdCopy {id} group={group.name} /></div>
     </header>
     {/^[0-9]{1,4}$/.test(Astro.url.searchParams.get('added') ?? '') && <Notice message={`Добавлено участников: ${Astro.url.searchParams.get('added')}. Уже в группе: ${Number(Astro.url.searchParams.get('skipped')) || 0}.`} />}
     <Notice message={!memberIssue && action !== 'assign' ? issue?.message : undefined} error />

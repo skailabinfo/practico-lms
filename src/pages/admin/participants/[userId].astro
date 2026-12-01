@@ -7,7 +7,7 @@ import EnrollmentGroupPicker from '@/components/EnrollmentGroupPicker.astro';
 import Progress from '@/components/Progress.astro';
 import ConsultationAllowance from '@/components/ConsultationAllowance.astro';
 import Notice from '@/components/Notice.astro';
-import { addParticipantToGroups, changeConsultationLimit, resendInvite, revokeMember } from '@/server/admin.ts';
+import { enrollSelectedParticipants, changeConsultationLimit, resendInvite, revokeMember } from '@/server/admin.ts';
 import { accessLabel, deliveryLabels, getParticipant, groupMembers, participantLearning } from '@/server/participants.ts';
 import { bookingStatus } from '@/server/consultations.ts';
 import { displayDate } from '@/server/display.ts';
@@ -44,7 +44,7 @@ if (Astro.request.method==='POST') {
   const action=field(form,'action');
   const result=await runForm(async()=>{
     if (action === 'add-groups') {
-      const {groupIds,added} = await addParticipantToGroups(form,userId);
+      const {groupIds,added} = await enrollSelectedParticipants(form,userId);
       const next = new URLSearchParams({[key]:editable && group ? group.id : groupIds[0],saved:added ? 'groups' : 'existing'});
       if (directoryFilter && directoryFilter !== 'none') next.set('directory',directoryFilter);
       return seeOther(base+'?'+next);

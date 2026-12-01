@@ -4,18 +4,20 @@ import GroupMemberFields from './GroupMemberFields.astro';
 import type { FormIssue } from '@/server/http.ts';
 import { field } from '@/server/validation.ts';
 
-interface Props { form:FormData; hasActive:boolean; issue?:FormIssue }
+interface Props { form:FormData; hasActive?:boolean; issue?:FormIssue }
 const { form, hasActive, issue } = Astro.props;
 const action = field(form,'action');
 const paste = action === 'paste' || (!action && Astro.url.searchParams.get('mode') === 'paste');
-const params = new URLSearchParams({form:'group-members'});
-for (const name of ['q','selected']) {
+const directory = hasActive === undefined;
+const panel = directory ? 'add-member' : 'group-members';
+const params = new URLSearchParams({form:panel});
+for (const name of ['q','selected','group']) {
   const value = Astro.url.searchParams.get(name);
   if (value) params.set(name,value);
 }
-const singleUrl = Astro.url.pathname+'?'+params+'#group-members';
+const singleUrl = Astro.url.pathname+'?'+params+'#'+panel;
 params.set('mode','paste');
-const pasteUrl = Astro.url.pathname+'?'+params+'#group-members';
+const pasteUrl = Astro.url.pathname+'?'+params+'#'+panel;
 const invalid = issue?.field === 'member_list';
 ---
 <nav class="group-directory-nav member-entry-modes" aria-label="Способ добавления участников" data-member-entry-nav>
@@ -35,13 +37,17 @@ const invalid = issue?.field === 'member_list';
   <input type="hidden" name="action" value="paste"/>
   <div class="field">
     <label for="member-list">Участники для добавления</label>
-    <small class="hint" id="member-list-format">Один человек на строку. Укажите имя и email. Третьим полем можно добавить количество консультаций, по умолчанию 0.</small>
+    <small class="hint" id="member-list-format">{directory
+      ? 'Один человек на строку. Для создания профиля достаточно имени и email. Для зачисления можно добавить ID группы третьим полем, число консультаций - четвертым.'
+      : 'Один человек на строку. Укажите имя и email. Третьим полем можно добавить количество консультаций, по умолчанию 0.'}</small>
     <textarea id="member-list" name="member_list" required rows="6" spellcheck="false" autocapitalize="off" autofocus={invalid}
       aria-invalid={invalid || undefined} aria-describedby={'member-list-format member-list-separators'+(invalid ? ' form-error' : '')}
-      placeholder={'Анна Смирнова; anna@example.com; 2\nИлья Петров; ilya@example.com'}>{field(form,'member_list')}</textarea>
+      placeholder={'Анна Смирнова; anna@example.com'+(directory ? '' : '; 2')+'\nИлья Петров; ilya@example.com'}>{field(form,'member_list')}</textarea>
     <small class="hint" id="member-list-separators">Разделяйте поля точкой с запятой, запятой, табуляцией или вертикальной чертой. Можно вставить до 1000 участников прямо из таблицы.</small>
   </div>
-  <p class="hint">{hasActive ? 'Новым участникам придет письмо с доступом к курсу.' : 'Приглашения придут после открытия доступа к курсу.'}</p>
+  {!directory && <p class="hint">{hasActive ? 'Новым участникам придет письмо с доступом к курсу.' : 'Приглашения придут после открытия доступа к курсу.'}</p>}
+  {directory && <button class="button quiet directory-preview-action" type="submit" name="intent" value="preview"
+    formaction={Astro.url.pathname+'#distribution-preview'}>Посмотреть распределение</button>}
 </fieldset>
 
 <script>
@@ -52,9 +58,15 @@ const invalid = issue?.field === 'member_list';
     const panels = form.querySelectorAll<HTMLFieldSetElement>('[data-member-fields]');
     const initialMode = nav.querySelector<HTMLElement>('[aria-current=page]')?.dataset.mode;
     const notice = form.querySelector<HTMLElement>('#form-error');
+    const preview = form.querySelector<HTMLElement>('[data-directory-preview]');
+    const clearPreview = () => { if (preview) preview.hidden = true; };
+    form.addEventListener('input',clearPreview);
+    form.addEventListener('change',clearPreview);
+    form.addEventListener('reset',clearPreview);
     for (const link of links) link.addEventListener('click',event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      clearPreview();
       for (const item of links) {
         if (item === link) item.setAttribute('aria-current','page');
         else item.removeAttribute('aria-current');

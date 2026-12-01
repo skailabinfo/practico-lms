@@ -2,14 +2,18 @@
 import Shell from '@/layouts/Shell.astro';
 import GroupActionPanel from '@/components/GroupActionPanel.astro';
 import GroupDirectoryNav from '@/components/GroupDirectoryNav.astro';
-import GroupMemberFields from '@/components/GroupMemberFields.astro';
+import GroupMemberEntry from '@/components/GroupMemberEntry.astro';
 import EnrollmentGroupPicker from '@/components/EnrollmentGroupPicker.astro';
+import ConsultationAllowance from '@/components/ConsultationAllowance.astro';
+import { UsersRound } from 'lucide-react';
 import Notice from '@/components/Notice.astro';
 import ParticipantRoster from '@/components/ParticipantRoster.astro';
 import ParticipantRow from '@/components/ParticipantRow.astro';
-import { addParticipantToGroups, listGroups } from '@/server/admin.ts';
+import { saveDirectoryMembers, previewDirectoryMembers, listGroups } from '@/server/admin.ts';
 import { participantDirectory } from '@/server/participants.ts';
-import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { field } from '@/server/validation.ts';
 
 const path = '/admin/groups/participants';
 const params = Astro.url.searchParams;
@@ -17,17 +21,30 @@ const selectedGroup = params.get('group') ?? '';
 const query = (params.get('q') ?? '').trim().slice(0,160);
 let issue: FormIssue | undefined;
 let form = new FormData();
+let preview:Awaited<ReturnType<typeof previewDirectoryMembers>>|undefined;
 if (Astro.request.method === 'POST') {
-  form = await Astro.request.formData();
   const result = await runForm(async () => {
-    const {studentId,groupIds,added} = await addParticipantToGroups(form);
-    const single = groupIds.length === 1;
-    const next = new URLSearchParams({saved:added ? (single ? 'add' : 'groups') : 'existing', member:studentId});
-    if (single) next.set('group',groupIds[0]);
+    form = await readLimitedForm(Astro.request,1600000,'Слишком большой запрос. Разделите список на части.');
+    const action = field(form,'action');
+    if (action !== 'add' && action !== 'paste') return inaccessible();
+    if (action === 'paste' && field(form,'intent') === 'preview') {
+      preview = await previewDirectoryMembers(form);
+      return null;
+    }
+    const {studentId,groupIds,added,created,existing} = await saveDirectoryMembers(form);
+    if (action === 'paste') {
+      const next = new URLSearchParams({saved:'list',created:String(created),existing:String(existing),added:String(added)});
+      if (!groupIds.length && !existing) next.set('group','none');
+      return seeOther(path+'?'+next);
+    }
+    const saved = groupIds.length ? (added ? (groupIds.length === 1 ? 'add' : 'groups') : 'existing') : (created ? 'profile' : 'profile-exists');
+    const next = new URLSearchParams({saved,member:studentId});
+    if (groupIds.length === 1) next.set('group',groupIds[0]);
+    if (!groupIds.length && created) next.set('group','none');
     return seeOther(path+'?'+next+'#member-'+studentId);
   }, error => { issue = error; });
   if (result) return result;
-  Astro.response.status = 400;
+  if (issue) Astro.response.status = 400;
 }
 const [people, allGroups] = await Promise.all([participantDirectory(),listGroups('')]);
 const groups = allGroups.filter(g=>g.status === 'active').sort((a,b)=>a.name.localeCompare(b.name,'ru') || a.id.localeCompare(b.id));
@@ -38,21 +55,42 @@ if (Astro.request.method === 'GET' && selectedGroup && selectedGroup !== 'none' 
 }
 const rows = selectedGroup === 'none' ? people.filter(person=>!person.groups.length)
   : selectedGroup ? people.filter(person=>person.groups.some(g=>g.id === selectedGroup)) : people;
-const checked = issue ? form.getAll('group_id') : [selectedGroup];
+const checked = form.getAll('group_id');
 const saved = params.get('saved');
+const resultCount = (key:string) => /^\d{1,9}$/.test(params.get(key) ?? '') ? params.get(key) : '0';
+const enrollPath = path+'/enroll'+(selectedGroup ? '?group='+encodeURIComponent(selectedGroup) : '');
 ---
 <Shell title="Все участники">
   <div class="container page group-workspace">
     <GroupDirectoryNav participants />
     <Notice message={params.get('deleted') === 'participant' ? 'Аккаунт участника удален.'
       : saved === 'add' ? 'Участник добавлен в группу.' : saved === 'groups' ? 'Участник добавлен в выбранные группы.'
+      : saved === 'profile' ? 'Профиль создан. Участника можно зачислить в группу позже.'
+      : saved === 'profile-exists' ? 'У участника уже есть профиль с этим email.'
+      : saved === 'list' ? 'Создано профилей: '+resultCount('created')+'. Уже существовало: '+resultCount('existing')+'. Новых зачислений: '+resultCount('added')+'.'
+      : saved === 'enrolled' ? 'Новых зачислений: '+resultCount('added')+'. Пропущено повторных зачислений: '+resultCount('skipped')+'.'
       : saved === 'existing' ? 'Участник уже состоит во всех выбранных группах.' : undefined} />
     <GroupActionPanel id="add-member" title="Все участники" pageHeading count={rows.length}
-      actionLabel={groups.length ? 'Добавить участника' : undefined} submitLabel="Зачислить" {issue}>
-      <GroupMemberFields slot="fields" {form} {issue}>
-        <EnrollmentGroupPicker {groups} {checked} {issue} />
-      </GroupMemberFields>
-      {!groups.length && <p class="hint">Чтобы добавить участника, <a href="/admin/groups?form=create-group">создайте группу</a>.</p>}
+      actionLabel="Добавить участника" submitLabel="Сохранить" expanded={Boolean(preview)} {issue}>
+      {people.length > 0 && <a slot="actions" href={enrollPath} class="button quiet"><UsersRound size={17} aria-hidden="true" />Зачислить в группы</a>}
+      <Fragment slot="fields">
+        <GroupMemberEntry {form} {issue} />
+        {groups.length > 0 && <details class="settings-disclosure directory-targets" open={checked.length > 0 || issue?.field === 'group_id' || issue?.field === 'consultation_limit'}>
+          <summary>Выбрать группы для зачисления сразу<span data-selected-groups></span></summary>
+          <div class="form">
+            <EnrollmentGroupPicker {groups} {checked} {issue} />
+            <small class="hint">Выбранные группы применятся ко всем строкам без своего ID группы.</small>
+            <ConsultationAllowance {form} {issue} label="Доступно консультаций в каждой новой группе" />
+          </div>
+        </details>}
+        <p class="hint">Без группы сохранится только профиль. Приглашение придет, когда участнику откроется курс в группе.</p>
+        {preview && <section class="directory-preview" data-directory-preview aria-labelledby="distribution-preview">
+          <h3 id="distribution-preview">Распределение по группам</h3>
+          <ul>{preview.map(row=><li><span>{row.name}<small>{row.email}</small></span>
+            <span>{row.groups.length ? row.groups.map(g=><span title={g.id}>{g.name}</span>) : 'Только профиль'}</span>
+          </li>)}</ul>
+        </section>}
+      </Fragment>
       <ParticipantRoster count={rows.length} {groups} {selectedGroup} {query}>
         {rows.map(p=><ParticipantRow person={p} groups={p.groups} filter={selectedGroup}>
           {p.groups.length > 0 && <nav class="roster-group-links" aria-label="Открыть группу участника">

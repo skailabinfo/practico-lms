@@ -1,0 +1,62 @@
+---
+import type { FormIssue } from '@/server/http.ts';
+interface Props {
+  title:string; searchLabel:string; name:string; issue?:FormIssue;
+  participants?:boolean; ungrouped?:boolean; emptyLabel:string;
+}
+const {title,searchLabel,name,issue,participants,ungrouped,emptyLabel} = Astro.props;
+const invalid = issue?.field === name;
+---
+<fieldset class="enrollment-picker" data-enrollment-list aria-invalid={invalid || undefined} aria-describedby={invalid ? 'form-error' : undefined}>
+  <legend>{title}</legend>
+  <div class="enrollment-list-tools" data-picker-tools hidden>
+    <label class="field"><span class="sr-only">{searchLabel}</span><input type="search" placeholder={searchLabel} /></label>
+    {participants && <div class="enrollment-selection-tools">
+      <label><input type="checkbox" data-ungrouped checked={ungrouped} /> Только без группы</label>
+      <button class="crumb" type="button" data-select-shown>Выбрать показанных</button>
+    </div>}
+  </div>
+  <div class="enrollment-options"><slot /></div>
+  <p class="hint" data-no-options hidden>{emptyLabel}</p>
+  <small class="hint" role="status" data-picker-count></small>
+</fieldset>
+<script>
+  for (const picker of document.querySelectorAll<HTMLFieldSetElement>('[data-enrollment-list]')) {
+    const tools = picker.querySelector<HTMLElement>('[data-picker-tools]')!;
+    const search = tools.querySelector<HTMLInputElement>('input[type=search]')!;
+    const withoutGroup = tools.querySelector<HTMLInputElement>('[data-ungrouped]');
+    const selectShown = tools.querySelector<HTMLButtonElement>('[data-select-shown]');
+    const rows = Array.from(picker.querySelectorAll<HTMLElement>('[data-option]'));
+    const options = rows.map(row=>({row,input:row.querySelector<HTMLInputElement>('input[type=checkbox]')!}));
+    const empty = picker.querySelector<HTMLElement>('[data-no-options]')!;
+    const count = picker.querySelector<HTMLElement>('[data-picker-count]')!;
+    const refresh = () => {
+      const term = search.value.trim().toLocaleLowerCase('ru');
+      const visible = options.filter(({row})=>{
+        row.hidden = !row.dataset.option?.toLocaleLowerCase('ru').includes(term) || Boolean(withoutGroup?.checked && !row.hasAttribute('data-without-group'));
+        return !row.hidden;
+      });
+      empty.hidden = visible.length > 0;
+      if (selectShown) {
+        selectShown.disabled = !visible.length;
+        selectShown.textContent = visible.length && visible.every(({input})=>input.checked) ? 'Снять выбор с показанных' : 'Выбрать показанных';
+      }
+      const total = options.filter(({input})=>input.checked).length;
+      count.textContent = total ? 'Выбрано · '+total : '';
+      const summary = picker.closest('details')?.querySelector('[data-selected-groups]');
+      if (summary) summary.textContent = total ? ' · '+total : '';
+    };
+    tools.hidden = false;
+    search.addEventListener('input',refresh);
+    search.addEventListener('keydown',event=>{ if (event.key === 'Enter') event.preventDefault(); });
+    picker.addEventListener('change',refresh);
+    selectShown?.addEventListener('click',()=>{
+      const visible = options.filter(({row})=>!row.hidden);
+      const select = visible.some(({input})=>!input.checked);
+      for (const {input} of visible) input.checked = select;
+      refresh();
+    });
+    picker.form?.addEventListener('reset',()=>queueMicrotask(refresh));
+    refresh();
+  }
+</script>

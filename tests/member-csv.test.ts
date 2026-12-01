@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exportMembers, parseMemberList, parseMembers } from '../src/server/member-csv.ts';
+import { exportMembers, parseDirectoryList, parseMemberList, parseMembers } from '../src/server/member-csv.ts';
 import { personalize, validateCopy } from '../src/server/mail-copy.ts';
 
 test('CSV round trip includes Cyrillic, spreadsheet escaping, quotes and commas', () => {
@@ -39,6 +39,19 @@ test('invalid pasted rows report their original line, including after blank line
   const thousand=Array.from({length:1000},(_,i)=>'Участник '+i+'; a'+i+'@example.test').join('\n');
   assert.equal(parseMemberList(thousand).length,1000);
   assert.throws(()=>parseMemberList(thousand+'\n'+valid),/до 1000/);
+});
+
+test('directory paste supports standalone profiles and optional target group IDs and allowances', () => {
+  const id = 'abcd1234-1313-4444-9111-001122334455';
+  const rows = parseDirectoryList('Имя;Email;ID группы;Количество консультаций\nАнна; A@example.test\n\nБорис\tb@example.test\t'+id.toUpperCase()+'\t0\nВера|v@example.test||3');
+  assert.deepEqual(rows,[
+    {name:'Анна',email:'a@example.test',groupId:undefined,limit:undefined,line:2},
+    {name:'Борис',email:'b@example.test',groupId:id,limit:0,line:4},
+    {name:'Вера',email:'v@example.test',groupId:undefined,limit:3,line:5},
+  ]);
+  for (const bad of ['a@example.test;7','a@example.test;'+id+';-1','a@example.test;;;0','first@example.test']) {
+    assert.throws(()=>parseDirectoryList('Первый; first@example.test\n\nЕще; '+bad),/Строка 3\./);
+  }
 });
 
 test('message substitutions are literal and template types validate variables', () => {

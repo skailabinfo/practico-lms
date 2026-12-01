@@ -11,7 +11,7 @@ const { form, issue, hasActive } = Astro.props;
   <Field name="name" label="Имя участника" value={field(form,'name')} max={160} required issue={issue} />
   <Field name="email" label="Email участника" type="email" value={field(form,'email')} max={254} required issue={issue} />
 </div>
-<slot />
-<ConsultationAllowance {form} {issue} label={hasActive === undefined ? 'Доступно консультаций в каждой новой группе' : undefined} />
-<p class="hint">{hasActive === undefined ? 'Участнику придет письмо, когда откроется доступ к курсу в выбранной группе.'
-  : hasActive ? 'Новому участнику придет письмо с доступом к курсу.' : 'Приглашение придет после открытия доступа к курсу.'}</p>
+{hasActive !== undefined && <>
+  <ConsultationAllowance {form} {issue} />
+  <p class="hint">{hasActive ? 'Новому участнику придет письмо с доступом к курсу.' : 'Приглашение придет после открытия доступа к курсу.'}</p>
+</>}
