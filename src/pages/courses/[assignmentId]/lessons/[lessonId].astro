@@ -11,7 +11,7 @@ import QuizReview from '@/components/QuizReview.astro';
 import QuizQuestions from '@/components/QuizQuestions.astro';
 import WorkshopLink from '@/components/WorkshopLink.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { lessonViews, visibleLessonSections } from '@/server/lesson-views.ts';
+import { materialTitle, lessonViews, visibleLessonSections } from '@/server/lesson-views.ts';
 import { courseMeetings, getLesson, getResult, lessonAttempts, program, submitQuiz, visitLesson } from '@/server/student.ts';
 import { homeworkList } from '@/server/homework.ts';
 import { inProgramOrder } from '@/lib/program-order.ts';
@@ -64,7 +64,7 @@ const surveys=await learnerSurveys(userId,assignmentId,null,lessonId);
 const surveyHosts=surveys.some(s=>s.score===null) ? await surveyTeachers(assignmentId,lessonId) : [];
 const current = lessons[index];
 const outline=await learnerProgram(userId,assignment,lessons,meetings,homework);
-const tests=(outline.sections.get(lessonId) ?? []).filter((item):item is LearnerLink=>item.kind==='test');
+const activities=(outline.sections.get(lessonId) ?? []).filter((item):item is LearnerLink=>item.kind==='test' || item.kind==='file');
 const sections = visibleLessonSections(current);
 const previous = lessons.slice(0,index).findLast(lesson=>lesson.is_open);
 const next = lessons.slice(index+1).find(lesson=>lesson.is_open);
@@ -80,7 +80,7 @@ const blocks=inProgramOrder([
   ...workshops.map(meeting=>({kind:'workshop' as const,key:'workshop:'+meeting.id,meeting})),
   {kind:'materials' as const,key:selected},
   ...lessonTasks.map(task=>({kind:'homework' as const,key:'homework:'+task.id,task})),
-  ...tests.map(test=>({kind:'test' as const,key:test.key,test})),
+  ...activities.map(item=>({kind:'activity' as const,key:item.key,item})),
   ...surveys.map(survey=>({kind:'nps' as const,key:'nps:'+survey.id,survey})),
 ],current.program_order,b=>b.key);
 const attempts=selected==='quiz' && content.quiz.length ? await lessonAttempts(userId,assignmentId,lessonId) : [];
@@ -104,13 +104,13 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         <h1>{content.title}</h1>
       </header>
       {blocks.map(block=>block.kind==='workshop' ? <nav class="lesson-workshops" aria-label="Воркшопы урока"><WorkshopLink meeting={block.meeting}/></nav> :
-        block.kind==='test' ? <div class="panel"><LearnerProgramLink item={block.test}/></div> :
+        block.kind==='activity' ? <div class="panel"><LearnerProgramLink item={block.item}/></div> :
         block.kind==='nps' ? <NpsSurvey survey={block.survey} assignment={assignmentId} teachers={surveyHosts} fromLesson/> :
         block.kind==='homework' ? <section class="panel stack" aria-label="Домашние задания">
           <div class="panel-header"><ClipboardList size={21} aria-hidden="true"/><h2>Домашние задания</h2></div>
           <HomeworkLinks {assignmentId} tasks={[block.task]}/>
         </section> :
-      <LessonMaterials title={content.title} path={path} videoId={content.video_id} notes={content.notes}
+      (content.resources.files?.length && !views.length ? null : <LessonMaterials resources={content.resources} title={content.title} path={path} videoId={content.video_id} notes={content.notes}
         format={content.notes_format} {sections} views={views} selected={selected}>
         <Fragment slot="quiz">
           {result && <section class="result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
@@ -130,7 +130,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
             {attempts.map(a=><li><a href={path+'?result='+a.id+'#result'}>{a.submitted_at.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК · {a.needs_review?'На проверке':a.score+' из '+a.maximum}</a></li>)}</ul></details>}
           {content.quiz.length > 0 && !result && <section class="stack quiz" id="quiz">
             <div class="stack-small">
-              <h2>Квиз урока</h2>
+              <h2>{materialTitle(content.resources,'quiz','Квиз урока')}</h2>
               <p class="muted">Ответьте на все вопросы.</p>
             </div>
             <form method="post" action={path} class="form">
@@ -153,7 +153,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
               <button type="submit" class="button quiet">Начать урок</button>
             </form>}
             {following && <a class="button secondary" href={viewPath(following)}>
-              {{notes:'К конспекту',quiz:'К квизу',video:'К видео'}[following]} <ArrowRight size={16} aria-hidden="true" />
+              {content.resources.titles?.[following] ?? {notes:'К конспекту',quiz:'К квизу',video:'К видео'}[following]} <ArrowRight size={16} aria-hidden="true" />
             </a>}
             {content.quiz.length === 0 && !current.completed_at && <form method="post" action={path}>
               <input type="hidden" name="action" value="complete" />
@@ -162,7 +162,9 @@ const viewPath = (id: string) => `${path}?view=${id}`;
             </form>}
           </div>}
         </Fragment>
-      </LessonMaterials>)}
+      </LessonMaterials>))}
+      {!views.length && Boolean(content.resources.files?.length) && !current.completed_at && <form method="post" action={path}>
+        <button class="button" name="action" value="complete">Отметить урок пройденным</button></form>}
       {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
         {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
         {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}

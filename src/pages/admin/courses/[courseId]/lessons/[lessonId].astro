@@ -110,7 +110,7 @@ if (Astro.request.method==='POST') {
 }
 const saved=query.get('saved') ?? '';
 const messages:Record<string,string>={created:'Урок создан.',material:'Материал сохранен в черновике.',removed:'Материал удален из черновика.',title:'Название сохранено.',homework:'Задание сохранено.',draft:'Черновик сохранен.'};
-const label=material==='title' ? 'Название урока' : material ? lessonMaterialTypes[material].label : '';
+const label=material==='title' ? 'Название урока' : material ? (material==='homework'?lessonMaterialTypes.homework.label:data.resources.titles?.[material] ?? lessonMaterialTypes[material].label) : '';
 const heading=!lessonId ? 'Новый урок' : removing ? 'Удалить материал?' : material==='homework' ? (task?'Редактировать задание':'Новое домашнее задание') : material ? label : content.title || 'Урок без названия';
 const overview=Boolean(lessonId && !material && !legacy);
 const hasMaterial=material==='notes'?Boolean(data.content.notes.trim()):material==='video'?Boolean(data.content.video):material==='quiz' && hasLessonQuiz(data.content.quiz);

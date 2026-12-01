@@ -1,3 +1,4 @@
+import type { LessonResources } from '../lib/program-files.ts';
 import { inProgramOrder } from '../lib/program-order.ts';
 export const lessonSections = ['video','notes','quiz'] as const;
 export type LessonView = typeof lessonSections[number];
@@ -14,3 +15,7 @@ export function visibleLessonSections(lesson: {notes_enabled:boolean; quizzes_en
 }
 
 export const materialLabels: Record<LessonView,string> = { video:'Видео', notes:'Конспект', quiz:'Квиз' };
+
+export function materialTitle(resources:LessonResources,view:LessonView,fallback=materialLabels[view]) {
+  return resources.titles?.[view] || fallback;
+}

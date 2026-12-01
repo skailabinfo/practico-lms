@@ -1,5 +1,5 @@
 ---
-import { Plus, BookOpenText, ListChecks, CirclePlay, Video, ClipboardList, MessageSquareText, ListTodo } from 'lucide-react';
+import { Paperclip, Plus, BookOpenText, ListChecks, CirclePlay, Video, ClipboardList, MessageSquareText, ListTodo } from 'lucide-react';
 import type {ProgramSection} from '@/server/course-program.ts';
 interface Props {base:string;section:ProgramSection;manage:boolean;admin:boolean}
 const {base,section,manage,admin}=Astro.props;
@@ -7,6 +7,7 @@ const lesson=section.id==='course' ? null : section.id;
 const contextual=lesson ? '&lesson='+lesson : '';
 const edit=base+'/lessons/'+lesson+'?from=program&material=';
 const options=[
+  ...((lesson || manage)?[{name:'Файл',icon:Paperclip,href:base+'?add=file'+contextual+'#program-create'}]:[]),
   ...(lesson?([{kind:'notes',name:'Конспект',icon:BookOpenText},{kind:'video',name:'Видео',icon:CirclePlay},{kind:'quiz',name:'Квиз урока',icon:ListChecks}]
     .filter(o=>!section.items.some(i=>i.kind===o.kind)).map(o=>({...o,href:edit+o.kind}))):[]),
   ...(manage?[{name:'Домашнее задание',icon:ClipboardList,href:lesson?edit+'homework':base+'?add=homework#program-create'},

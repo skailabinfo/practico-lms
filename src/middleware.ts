@@ -11,7 +11,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const { request, url, locals } = context;
   locals.user = null;
   const admin = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
-  const editorRoute = /^\/admin(?:\/(?:profile|notes-preview|courses(?:\/[a-f0-9-]+(?:\/lessons\/(?:new|[a-f0-9-]+)(?:\/preview)?)?)?))?\/?$/.test(url.pathname);
+  const editorRoute = /^\/admin(?:\/(?:profile|notes-preview|courses(?:\/[a-f0-9-]+(?:\/(?:lessons\/(?:new|[a-f0-9-]+)(?:\/preview)?|files\/[a-f0-9-]+))?)?))?\/?$/.test(url.pathname);
   const teacher = url.pathname === '/teacher' || url.pathname.startsWith('/teacher/');
   const sharedManagement = url.pathname.startsWith('/manage-tests/') || url.pathname.startsWith('/manage-releases/');
   const brandingAsset = url.pathname.startsWith('/appearance-assets/');

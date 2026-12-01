@@ -3,14 +3,15 @@ import { BookOpenText, CirclePlay, ListChecks } from 'lucide-react';
 import LessonVideo from './LessonVideo.astro';
 import HtmlNotes from './HtmlNotes.astro';
 import { renderNotes, type NotesFormat } from '@/server/notes.ts';
-import { materialLabels, lessonSections, type LessonView } from '@/server/lesson-views.ts';
+import type { LessonResources } from '@/lib/program-files.ts';
+import { materialTitle, lessonSections, type LessonView } from '@/server/lesson-views.ts';
 
 interface Props {
-  title: string; path: string; videoId: string | null; notes: string; format: NotesFormat;
+  resources?:LessonResources; title: string; path: string; videoId: string | null; notes: string; format: NotesFormat;
   views: LessonView[]; selected: LessonView; sections?: readonly LessonView[];
 }
 
-const { title, path, videoId, notes, format, views, selected, sections = lessonSections } = Astro.props;
+const { resources={},title, path, videoId, notes, format, views, selected, sections = lessonSections } = Astro.props;
 const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
 const rendered = selected === 'notes' ? renderNotes(notes,format) : '';
 ---
@@ -19,15 +20,15 @@ const rendered = selected === 'notes' ? renderNotes(notes,format) : '';
     {sections.map(id => {
       const Icon = icons[id];
       return <a href={`${path}?view=${id}`} aria-current={selected === id ? 'page' : undefined}>
-        <Icon size={19} aria-hidden="true" /><span>{materialLabels[id]}{!views.includes(id) && <small>Будет позже</small>}</span>
+        <Icon size={19} aria-hidden="true" /><span>{materialTitle(resources,id)}{!views.includes(id) && <small>Будет позже</small>}</span>
       </a>;
     })}
   </nav>
   <div class="lesson-view stack">
-    {!views.includes(selected) && <section class="material-placeholder"><h2>{materialLabels[selected]}</h2><p>Будет позже</p></section>}
+    {!views.includes(selected) && <section class="material-placeholder"><h2>{materialTitle(resources,selected)}</h2><p>Будет позже</p></section>}
     {selected === 'video' && videoId && <LessonVideo videoId={videoId} title={title} />}
     {selected === 'notes' && views.includes('notes') && <section class="stack">
-      <h2>Конспект</h2>
+      <h2>{materialTitle(resources,'notes')}</h2>
       {format === 'html' ? <HtmlNotes document={rendered} /> : <div class="prose-body reading" set:html={rendered} />}
     </section>}
     {selected === 'quiz' && views.includes('quiz') && <slot name="quiz" />}

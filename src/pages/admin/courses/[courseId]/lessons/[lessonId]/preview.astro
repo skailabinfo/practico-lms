@@ -6,7 +6,7 @@ import QuizQuestions from '@/components/QuizQuestions.astro';
 import Notice from '@/components/Notice.astro';
 import { courseHomework } from '@/server/homework.ts';
 import { getLessonEditor, lessonForm, reviewLesson, writeLesson } from '@/server/lesson-editor.ts';
-import { lessonSections,lessonViews } from '@/server/lesson-views.ts';
+import { materialTitle, lessonSections,lessonViews } from '@/server/lesson-views.ts';
 import { inProgramOrder } from '@/lib/program-order.ts';
 import { publicQuiz } from '@/server/quiz.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
@@ -69,11 +69,11 @@ const title = data.content.title.trim() || 'Урок без названия';
       </div>
       <Notice message={issue?.message} error />
       {issue?.field === 'edit_token' && <a class="button secondary review-reload" href={path}>Открыть актуальный черновик</a>}
-      {material && display && <LessonMaterials title={title} path={path} videoId={material.videoId} notes={material.notes}
+      {material && display && (display.views.length>0 || !data.resources.files?.length) && <LessonMaterials resources={data.resources} title={title} path={path} videoId={material.videoId} notes={material.notes}
         format={material.format} {sections} views={display.views} selected={display.selected}>
         <section class="stack quiz" slot="quiz">
           <div class="stack-small">
-            <h2>Квиз урока</h2>
+            <h2>{materialTitle(data.resources,'quiz','Квиз урока')}</h2>
             <p class="muted">Ответьте на все вопросы.</p>
           </div>
           <QuizQuestions questions={publicQuiz(material.quiz)} />
@@ -89,6 +89,9 @@ const title = data.content.title.trim() || 'Урок без названия';
           </details>
         </section>
       </LessonMaterials>}
+      {Boolean(data.resources.files?.length) && <section class="panel stack"><h2>Файлы урока</h2>
+        <ul class="list">{inProgramOrder(data.resources.files ?? [],data.programOrder,file=>'file:'+file.id).map(file=><li><a download href={coursePath+'/files/'+file.id}>{file.title}</a><small class="hint"> {file.name}</small></li>)}</ul>
+      </section>}
       {tasks.length>0 && <section class="panel stack"><h2>Домашние задания</h2>
         <ul class="list">{tasks.map(task=><li class="stack-small">
           <strong>{task.title}</strong><small class="hint">{task.group_name ?? 'Все группы с доступом'}</small>

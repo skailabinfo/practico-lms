@@ -1,3 +1,5 @@
+import { fileDetail, type MaterialFile } from '../lib/program-files.ts';
+import { courseFiles } from './program-files.ts';
 import { inProgramOrder } from '../lib/program-order.ts';
 import { calendarDay, courseCalendarPath, dayKey, meetingTime, workshopPath } from './calendar.ts';
 import { testList, testStateLabel } from './course-tests.ts';
@@ -6,15 +8,18 @@ import { visibleLessonSections, type LessonView } from './lesson-views.ts';
 import { learnerSurveys } from './nps.ts';
 import type { LessonRow, StudentMeeting } from './student.ts';
 
-export type LearnerLink = {kind:'workshop'|'homework'|'nps'|'test';id:string;key:string;title:string;href:string;detail:string;lessonId:string|null};
+export type LearnerLink = {kind:'workshop'|'homework'|'nps'|'test'|'file';id:string;key:string;title:string;href:string;detail:string;lessonId:string|null};
 type LessonItem = LearnerLink | {kind:'material';key:LessonView};
 type RootItem = LearnerLink | {kind:'lesson';key:string;lesson:LessonRow};
 export type LearnerProgram = {root:RootItem[];sections:Map<string,LessonItem[]>};
 
-export async function learnerProgram(user:string, course:{id:string;tests_enabled:boolean;program_order?:string[]}, lessons:LessonRow[], meetings:StudentMeeting[], homework:HomeworkRow[]):Promise<LearnerProgram> {
-  const [surveys,tests]=await Promise.all([learnerSurveys(user,course.id),course.tests_enabled?testList(course.id,user):[]]);
+export async function learnerProgram(user:string, course:{id:string;course_id:string;tests_enabled:boolean;program_order?:string[]}, lessons:LessonRow[], meetings:StudentMeeting[], homework:HomeworkRow[]):Promise<LearnerProgram> {
+  const [surveys,tests,files]=await Promise.all([learnerSurveys(user,course.id),course.tests_enabled?testList(course.id,user):[],courseFiles(course.course_id)]);
   const base='/courses/'+course.id;
+  const fileLink=(file:MaterialFile,lessonId:string|null):LearnerLink=>({kind:'file',id:file.id,key:'file:'+file.id,
+    title:file.title,href:base+'/files/'+file.id,detail:fileDetail(file),lessonId});
   const links:LearnerLink[]=[
+    ...files.map(file=>fileLink(file,null)),
     ...meetings.filter(m=>!m.personal).map(m=>({kind:'workshop' as const,id:m.id,key:'workshop:'+m.id,title:m.title,lessonId:m.lesson_id,
       href:m.lesson_id?workshopPath(course.id,m.id):courseCalendarPath(course.id,dayKey(m.starts_at,m.calendar_timezone).slice(0,7),{event:'meeting-'+m.id}),
       detail:calendarDay(m.starts_at,m.calendar_timezone)+' · '+meetingTime(m.starts_at,m.ends_at,m.calendar_timezone)})),
@@ -29,7 +34,13 @@ export async function learnerProgram(user:string, course:{id:string;tests_enable
   const sections=new Map<string,LessonItem[]>();
   for (const lesson of lessons) {
     if (!lesson.is_open) continue;
-    const items:LessonItem[]=[...visibleLessonSections(lesson).map(key=>({kind:'material' as const,key})),...byLesson.get(lesson.id) ?? []];
+    const files=lesson.resources.files ?? [];
+    const builtIn=files.length && !lesson.materials.length ? [] : visibleLessonSections(lesson);
+    const items:LessonItem[]=[
+      ...builtIn.map(key=>({kind:'material' as const,key})),
+      ...files.map(file=>fileLink(file,lesson.id)),
+      ...byLesson.get(lesson.id) ?? [],
+    ];
     sections.set(lesson.id,inProgramOrder(items,lesson.program_order,item=>item.key));
   }
   return {root:inProgramOrder(root,course.program_order ?? [],item=>item.key),sections};

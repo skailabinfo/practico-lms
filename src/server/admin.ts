@@ -1,3 +1,4 @@
+import type { LessonResources } from '../lib/program-files.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { checkCourseManager, type CourseActor, type CourseModules } from './course-settings.ts';
 import type { PoolClient } from 'pg';
@@ -58,10 +59,10 @@ export async function getCourse(id: string, connection:Pick<PoolClient,'query'>=
   if (!course) return null;
   const { rows: lessons } = await connection.query<{
     id: string; title: string; position: number; version: number | null; has_draft: boolean; draft_token:string|null; has_quiz: boolean;
-    edit_token:string; title_value:string; editor_title:string; has_notes:boolean; has_video:boolean; editor_quiz:boolean; program_order:string[];
+    resources:LessonResources; edit_token:string; title_value:string; editor_title:string; has_notes:boolean; has_video:boolean; editor_quiz:boolean; program_order:string[];
   }>(
     `SELECT l.id,l.position,l.program_order,r.version,COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS title,
-            COALESCE(d.edit_token,l.published_revision_id)::text AS edit_token, COALESCE(d.title,r.title,'') AS title_value,
+            COALESCE(d.resources,r.resources,'{}') AS resources, COALESCE(d.edit_token,l.published_revision_id)::text AS edit_token, COALESCE(d.title,r.title,'') AS title_value,
             d.lesson_id IS NOT NULL AS has_draft, d.edit_token AS draft_token, COALESCE(jsonb_array_length(r.quiz)>0,false) AS has_quiz,
             COALESCE(NULLIF(COALESCE(d.title,r.title),''),'Урок без названия') AS editor_title,
             COALESCE(d.notes,r.notes,'')<>'' AS has_notes,

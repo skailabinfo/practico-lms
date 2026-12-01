@@ -8,7 +8,7 @@ import type { HomeworkRow } from '@/server/homework.ts';
 import WorkshopLink from './WorkshopLink.astro';
 import { studentMenuIcons } from './student-menu-icons.ts';
 import type { StudentNavigation } from '@/lib/student-appearance.ts';
-import { materialLabels, type LessonView } from '@/server/lesson-views.ts';
+import { materialTitle, type LessonView } from '@/server/lesson-views.ts';
 
 type Course = Pick<Assignment,'id'|'title'|'has_consultation_access'|'homework_enabled'|'tests_enabled'>;
 interface Props {
@@ -104,7 +104,7 @@ const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
                       const material=activity.key;
                       const Icon = icons[material];
                       return <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
-                        <span class="resource-name"><Icon size={14} aria-hidden="true" />{materialLabels[material]}</span>
+                        <span class="resource-name"><Icon size={14} aria-hidden="true" />{materialTitle(lesson.resources,material)}</span>
                         {!lesson.materials.includes(material) ? <small>Будет позже</small> : lesson.done_materials.includes(material) && <Check size={14} aria-label="Пройдено" />}
                       </a></li>;
                     })}

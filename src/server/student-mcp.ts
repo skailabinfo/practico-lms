@@ -3,6 +3,8 @@ import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { auth, studyScope, studentMcpResource } from './auth.ts';
 import { courseCalendarPath, dayKey, workshopPath } from './calendar.ts';
+import { courseFiles } from './program-files.ts';
+import { materialTitle } from './lesson-views.ts';
 import { displayDate } from './display.ts';
 import { origin } from './config.ts';
 import { homeworkDetail, homeworkList } from './homework.ts';
@@ -32,8 +34,17 @@ function buildStudentServer(userId:string) {
     ({assignmentId})=>toolResult(async()=>{
       const data=await program(userId,assignmentId);
       if (!data) throw new FieldError('Курс недоступен.');
-      return {title:data.assignment.title,description:data.assignment.description,url:courseUrl(assignmentId),
-        lessons:data.lessons.map(l=>({lessonId:l.id,number:l.position,title:l.title,available:l.is_open,opensAt:l.opens_at?.toISOString() ?? null,url:l.is_open?lessonUrl(assignmentId,l.id):null,materials:l.is_open?l.materials:[],completed:!!l.completed_at}))};
+      const files=await courseFiles(data.assignment.course_id);
+      const linkToFile=(file:{id:string;title:string})=>({title:file.title,url:courseUrl(assignmentId)+'/files/'+file.id});
+      return {title:data.assignment.title,description:data.assignment.description,url:courseUrl(assignmentId),files:files.map(linkToFile),
+        lessons:data.lessons.map(lesson=>{
+          const url=lessonUrl(assignmentId,lesson.id);
+          const materials=lesson.is_open ? lesson.materials : [];
+          return {lessonId:lesson.id,number:lesson.position,title:lesson.title,available:lesson.is_open,
+            opensAt:lesson.opens_at?.toISOString() ?? null,url:lesson.is_open ? url : null,materials,
+            materialLinks:materials.map(kind=>({kind,title:materialTitle(lesson.resources,kind),url:url+'?view='+kind})),
+            files:lesson.is_open ? (lesson.resources.files ?? []).map(linkToFile) : [],completed:Boolean(lesson.completed_at)};
+        })};
     }));
 
   server.registerTool('search_course_materials',{...read,description:'Найти тему по ключевым словам в заголовках и конспектах курса. Возвращает до 12 подходящих уроков с фрагментами и ссылками.',
@@ -55,6 +66,7 @@ function buildStudentServer(userId:string) {
       const notes=filter(studyText(lesson.notes,lesson.notes_format));
       const end=offset+8000;
       return {title:lesson.title,url,notes:notes.slice(offset,end),nextOffset:end<notes.length?end:null,
+        files:(lesson.resources.files??[]).map(file=>({title:file.title,url:courseUrl(assignmentId)+'/files/'+file.id})),
         notesUrl:lesson.notes.trim()?url+'?view=notes':null,videoUrl:lesson.video_id?url+'?view=video':null,quizUrl:lesson.quiz.length?url+'?view=quiz':null};
     }));
 

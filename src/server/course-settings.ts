@@ -14,7 +14,7 @@ export type CourseModules = Record<typeof courseModules[number]['key'],boolean>;
 export type CourseActor = Pick<Identity,'id'|'role'>;
 
 export function managedRouteCourse(path: string) {
-  const match = /^\/admin\/courses\/([^/]+)(?:\/(?:settings(?:\/materials\/[\da-f-]+)?|notes-preview|calendar|tests|homework(?:\/[\da-f-]+)?|lessons\/(?:new|[\da-f-]+)(?:\/preview)?))?\/?$/iu.exec(path);
+  const match = /^\/admin\/courses\/([^/]+)(?:\/(?:settings(?:\/materials\/[\da-f-]+)?|notes-preview|files\/[\da-f-]+|calendar|tests|homework(?:\/[\da-f-]+)?|lessons\/(?:new|[\da-f-]+)(?:\/preview)?))?\/?$/iu.exec(path);
   return match && isUuid(match[1]) ? match[1] : null;
 }
 

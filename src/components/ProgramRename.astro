@@ -2,26 +2,28 @@
 import { Pencil } from 'lucide-react';
 import type { FormIssue } from '@/server/http.ts';
 import Notice from './Notice.astro';
+import { programAnchor, type ActivityKind } from '@/server/course-program.ts';
 interface Props {
-  kind:'lesson'|'workshop'; id:string; title:string; token:string; label:string;
+  kind:ActivityKind; section?:string; id:string; title:string; token:string; label:string;
   form:FormData; issue?:FormIssue;
 }
-const {kind,id,title,token,label,form,issue}=Astro.props;
+const {kind,id,title,token,label,form,issue,section}=Astro.props;
 const base=Astro.url.pathname;
-const anchor=(kind==='lesson'?'lesson-':'item-workshop-')+id;
-const inputId='title-'+id;
-const idField=kind==='lesson'?'lesson_id':'meeting_id';
-const action='rename-'+kind;
-const submitted=form.get('action')===action && form.get(idField)===id;
-const saved=Astro.url.searchParams.get('saved')==='renamed' && Astro.url.searchParams.get('target')===id;
+const anchor=programAnchor(kind,id);
+const inputId='title-'+anchor;
+const idField=kind==='lesson'?'lesson_id':kind==='workshop'?'meeting_id':'item_id';
+const action=kind==='lesson'||kind==='workshop'?'rename-'+kind:'rename-material';
+const submitted=form.get('action')===action && form.get(idField)===id && (action!=='rename-material' || form.get('kind')===kind);
+const saved=Astro.url.searchParams.get('saved')==='renamed' && Astro.url.searchParams.get('target')===(action==='rename-material'?anchor:id);
 ---
 <details class="lesson-rename" open={Boolean(submitted)}>
   <summary><Pencil size={14} aria-hidden="true"/>Переименовать<span class="sr-only"> {label}</span></summary>
   <form method="post" action={base+'#'+anchor} class="lesson-rename-form">
     <input type="hidden" name="action" value={action}/>
+    {action==='rename-material' && <><input type="hidden" name="kind" value={kind}/><input type="hidden" name="section" value={section}/></>}
     <input type="hidden" name={idField} value={id}/>
     <input type="hidden" name="edit_token" value={token}/>
-    <label for={inputId}>{kind==='lesson'?'Название урока':'Название воркшопа'}</label>
+    <label for={inputId}>{kind==='lesson'?'Название урока':kind==='workshop'?'Название воркшопа':'Название материала'}</label>
     <input id={inputId} type="text" name="title" required maxlength="160" data-saved-title={title} value={submitted ? String(form.get('title') ?? '') : title}
       aria-invalid={submitted && issue?.field==='title' || undefined} aria-describedby={submitted && issue ? 'form-error' : undefined}/>
     {submitted && issue?.field && <Notice error message={issue.message}/>}
@@ -30,7 +32,7 @@ const saved=Astro.url.searchParams.get('saved')==='renamed' && Astro.url.searchP
       <a class="button quiet" href={base+'#'+anchor} data-rename-cancel>Отмена</a></div>
   </form>
 </details>
-{saved && <small role="status">{kind==='lesson'?'Название сохранено в черновике.':'Название обновлено в расписании.'}</small>}
+{saved && <small role="status">{kind==='workshop'?'Название обновлено в расписании.':kind==='test'?'Название сохранено в черновике теста.':kind==='lesson' || kind==='notes' || kind==='video' || kind==='quiz' || kind==='file' && section!=='course'?'Название сохранено в черновике.':'Название обновлено.'}</small>}
 <script>
   for (const panel of document.querySelectorAll<HTMLDetailsElement>('.lesson-rename')) {
     const input=panel.querySelector<HTMLInputElement>('[name=title]')!;

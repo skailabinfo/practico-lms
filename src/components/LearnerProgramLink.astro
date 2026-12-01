@@ -1,12 +1,12 @@
 ---
-import { Video, ClipboardList, MessageSquareText, ListChecks } from 'lucide-react';
+import { Paperclip, Video, ClipboardList, MessageSquareText, ListChecks } from 'lucide-react';
 import type { LearnerLink } from '@/server/learner-program.ts';
 interface Props {item:LearnerLink;compact?:boolean}
 const {item,compact}=Astro.props;
-const Icon={workshop:Video,homework:ClipboardList,nps:MessageSquareText,test:ListChecks}[item.kind];
-const kind={workshop:'Воркшоп',homework:'Домашнее задание',nps:'Опрос',test:'Тест'}[item.kind];
+const Icon={file:Paperclip,workshop:Video,homework:ClipboardList,nps:MessageSquareText,test:ListChecks}[item.kind];
+const kind={file:'Скачать файл',workshop:'Воркшоп',homework:'Домашнее задание',nps:'Опрос',test:'Тест'}[item.kind];
 ---
-<a href={item.href} aria-label={item.title} class:list={['learner-activity',compact && 'is-compact',item.kind==='homework' && 'study-homework-task']} aria-current={Astro.url.pathname===item.href ? 'page':undefined}>
+<a href={item.href} download={item.kind==='file' || undefined} aria-label={item.title} class:list={['learner-activity',compact && 'is-compact',item.kind==='homework' && 'study-homework-task']} aria-current={Astro.url.pathname===item.href ? 'page':undefined}>
   <span class="resource-name"><Icon size={compact?14:17} aria-hidden="true"/>{item.title}</span>
   {!compact && <small>{kind} · {item.detail}</small>}
 </a>

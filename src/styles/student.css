@@ -304,13 +304,13 @@
 .nav-materials a:hover { background: var(--color-canvas); }
 .nav-materials a[aria-current] { background: var(--color-blue-soft); color: var(--color-action); font-weight: 680; }
 .nav-materials a > svg { color: var(--color-green); flex: none; }
-.resource-name { display: inline-flex; align-items: center; gap: 8px; }
+.resource-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .resource-name svg, .workshop-name svg { flex: none; }
 .current-lesson > .outline-lesson small::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--color-action); vertical-align: middle; }
 .program-materials { margin: 0 0 4px; border-left: 1px solid var(--color-line); padding: 3px 0 3px 16px; }
 .study-shell .program-materials > li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; font-size: .875rem; }
 .program-materials > li > svg { color: var(--color-muted); flex: none; }
-.program-materials > li > a { flex: 1; display: flex; align-items: center; min-height: 44px; color: var(--color-ink); }
+.program-materials > li > a { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; min-height: 44px; color: var(--color-ink); }
 .material-status { color: var(--color-muted); font-size: .75rem; }
 .material-mark button { display: inline-flex; gap: 8px; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; color: var(--color-muted); border-radius: 8px; }
 .lesson-view .material-mark button { max-width: 100%; padding: 8px 12px; text-align: start; }

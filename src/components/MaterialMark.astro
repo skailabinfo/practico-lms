@@ -1,11 +1,11 @@
 ---
 import { Check } from 'lucide-react';
 import type { LessonRow } from '@/server/student.ts';
-import { materialLabels } from '@/server/lesson-views.ts';
+import { materialTitle } from '@/server/lesson-views.ts';
 interface Props { assignmentId:string; lesson:LessonRow; material:'video'|'notes'; inLesson?:boolean }
 const { assignmentId, lesson, material, inLesson } = Astro.props;
 const checked = lesson.done_materials.includes(material);
-const label = materialLabels[material];
+const label = materialTitle(lesson.resources,material);
 const actionLabel = checked ? 'Снять отметку' : 'Отметить пройденным';
 ---
 <form method="post" action={`/courses/${assignmentId}`} class="material-mark">

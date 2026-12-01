@@ -4,7 +4,7 @@ import { LockKeyhole } from 'lucide-react';
 import { lessonOpensLabel } from '@/server/display.ts';
 import MaterialMark from './MaterialMark.astro';
 import WorkshopLink from './WorkshopLink.astro';
-import { materialLabels } from '@/server/lesson-views.ts';
+import { materialTitle } from '@/server/lesson-views.ts';
 import type { StudentMeeting } from '@/server/student.ts';
 import type { LearnerProgram } from '@/server/learner-program.ts';
 import LearnerProgramLink from './LearnerProgramLink.astro';
@@ -55,8 +55,8 @@ const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
               const available = lesson.materials.includes(material);
               return <li>
                 <Icon size={16} aria-hidden="true" />
-                {available ? <a href={`${path}?view=${material}`}>{materialLabels[material]}</a>
-                  : <span class="material-name muted">{materialLabels[material]}</span>}
+                {available ? <a href={`${path}?view=${material}`}>{materialTitle(lesson.resources,material)}</a>
+                  : <span class="material-name muted">{materialTitle(lesson.resources,material)}</span>}
                 {!available ? <span class="material-status">Будет позже</span> : material === 'quiz'
                   ? <span class="material-status">{lesson.done_materials.includes('quiz') ? 'Сдан' : 'К сдаче'}</span>
                   : <MaterialMark {assignmentId} {lesson} {material} />}

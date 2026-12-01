@@ -1,3 +1,4 @@
+import type { LessonResources } from '../lib/program-files.ts';
 import type { PoolClient } from 'pg';
 import { checkCourseManager, type CourseActor } from './course-settings.ts';
 import type { Course } from './admin.ts';
@@ -14,7 +15,7 @@ export function readEditorForm(form: FormData): LessonDraft {
 }
 
 type EditorRow = {
-  program_order:string[];
+  resources:LessonResources; program_order:string[];
   id: string; position:number; notes_enabled:boolean; quizzes_enabled:boolean; published_revision_id: string | null; version: number | null; edit_token: string | null;
   draft_title: string | null; video_url: string | null; draft_notes: string | null; draft_notes_format: NotesFormat | null; draft_quiz: QuizDraft[] | null;
   published_title: string | null; video_id: string | null; published_notes: string | null; published_notes_format: NotesFormat | null; published_quiz: QuizQuestion[] | null;
@@ -25,10 +26,10 @@ export async function getLessonEditor(courseId: string, lessonId: string | null)
     "SELECT title,status,notes_enabled,quizzes_enabled,homework_enabled FROM courses WHERE id=$1 AND status<>'archived'", [courseId],
   );
   if (!course) return null;
-  if (!lessonId) return { course, programOrder:[], position:null, notesEnabled:true, quizzesEnabled:true, version:null, hasDraft:false, editToken:'', content:blank };
+  if (!lessonId) return { course, resources:{} as LessonResources, programOrder:[], position:null, notesEnabled:true, quizzesEnabled:true, version:null, hasDraft:false, editToken:'', content:blank };
 
   const { rows: [row] } = await db.query<EditorRow>(
-    `SELECT l.id,l.position,l.program_order,l.notes_enabled,l.quizzes_enabled,l.published_revision_id,r.version,r.title AS published_title,
+    `SELECT COALESCE(d.resources,r.resources,'{}') AS resources,l.id,l.position,l.program_order,l.notes_enabled,l.quizzes_enabled,l.published_revision_id,r.version,r.title AS published_title,
             r.video_id,r.notes AS published_notes,r.notes_format AS published_notes_format,r.quiz AS published_quiz,
             d.edit_token,d.title AS draft_title,d.video_url,d.notes AS draft_notes,d.notes_format AS draft_notes_format,d.quiz AS draft_quiz
      FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
@@ -43,7 +44,7 @@ export async function getLessonEditor(courseId: string, lessonId: string | null)
     notes:row.published_notes ?? '', notesFormat:row.published_notes_format ?? 'markdown',
     quiz:draftFromQuiz(row.published_quiz ?? []),
   };
-  return { course, programOrder:row.program_order, position:row.position, notesEnabled:row.notes_enabled, quizzesEnabled:row.quizzes_enabled, version:row.version, hasDraft:Boolean(row.edit_token), editToken:row.edit_token ?? row.published_revision_id ?? '', content };
+  return { course, resources:row.resources, programOrder:row.program_order, position:row.position, notesEnabled:row.notes_enabled, quizzesEnabled:row.quizzes_enabled, version:row.version, hasDraft:Boolean(row.edit_token), editToken:row.edit_token ?? row.published_revision_id ?? '', content };
 }
 
 export function lessonForm(content: LessonDraft, editToken: string) {
@@ -87,19 +88,23 @@ export function reviewLesson(content: LessonDraft) {
   return validateLesson(lessonForm(content,''),true);
 }
 
-export async function writeLesson(courseId: string, lessonId: string | null, form: FormData, publish: boolean, actor?:CourseActor) {
+type ResourceEdit = (client:PoolClient,current:LessonResources)=>Promise<LessonResources>;
+
+export async function writeLesson(courseId: string, lessonId: string | null, form: FormData, publish: boolean, actor?:CourseActor, editResources?:ResourceEdit) {
   const { title, video, notes, format, quiz, videoId, draft } = validateLesson(form,publish);
   return transaction(async connection => {
     const course = await connection.query("SELECT id FROM courses WHERE id=$1 AND status<>'archived' FOR UPDATE", [courseId]);
     if (!course.rowCount) throw new FieldError('Курс недоступен.');
     await checkCourseManager(actor,courseId,connection);
     let id = lessonId;
+    let resources:LessonResources = {};
     if (id) {
-      const { rows: [lesson] } = await connection.query<{ edit_token: string | null }>(
-        `SELECT COALESCE(d.edit_token,l.published_revision_id) AS edit_token FROM lessons l
-         LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1 AND l.course_id=$2 FOR UPDATE OF l`, [id,courseId],
+      const { rows: [lesson] } = await connection.query<{ edit_token: string | null; resources:LessonResources }>(
+        `SELECT COALESCE(d.edit_token,l.published_revision_id) AS edit_token, COALESCE(d.resources,r.resources,'{}') AS resources FROM lessons l
+         LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1 AND l.course_id=$2 FOR UPDATE OF l`, [id,courseId],
       );
       if (!lesson) throw new FieldError('Урок недоступен.');
+      resources=lesson.resources;
       if (field(form,'edit_token') !== (lesson.edit_token ?? '')) {
         throw new FieldError('Урок изменился в другой вкладке. Откройте сохраненную версию, прежде чем продолжить.', 'edit_token');
       }
@@ -111,27 +116,37 @@ export async function writeLesson(courseId: string, lessonId: string | null, for
       id = created.id;
     }
 
+    if (editResources) {
+      const next=await editResources(connection,resources);
+      if (next===resources) return {id:id!,editToken:field(form,'edit_token')};
+      resources=next;
+    }
+    if (resources.titles) {
+      if (!video) delete resources.titles.video;
+      if (!notes.trim()) delete resources.titles.notes;
+      if (!hasLessonQuiz(draft.quiz)) delete resources.titles.quiz;
+    }
     if (!publish) {
       const { rows: [saved] } = await connection.query<{ id: string; editToken: string }>(
-        `INSERT INTO lesson_drafts (lesson_id,title,video_url,notes,notes_format,quiz) VALUES ($1,$2,$3,$4,$5,$6)
+        `INSERT INTO lesson_drafts (lesson_id,title,video_url,notes,notes_format,quiz,resources) VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (lesson_id) DO UPDATE SET title=EXCLUDED.title,video_url=EXCLUDED.video_url,notes=EXCLUDED.notes,
-            notes_format=EXCLUDED.notes_format,
+            notes_format=EXCLUDED.notes_format,resources=EXCLUDED.resources,
             quiz=EXCLUDED.quiz,edit_token=gen_random_uuid(),updated_at=now()
          RETURNING lesson_id AS id, edit_token AS "editToken"`,
-        [id,title,video,notes,format,JSON.stringify(draft.quiz)],
+        [id,title,video,notes,format,JSON.stringify(draft.quiz),JSON.stringify(resources)],
       );
       return saved;
     }
 
-    return publishLessonRevision(connection,id!,{title,videoId,notes,format,quiz});
+    return publishLessonRevision(connection,id!,{title,videoId,notes,format,quiz},resources);
   });
 }
 
-async function publishLessonRevision(connection:PoolClient,id:string,{title,videoId,notes,format,quiz}:Pick<ReturnType<typeof validateLesson>,'title'|'videoId'|'notes'|'format'|'quiz'>) {
+async function publishLessonRevision(connection:PoolClient,id:string,{title,videoId,notes,format,quiz}:Pick<ReturnType<typeof validateLesson>,'title'|'videoId'|'notes'|'format'|'quiz'>,resources:LessonResources) {
   const { rows: [revision] } = await connection.query<{ id: string }>(
-    `INSERT INTO lesson_revisions (lesson_id,version,title,video_id,notes,notes_format,quiz)
-     SELECT $1,COALESCE(max(version),0)+1,$2,$3,$4,$5,$6 FROM lesson_revisions WHERE lesson_id=$1 RETURNING id`,
-    [id,title,videoId,notes,format,JSON.stringify(quiz)],
+    `INSERT INTO lesson_revisions (lesson_id,version,title,video_id,notes,notes_format,quiz,resources)
+     SELECT $1,COALESCE(max(version),0)+1,$2,$3,$4,$5,$6,$7 FROM lesson_revisions WHERE lesson_id=$1 RETURNING id`,
+    [id,title,videoId,notes,format,JSON.stringify(quiz),JSON.stringify(resources)],
   );
   await connection.query('UPDATE lessons SET published_revision_id=$2 WHERE id=$1', [id,revision.id]);
   await connection.query('DELETE FROM lesson_drafts WHERE lesson_id=$1', [id]);
@@ -148,12 +163,12 @@ export async function publishCourseProgram(courseId:string,actor:CourseActor,sna
     const course=await client.query("SELECT id FROM courses WHERE id=$1 AND status<>'archived' FOR UPDATE",[courseId]);
     if (!course.rowCount) throw new FieldError('Курс недоступен.');
     await checkCourseManager(actor,courseId,client);
-    const {rows}=await client.query<{id:string;position:number;draft_token:string;title:string;video:string;notes:string;notesFormat:NotesFormat;quiz:QuizDraft[]}>(
-      `SELECT l.id,l.position,d.edit_token AS draft_token,d.title,d.video_url AS video,d.notes,d.notes_format AS "notesFormat",d.quiz
+    const {rows}=await client.query<{id:string;position:number;draft_token:string;resources:LessonResources;title:string;video:string;notes:string;notesFormat:NotesFormat;quiz:QuizDraft[]}>(
+      `SELECT l.id,l.position,d.edit_token AS draft_token,d.resources,d.title,d.video_url AS video,d.notes,d.notes_format AS "notesFormat",d.quiz
        FROM lessons l JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.course_id=$1 ORDER BY l.position FOR UPDATE OF l,d`,[courseId]);
     if (snapshot!==draftSnapshot(rows)) throw new FieldError('Программа изменилась. Проверьте обновленный список уроков перед публикацией.','edit_token');
     for (const row of rows) {
-      try { await publishLessonRevision(client,row.id,reviewLesson(row)); }
+      try { await publishLessonRevision(client,row.id,reviewLesson(row),row.resources); }
       catch (error) {
         if (error instanceof FieldError) throw new FieldError('Урок '+row.position+' «'+(row.title || 'Без названия')+'». '+error.message,'lesson-'+row.id);
         throw error;

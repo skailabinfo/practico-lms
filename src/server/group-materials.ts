@@ -8,9 +8,10 @@ export const notesAccess = '(c.notes_enabled AND l.notes_enabled AND COALESCE(gm
 export const quizAccess = '(c.quizzes_enabled AND l.quizzes_enabled AND COALESCE(gm.quizzes_enabled,a.quizzes_enabled))';
 
 export const partialMaterials = `((NOT ${notesAccess} AND btrim(r.notes)<>'') OR (NOT ${quizAccess} AND jsonb_array_length(r.quiz)>0))`;
-export const countsTowardsProgress = `(NOT ${partialMaterials} OR r.video_id IS NOT NULL OR (${notesAccess} AND btrim(r.notes)<>'') OR (${quizAccess} AND jsonb_array_length(r.quiz)>0))`;
+const hasFiles = "jsonb_array_length(COALESCE(r.resources->'files','[]'))>0";
+export const countsTowardsProgress = `(NOT ${partialMaterials} OR ${hasFiles} OR r.video_id IS NOT NULL OR (${notesAccess} AND btrim(r.notes)<>'') OR (${quizAccess} AND jsonb_array_length(r.quiz)>0))`;
 export const completedForGroup = `CASE WHEN p.completed_at IS NULL AND ${partialMaterials} AND (NOT ${quizAccess} OR jsonb_array_length(r.quiz)=0)
-          AND (r.video_id IS NOT NULL OR (${notesAccess} AND btrim(r.notes)<>''))
+          AND (r.video_id IS NOT NULL OR (${notesAccess} AND btrim(r.notes)<>'') OR (p.files_done AND ${hasFiles}))
           AND (r.video_id IS NULL OR p.video_done) AND (NOT ${notesAccess} OR btrim(r.notes)='' OR p.notes_done)
           THEN p.visited_at ELSE p.completed_at END`;
 

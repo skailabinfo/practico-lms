@@ -1,3 +1,4 @@
+import type { LessonResources } from '../lib/program-files.ts';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { groupMaterialJoin, notesAccess as notesEnabled, quizAccess as quizzesEnabled, partialMaterials, completedForGroup, countsTowardsProgress } from './group-materials.ts';
@@ -16,6 +17,7 @@ export type Assignment = {
 export type CourseOption = { id: string; course_id:string; title: string; group_name: string };
 type StudentCourseChoice = { courseId: string; title: string; assignments: CourseOption[] };
 export type LessonRow = {
+  resources:LessonResources;
   program_order:string[];
   is_open:boolean; opens_at:Date|null; release_mode:'all'|'scheduled'|'manual';
   id: string; position: number; title: string;
@@ -23,6 +25,7 @@ export type LessonRow = {
   revision_id: string; counts_towards_progress:boolean; notes_enabled:boolean; quizzes_enabled:boolean; materials: LessonView[]; done_materials: LessonView[];
 };
 type Lesson = {
+  resources:LessonResources;
   revision_id: string; course_id: string; title: string; video_id: string | null; notes: string; notes_format: NotesFormat; quiz: QuizQuestion[]; partial_materials:boolean;
 };
 type Attempt = {
@@ -90,7 +93,7 @@ export async function studentAssignment(userId: string, assignmentId: string, co
 
 export async function courseLessons(userId: string, assignmentId: string) {
   return (await db.query<LessonRow>(
-    `SELECT l.id,l.position,l.program_order,r.title,release.is_open,release.opens_at,release.mode AS release_mode,
+    `SELECT l.id,l.position,l.program_order,r.title,CASE WHEN release.is_open THEN r.resources ELSE '{}'::jsonb END AS resources,release.is_open,release.opens_at,release.mode AS release_mode,
         r.id AS revision_id, ${notesEnabled} AS notes_enabled, ${quizzesEnabled} AS quizzes_enabled,
         ${completedForGroup} AS completed_at,${countsTowardsProgress} AS counts_towards_progress,p.visited_at,
         array_remove(ARRAY[CASE WHEN r.video_id IS NOT NULL THEN 'video' END,
@@ -108,7 +111,7 @@ export async function program(userId: string, assignmentId: string) {
   const assignment = await studentAssignment(userId,assignmentId);
   if (!assignment) return null;
   const lessons = await courseLessons(userId,assignmentId);
-  const available = lessons.filter(lesson => lesson.is_open && !lesson.completed_at && lesson.materials.length > 0);
+  const available = lessons.filter(lesson => lesson.is_open && !lesson.completed_at && (lesson.materials.length > 0 || lesson.resources.files?.length));
   const next = available.filter(lesson => lesson.visited_at)
     .sort((a,b) => b.visited_at!.getTime() - a.visited_at!.getTime())[0] ?? available[0];
   const counted = lessons.filter(lesson => lesson.counts_towards_progress);
@@ -121,7 +124,7 @@ async function readLesson(userId: string, assignmentId: string, lessonId: string
     'SELECT a.id FROM courses c JOIN course_assignments a ON a.course_id=c.id WHERE a.id=$1 FOR SHARE OF c,a',[assignmentId],
   );
   const { rows: [lesson] } = await (connection ?? db).query<Lesson>(
-    `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,
+    `SELECT r.id AS revision_id,c.id AS course_id,r.title,r.video_id,r.resources,
        CASE WHEN ${notesEnabled} THEN r.notes ELSE '' END AS notes,r.notes_format,
        CASE WHEN ${quizzesEnabled} THEN r.quiz ELSE '[]'::jsonb END AS quiz,${partialMaterials} AS partial_materials ${authorized}
      JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin} ${releaseJoin}
@@ -138,17 +141,27 @@ export async function getLesson(userId: string, assignmentId: string, lessonId: 
   return { ...content, quiz: publicQuiz(quiz) };
 }
 
+export async function studentProgramFile(userId:string,assignmentId:string,fileId:string) {
+  return (await db.query<{name:string;contents:Buffer}>(`SELECT f.name,f.contents ${authorized}
+    JOIN program_files f ON f.course_id=c.id LEFT JOIN lessons l ON l.id=f.lesson_id
+    LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
+    LEFT JOIN lesson_release_access access ON access.assignment_id=a.id AND access.lesson_id=l.id
+    WHERE ${active} AND a.id=$2 AND f.id=$3 AND (f.lesson_id IS NULL OR
+      (access.is_open AND (r.resources->'files') @> jsonb_build_array(jsonb_build_object('id',f.id))))`,[userId,assignmentId,fileId])).rows[0];
+}
+
 export async function visitLesson(userId: string, assignmentId: string, lessonId: string, complete: boolean) {
   return transaction(async connection => {
     const lesson = await readLesson(userId,assignmentId,lessonId,connection);
-    if (!lesson || (complete && (lesson.quiz.length || (!lesson.video_id && !lesson.notes.trim())))) return false;
+    if (!lesson || (complete && (lesson.quiz.length || (!lesson.video_id && !lesson.notes.trim() && !lesson.resources.files?.length)))) return false;
     if (complete) {
       await connection.query(
-        `INSERT INTO lesson_progress (user_id,assignment_id,lesson_id,course_id,completed_at,video_done,notes_done)
-         VALUES ($1,$2,$3,$4,CASE WHEN $7 THEN NULL ELSE now() END,$5,$6) ON CONFLICT (user_id,assignment_id,lesson_id) DO UPDATE
+        `INSERT INTO lesson_progress (user_id,assignment_id,lesson_id,course_id,completed_at,video_done,notes_done,files_done)
+         VALUES ($1,$2,$3,$4,CASE WHEN $7 THEN NULL ELSE now() END,$5,$6,$8) ON CONFLICT (user_id,assignment_id,lesson_id) DO UPDATE
          SET completed_at=COALESCE(lesson_progress.completed_at,EXCLUDED.completed_at),
-             video_done=lesson_progress.video_done OR EXCLUDED.video_done, notes_done=lesson_progress.notes_done OR EXCLUDED.notes_done, visited_at=now()`,
-        [userId,assignmentId,lessonId,lesson.course_id,Boolean(lesson.video_id),Boolean(lesson.notes.trim()),lesson.partial_materials],
+             video_done=lesson_progress.video_done OR EXCLUDED.video_done, notes_done=lesson_progress.notes_done OR EXCLUDED.notes_done,
+             files_done=lesson_progress.files_done OR EXCLUDED.files_done, visited_at=now()`,
+        [userId,assignmentId,lessonId,lesson.course_id,Boolean(lesson.video_id),Boolean(lesson.notes.trim()),lesson.partial_materials,Boolean(lesson.resources.files?.length)],
       );
     } else {
       await connection.query(
