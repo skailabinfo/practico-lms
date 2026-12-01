@@ -196,7 +196,7 @@ export function registerAdminOperations(server:McpServer,adminId:string,authoriz
       return {connected:false};
     }));
   server.registerTool('list_enrollment_keys',{...read,description:'Посмотреть назначения и состояние ключей зачисления. Для выпуска секрета откройте privateForms.issueSecretKey.',
-    inputSchema:z.strictObject({})},()=>toolResult(async()=>(await listEnrollmentKeys()).map(k=>({keyId:k.id,name:k.name,groupId:k.group_id,revoked:Boolean(k.revoked_at),lastUsed:k.last_used_at,limit:k.consultation_limit}))));
+    inputSchema:z.strictObject({})},()=>toolResult(async()=>(await listEnrollmentKeys()).map(k=>({keyId:k.id,name:k.name,groupId:k.group_id,courseId:k.course_id,scope:k.assignment_id?'course':k.group_id?'group':'profile',revoked:Boolean(k.revoked_at),lastUsed:k.last_used_at,limit:k.consultation_limit}))));
   server.registerTool('revoke_enrollment_key',{...replace,description:'Отозвать ключ автоматического зачисления.',
     inputSchema:z.strictObject({keyId:id,confirmed:confirm})},({keyId})=>toolResult(async()=>{await revokeEnrollmentKey(keyId);return {keyId,revoked:true};}));
   if (!mail) return;

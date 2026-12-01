@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
-import { activateAssignment, revokeMember } from '../src/server/admin.ts';
+import { activateAssignment, addMembers, revokeMember } from '../src/server/admin.ts';
 import { passwordHash, setCredential } from '../src/server/auth.ts';
 import { db, transaction } from '../src/server/db.ts';
 import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
@@ -36,10 +36,19 @@ async function login(page,email,secret,destination) {
   await page.getByLabel('Пароль',{exact:true}).fill(secret);
   await Promise.all([page.waitForURL('**'+destination),page.getByRole('button',{name:'Войти',exact:true}).click()]);
 }
-async function issuedKey(name,group,limit) {
-  await admin.getByLabel('Название ключа',{exact:true}).fill(name);
-  await admin.getByLabel('Группа для зачисления').selectOption(group);
-  await admin.getByLabel('Консультаций при зачислении').fill(String(limit));
+async function issuedKey(name,group=null,limit=0,course='all') {
+  if (!await admin.getByLabel('Название ключа',{exact:true}).isVisible()) await admin.getByRole('link',{name:'Создать ключ',exact:true}).click();
+  const form=admin.locator('[data-api-create-form]');
+  await form.getByLabel('Название ключа',{exact:true}).fill(name);
+  if (group) {
+    await form.getByRole('radio',{name:'Курс и группа'}).check();
+    await form.getByLabel('Курс для зачисления').selectOption(course);
+    await form.getByLabel('Группа для зачисления').selectOption(group);
+    await form.getByLabel('Консультаций при зачислении').fill(String(limit));
+  } else {
+    await form.getByRole('radio',{name:'Только профиль'}).check();
+    assert.equal(await form.getByLabel('Группа для зачисления').isVisible(),false);
+  }
   const requestId=await admin.locator('[name=request_id]').inputValue();
   await admin.getByRole('button',{name:'Выпустить ключ'}).click();
   const field=admin.getByLabel('Новый API-ключ');
@@ -48,9 +57,9 @@ async function issuedKey(name,group,limit) {
   assert.ok(/^plms_[\w-]{43}$/.test(secret),'The generated secret uses the configured format');
   return {secret,requestId};
 }
-async function invitationLink() {
+async function invitationLink(email=studentEmail) {
   for (let attempt=0;attempt<45;attempt++) {
-    const messages=await (await fetch(mailpit+'/api/v1/search?query='+encodeURIComponent('to:'+studentEmail))).json();
+    const messages=await (await fetch(mailpit+'/api/v1/search?query='+encodeURIComponent('to:'+email))).json();
     const id=messages.messages[0]?.ID;
     if (id) {
       const mail=await (await fetch(mailpit+'/api/v1/message/'+id)).json();
@@ -92,6 +101,11 @@ try {
   await admin.getByRole('link',{name:'Управлять ключами'}).click();
   assert.equal(new URL(admin.url()).pathname,settings);
   const original=await issuedKey('Оплата курса',groupId,3);
+  const secretField=admin.getByLabel('Новый API-ключ');
+  assert.equal(await secretField.getAttribute('type'),'password');
+  await admin.getByRole('button',{name:'Показать ключ'}).click();
+  assert.equal(await secretField.getAttribute('type'),'text');
+  await admin.getByRole('button',{name:'Скрыть ключ'}).click();
   await admin.locator('body').evaluate(body=>{
     Object.defineProperty(body.ownerDocument.defaultView.navigator,'clipboard',{configurable:true,value:{
       writeText:async value=>{body.dataset.copyReceived=String(value===body.querySelector('[data-api-secret]').value);},
@@ -160,7 +174,9 @@ try {
 
   const replacement=await issuedKey('Ключ после ротации',groupId,5);
   await admin.goto(settings);
-  const old=admin.locator('.api-key-list > li').filter({has:admin.getByRole('heading',{name:'Оплата курса',exact:true})});
+  const old=admin.locator('.api-key-list tbody tr').filter({has:admin.getByRole('heading',{name:'Оплата курса',exact:true})});
+  await old.getByText('Отозвать ключ',{exact:true}).click();
+  await old.getByRole('button',{name:'Отмена'}).click();
   await old.getByText('Отозвать ключ',{exact:true}).click();
   await old.getByRole('button',{name:'Подтвердить отзыв'}).click();
   await admin.getByText('Ключ отозван.',{exact:true}).waitFor();
@@ -187,12 +203,108 @@ try {
   assert.equal(new URL(student.url()).pathname,'/courses/'+pendingAssignment);
   assert.equal((await db.query("SELECT count(*)::int AS count FROM email_outbox WHERE user_id=$1 AND assignment_id=$2 AND kind='course'",[studentId,pendingAssignment])).rows[0].count,1);
 
+  const profileKey=await issuedKey('CRM · профили');
+  const profileRotation=await issuedKey('CRM · ротация');
+  const guide=admin.locator('[data-request-guide]');
+  const guideCode=guide.locator('[data-request-code]');
+  await guide.getByRole('radio',{name:'JSON',exact:true}).check();
+  const profileExample=JSON.parse(await guideCode.innerText());
+  assert.equal(profileExample.mode,'profile');
+  assert.ok(!('groupId' in profileExample) && !('courseId' in profileExample));
+  const buyer={...profileExample,orderId:'crm:'+tag,email:'profile-'+tag+'@practico.test'};
+  const profiles=await Promise.all([send(profileKey.secret,buyer),send(profileRotation.secret,buyer)]);
+  assert.deepEqual(profiles.map(r=>r.status).sort(),[200,201]);
+  const profileReceipts=await Promise.all(profiles.map(r=>r.json()));
+  assert.deepEqual(profileReceipts.map(r=>r.replayed).sort(),[false,true]);
+  assert.ok(profileReceipts.every(r=>r.status==='profile_created' && r.groupId===null && !r.courseAvailable));
+  const buyerId=profileReceipts[0].studentId;
+  assert.equal((await db.query('SELECT FROM group_memberships WHERE user_id=$1',[buyerId])).rowCount,0);
+  assert.equal((await db.query('SELECT FROM email_outbox WHERE user_id=$1',[buyerId])).rowCount,0);
+  assert.equal((await send(profileKey.secret,{...buyer,mode:'enroll'})).status,403);
+  assert.equal((await send(profileKey.secret,{...buyer,email:'different-'+tag+'@practico.test'})).status,409);
+  assert.equal((await (await send(profileKey.secret,{...buyer,orderId:'crm:again-'+tag})).json()).status,'profile_exists');
+  const scoped=await issuedKey('Оплата · один курс',groupId,2,courseId);
+  await guide.getByRole('radio',{name:'JSON',exact:true}).check();
+  const enrollmentExample=JSON.parse(await guideCode.innerText());
+  assert.deepEqual([enrollmentExample.mode,enrollmentExample.courseId,enrollmentExample.groupId],['enroll',courseId,groupId]);
+  await guide.getByRole('radio',{name:'Только профиль',exact:true}).check();
+  const justProfile={...JSON.parse(await guideCode.innerText()),email:buyer.email,orderId:'crm:again-'+tag};
+  assert.equal((await (await send(scoped.secret,justProfile)).json()).status,'profile_exists');
+  await guide.getByRole('radio',{name:'Зачислить',exact:true}).check();
+  await guide.getByRole('radio',{name:'cURL',exact:true}).check();
+  assert.match(await guideCode.innerText(),/Authorization: Bearer \$PRACTICO_ENROLLMENT_KEY/);
+  await admin.locator('body').evaluate(body=>{
+    Object.defineProperty(body.ownerDocument.defaultView.navigator,'clipboard',{configurable:true,value:{
+      writeText:async text=>{body.dataset.exampleCopied=String(text===body.querySelector('[data-request-code]').textContent);},
+    }});
+  });
+  await guide.getByRole('button',{name:'Копировать',exact:true}).click();
+  await guide.getByText('Пример скопирован.').waitFor();
+  assert.equal(await admin.locator('body').getAttribute('data-example-copied'),'true');
+  const paid={...enrollmentExample,email:buyer.email,orderId:'paid:'+tag};
+  assert.equal((await send(scoped.secret,{...paid,courseId:extra.rows[0].id})).status,403);
+  const paidResult=await send(scoped.secret,paid);
+  assert.equal(paidResult.status,201);
+  const receipt=await paidResult.json();
+  assert.deepEqual([receipt.status,receipt.studentId,receipt.courseId,receipt.courseAvailable],['enrolled',buyerId,courseId,true]);
+  const singleStudent=await browser.newPage({baseURL:origin});
+  await singleStudent.goto(await invitationLink(buyer.email));
+  await singleStudent.getByLabel('Новый пароль',{exact:true}).fill(password);
+  await singleStudent.getByRole('button',{name:'Активировать аккаунт'}).click();
+  await singleStudent.waitForURL('**/courses/'+assignmentId);
+  const extraAssignment=(await db.query('SELECT id FROM course_assignments WHERE group_id=$1 AND course_id=$2',[groupId,extra.rows[0].id])).rows[0].id;
+  assert.equal((await singleStudent.request.get('/courses/'+extraAssignment)).status(),404);
+  assert.equal(await addMembers(groupId,[{name:paid.name,email:paid.email,limit:98}]),0);
+  assert.equal((await singleStudent.request.get('/courses/'+extraAssignment)).status(),404);
+  assert.equal((await db.query('SELECT FROM email_outbox WHERE user_id=$1 AND assignment_id=$2',[buyerId,extraAssignment])).rowCount,0);
+  const repeatScoped=await issuedKey('Оплата · новый ключ',groupId,9,courseId);
+  assert.equal((await (await send(repeatScoped.secret,paid)).json()).replayed,true);
+  assert.equal((await db.query('SELECT consultation_limit FROM group_memberships WHERE group_id=$1 AND user_id=$2',[groupId,buyerId])).rows[0].consultation_limit,2);
+  await guide.getByLabel('Ключ для запроса').selectOption(replacement.requestId);
+  await guide.getByLabel('Курс для этого запроса').selectOption(groupId+'/'+extra.rows[0].id);
+  await guide.getByRole('radio',{name:'JSON',exact:true}).check();
+  const narrower=JSON.parse(await guideCode.innerText());
+  assert.deepEqual([narrower.courseId,narrower.groupId],[extra.rows[0].id,groupId]);
+  assert.equal((await send(replacement.secret,{...narrower,groupId:pendingGroup})).status,403);
+  const secondOrder={...narrower,email:paid.email,orderId:paid.orderId};
+  const second=await send(replacement.secret,secondOrder);
+  assert.equal(second.status,201);
+  const anotherCourse=await issuedKey('Оплата · второй курс',groupId,4,extra.rows[0].id);
+  assert.equal((await (await send(anotherCourse.secret,secondOrder)).json()).replayed,true);
+  assert.equal((await singleStudent.request.get('/courses/'+extraAssignment)).status(),200);
+  assert.equal((await singleStudent.request.get('/courses/'+assignmentId)).status(),200);
+
+  const futureCourse=(await db.query("INSERT INTO courses(title,status) VALUES ($1,'published') RETURNING id",['Интенсив '+tag])).rows[0].id;
+  await writeLesson(futureCourse,null,lessonForm({title:'Начало',notes:'Материал',video:'',notesFormat:'markdown',quiz:[]},''),true);
+  const futureAssignment=(await db.query("INSERT INTO course_assignments(course_id,group_id,status) VALUES ($1,$2,'draft') RETURNING id",[futureCourse,groupId])).rows[0].id;
+  await admin.goto(settings);
+  const futureKey=await issuedKey('Оплата · будущий курс',groupId,0,futureCourse);
+  const scheduled=await send(futureKey.secret,{...setup,email:'later-'+tag+'@practico.test',orderId:'planned:'+tag,mode:'enroll'});
+  assert.equal(scheduled.status,201);
+  const scheduledReceipt=await scheduled.json();
+  assert.equal(scheduledReceipt.courseAvailable,false);
+  assert.equal((await db.query('SELECT FROM email_outbox WHERE user_id=$1',[scheduledReceipt.studentId])).rowCount,0);
+  await activateAssignment(groupId,futureAssignment);
+  assert.equal((await db.query("SELECT FROM email_outbox WHERE user_id=$1 AND assignment_id=$2 AND kind='invite'",[scheduledReceipt.studentId,futureAssignment])).rowCount,1);
+  assert.equal((await db.query('SELECT FROM email_outbox WHERE user_id=$1 AND assignment_id=$2',[buyerId,futureAssignment])).rowCount,0);
+  assert.equal((await singleStudent.request.get('/courses/'+futureAssignment)).status(),404);
+
+  const groupPurchase=await send(replacement.secret,{...paid,courseId:undefined,groupId:undefined,orderId:'all:'+tag});
+  assert.equal(groupPurchase.status,201);
+  assert.equal((await singleStudent.request.get('/courses/'+futureAssignment)).status(),200);
+  assert.equal((await db.query('SELECT FROM email_outbox WHERE user_id=$1 AND assignment_id=$2',[buyerId,assignmentId])).rowCount,1);
+  assert.equal((await db.query('SELECT consultation_limit FROM group_memberships WHERE group_id=$1 AND user_id=$2',[groupId,buyerId])).rows[0].consultation_limit,2);
+  await singleStudent.close();
+
   await admin.goto(settings);
   await screenshot(admin,'api-keys-desktop');
+  await guide.scrollIntoViewIfNeeded();
+  await screenshot(admin,'api-keys-example');
   await admin.setViewportSize({width:320,height:820});
   assert.equal(await admin.locator('html').evaluate(html=>html.scrollWidth),320);
+  await admin.getByRole('heading',{name:'API-ключи',exact:true}).scrollIntoViewIfNeeded();
   await screenshot(admin,'api-keys-mobile');
-  console.log('API keys, scoped enrollment, concurrent order retries, invitation and activation, rotation, group scheduling and mobile admin passed');
+  console.log('API keys passed: profile-only and course/group purchases, runnable examples, concurrent retries and rotation, CSV re-import, scheduled invitations, incremental access, mobile admin and revocation');
 } finally {
   await browser.close();
   await db.end();

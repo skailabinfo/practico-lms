@@ -30,7 +30,7 @@ type Attempt = {
 const authorized = `FROM course_assignments a JOIN courses c ON c.id=a.course_id
   JOIN groups g ON g.id=a.group_id JOIN group_memberships m ON m.group_id=g.id`;
 const releaseJoin = 'JOIN lesson_release_access release ON release.assignment_id=a.id AND release.lesson_id=l.id';
-const active = `m.user_id=$1 AND m.revoked_at IS NULL AND a.status='active'
+const active = `m.user_id=$1 AND m.revoked_at IS NULL AND membership_includes_assignment(m,a.id) AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const consultationAccess = 'c.consultations_enabled AND a.consultations_enabled AND m.consultation_limit > 0';
 const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.name AS group_name,m.consultation_limit,c.tests_enabled,

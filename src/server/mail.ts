@@ -44,7 +44,7 @@ export async function enqueueAccess(
     `SELECT i.id, (i.expires_at > now() AND EXISTS (
        SELECT FROM course_assignments a JOIN groups g ON g.id=a.group_id
        JOIN courses c ON c.id=a.course_id JOIN group_memberships m ON m.group_id=g.id
-       WHERE a.id=i.assignment_id AND m.user_id=i.user_id AND m.revoked_at IS NULL
+       WHERE a.id=i.assignment_id AND membership_includes_assignment(m,a.id) AND m.user_id=i.user_id AND m.revoked_at IS NULL
          AND a.status='active' AND g.status='active' AND c.status='published'
      )) AS usable FROM invitations i WHERE i.user_id=$1 AND i.used_at IS NULL AND i.revoked_at IS NULL`, [userId],
   );
@@ -134,7 +134,7 @@ async function prepareMail(job: MailJob):Promise<MailContent|null> {
     `SELECT u.email,u.name,c.title,g.name AS group_name,coalesce(b.subject,t.subject) subject,coalesce(b.body,t.body) body,coalesce(b.format,t.format) format FROM email_outbox o
      JOIN "user" u ON u.id=o.user_id JOIN course_assignments a ON a.id=o.assignment_id
      JOIN courses c ON c.id=a.course_id JOIN groups g ON g.id=a.group_id
-     JOIN group_memberships m ON m.group_id=g.id AND m.user_id=u.id
+     JOIN group_memberships m ON m.group_id=g.id AND m.user_id=u.id AND membership_includes_assignment(m,a.id)
      LEFT JOIN mail_batches b ON b.id=o.batch_id
      LEFT JOIN mail_templates t ON t.invitation AND o.kind='invite'
      LEFT JOIN invitations i ON i.id=o.invitation_id

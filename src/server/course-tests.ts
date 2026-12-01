@@ -138,7 +138,7 @@ export async function testAttempts(assignment: string,id: string,student?: strin
     `SELECT q.id,q.student_id,u.name,q.revision_id,r.version,q.score,q.maximum,q.submitted_at,`+passedSQL+`
      FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id
      JOIN test_attempts q ON q.test_id=t.id JOIN test_revisions r ON r.id=q.revision_id
-     JOIN "user" u ON u.id=q.student_id JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=u.id
+     JOIN "user" u ON u.id=q.student_id JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=u.id AND membership_includes_assignment(m,a.id)
      WHERE t.assignment_id=$1 AND t.id=$2 AND m.revoked_at IS NULL AND ($3::text IS NULL OR q.student_id=$3)
      ORDER BY q.submitted_at DESC,q.id DESC`,[assignment,id,student ?? null],
   )).rows;
@@ -196,7 +196,7 @@ export async function testResult(assignment: string,id: string,attempt: string,s
     `SELECT q.id,q.student_id,u.name,q.revision_id,r.version,q.score,q.maximum,q.submitted_at,r.quiz,q.answers,r.show_answers,r.pass_percent,`+passedSQL+`
      FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id JOIN test_attempts q ON q.test_id=t.id
      JOIN test_revisions r ON r.id=q.revision_id JOIN "user" u ON u.id=q.student_id
-     JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=u.id
+     JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=u.id AND membership_includes_assignment(m,a.id)
      WHERE t.assignment_id=$1 AND t.id=$2 AND q.id=$3 AND m.revoked_at IS NULL AND ($4::text IS NULL OR q.student_id=$4)`,
     [assignment,id,attempt,student ?? null],
   );

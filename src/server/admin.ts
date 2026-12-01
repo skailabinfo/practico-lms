@@ -131,7 +131,7 @@ export async function activateAssignment(groupId: string, assignmentId: string) 
       throw new FieldError('Для активации нужен опубликованный курс с уроком.');
     }
     const { rows } = await connection.query<{ user_id: string; grant_id: string }>(
-      'SELECT user_id,grant_id FROM group_memberships WHERE group_id=$1 AND revoked_at IS NULL ORDER BY user_id', [groupId],
+      'SELECT user_id,grant_id FROM group_memberships m WHERE group_id=$1 AND revoked_at IS NULL AND membership_includes_assignment(m,$2) ORDER BY user_id', [groupId,assignmentId],
     );
     for (const member of rows) await enqueueAccess(connection,member.user_id,assignmentId,member.grant_id);
   });
@@ -172,9 +172,11 @@ export async function addMembers(groupId:string, members:MemberInput[]) {
   });
 }
 
-export async function addToGroup(connection:PoolClient, groupId:string, {name,email,limit}:MemberInput) {
-  const studentId = await lockEnrollmentStudent(connection,{name,email});
-  return grantGroupMembership(connection,groupId,studentId,limit);
+type PurchasedAccess = {assignmentId:string|null};
+
+export async function addToGroup(connection:PoolClient, groupId:string, {name,email,limit}:MemberInput, purchase?:PurchasedAccess) {
+  const {id:studentId} = await lockEnrollmentStudent(connection,{name,email});
+  return grantGroupMembership(connection,groupId,studentId,limit,purchase);
 }
 
 export async function addParticipantToGroups(form: FormData, participantId?: string) {
@@ -188,7 +190,7 @@ export async function addParticipantToGroups(form: FormData, participantId?: str
       "SELECT id FROM groups WHERE id=ANY($1::uuid[]) AND status='active' ORDER BY id FOR UPDATE", [groupIds],
     );
     if (groups.length !== groupIds.length) throw new FieldError('Одна из выбранных групп больше недоступна. Проверьте список.', 'group_id');
-    const studentId = await lockEnrollmentStudent(connection,person);
+    const {id:studentId} = await lockEnrollmentStudent(connection,person);
     let added = 0;
     for (const group of groups) {
       if ((await grantGroupMembership(connection,group.id,studentId,limit)).added) added++;
@@ -197,15 +199,15 @@ export async function addParticipantToGroups(form: FormData, participantId?: str
   });
 }
 
-async function lockEnrollmentStudent(connection: PoolClient, person: {id:string} | {name:string;email:string}) {
+export async function lockEnrollmentStudent(connection: PoolClient, person: {id:string} | {name:string;email:string}) {
   if ('id' in person) {
     const {rows:[student]} = await connection.query<{id:string}>(
       `SELECT id FROM "user" WHERE id=$1 AND role='student' FOR UPDATE`, [person.id],
     );
     if (!student) throw new FieldError('Участник больше недоступен.');
-    return student.id;
+    return {id:student.id,created:false};
   }
-  await connection.query(
+  const inserted = await connection.query(
     `INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING`, [randomUUID(),person.name,person.email],
   );
   const { rows: [user] } = await connection.query<{ id: string; role: string }>(
@@ -213,21 +215,46 @@ async function lockEnrollmentStudent(connection: PoolClient, person: {id:string}
   );
   if (!user) throw new FieldError('Не удалось найти участника. Повторите добавление.', 'email');
   if (user.role !== 'student') throw new FieldError('Этот email используется сотрудником.', 'email');
-  return user.id;
+  return {id:user.id,created:inserted.rowCount===1};
 }
 
-async function grantGroupMembership(connection: PoolClient, groupId: string, studentId: string, limit: number) {
+async function grantGroupMembership(connection: PoolClient, groupId: string, studentId: string, limit: number, purchase?:PurchasedAccess) {
+  const assignmentId = purchase?.assignmentId ?? null;
   const { rows: [membership] } = await connection.query<{ grant_id: string }>(
-    `INSERT INTO group_memberships (group_id,user_id,consultation_limit) VALUES ($1,$2,$3)
-     ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now(),consultation_limit=EXCLUDED.consultation_limit
-     WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,studentId,limit],
+    `INSERT INTO group_memberships (group_id,user_id,consultation_limit,all_courses) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now(),
+       consultation_limit=EXCLUDED.consultation_limit,all_courses=EXCLUDED.all_courses
+     WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,studentId,limit,assignmentId===null],
   );
-  if (!membership) return {studentId,added:false as const};
-  const { rows: assignments } = await connection.query<{ id: string }>(
-    `SELECT a.id FROM course_assignments a JOIN courses c ON c.id=a.course_id
-     WHERE a.group_id=$1 AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id`, [groupId],
+  if (membership) {
+    // A fresh grant must not inherit purchases from a previously revoked membership.
+    await connection.query('DELETE FROM member_course_grants WHERE group_id=$1 AND user_id=$2',[groupId,studentId]);
+  }
+  if (assignmentId) {
+    const grant = await connection.query(`INSERT INTO member_course_grants(group_id,user_id,assignment_id)
+      SELECT group_id,user_id,$3 FROM group_memberships WHERE group_id=$1 AND user_id=$2 AND NOT all_courses
+      ON CONFLICT DO NOTHING`,[groupId,studentId,assignmentId]);
+    if (!grant.rowCount) return {studentId,added:false as const};
+  } else if (!membership) {
+    // Re-importing an existing member must preserve their purchased course access.
+    if (!purchase) return {studentId,added:false as const};
+    const expanded = await connection.query(
+      'UPDATE group_memberships SET all_courses=true WHERE group_id=$1 AND user_id=$2 AND NOT all_courses',[groupId,studentId],
+    );
+    if (!expanded.rowCount) return {studentId,added:false as const};
+  }
+  const { rows: assignments } = await connection.query<{ id: string;grant_id:string;already_granted:boolean }>(
+    `SELECT a.id,m.grant_id,($3::uuid IS NULL AND EXISTS (
+       SELECT FROM member_course_grants grant_row WHERE grant_row.group_id=a.group_id
+         AND grant_row.user_id=m.user_id AND grant_row.assignment_id=a.id
+     )) AS already_granted FROM course_assignments a JOIN courses c ON c.id=a.course_id
+     JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=$2
+     WHERE a.group_id=$1 AND a.status='active' AND c.status='published'
+       AND ($3::uuid IS NULL OR a.id=$3) ORDER BY a.created_at,a.id`, [groupId,studentId,assignmentId],
   );
-  for (const assignment of assignments) await enqueueAccess(connection,studentId,assignment.id,membership.grant_id);
+  for (const assignment of assignments) {
+    if (!assignment.already_granted) await enqueueAccess(connection,studentId,assignment.id,assignment.grant_id);
+  }
   return {studentId,added:true as const,courseAvailable:assignments.length>0};
 }
 

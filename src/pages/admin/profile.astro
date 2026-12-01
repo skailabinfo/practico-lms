@@ -52,7 +52,7 @@ const connections=integrations ? await mcpConnections(user.id,contentScope) : []
   {integrations ? <div class="stack">
     {admin && <section class="panel toolbar">
       <div class="stack-small"><div class="panel-header"><KeyRound size={20} aria-hidden="true" /><h2>API-ключи</h2></div>
-        <p class="muted">Зачисляйте участников из платежной системы или CRM.</p></div>
+        <p class="muted">Создавайте профили и зачисляйте студентов на курс и в группу из платежной системы или CRM.</p></div>
       <a class="button quiet" href="/admin/api-keys">Управлять ключами <ArrowRight size={16} aria-hidden="true" /></a>
     </section>}
     <div class:list={['integration-layout',{'has-calendar':admin}]}><McpSettings connections={connections}/>{admin && <GoogleCalendarSettings hostId={user.id} issue={calendarAction ? issue?.message : undefined}/>}</div>

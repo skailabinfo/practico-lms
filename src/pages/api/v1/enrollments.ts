@@ -20,7 +20,8 @@ export const POST:APIRoute = async ({request})=>{
       return failure(400,'invalid_json','Передайте корректный объект JSON.');
     }
     const enrolled = await enrollOrder(key,enrollmentInput(data));
-    return Response.json(enrolled,{status:enrolled.status==='enrolled' && !enrolled.replayed ? 201 : 200});
+    const created = enrolled.status==='enrolled' || enrolled.status==='profile_created';
+    return Response.json(enrolled,{status:created && !enrolled.replayed ? 201 : 200});
   } catch(error) {
     if (error instanceof EnrollmentError) {
       return failure(error.status,error.code,error.message,error.status===401 ? {'WWW-Authenticate':'Bearer'} : undefined);

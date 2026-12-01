@@ -7,7 +7,7 @@ import { field, isUuid, FieldError, readText } from './validation.ts';
 export async function teachingStudents(assignment: string,query: string) {
   return (await db.query<{id:string;name:string;email:string;comments:number}>(
     `SELECT u.id,u.name,u.email,count(f.id)::int AS comments
-     FROM course_assignments a JOIN group_memberships m ON m.group_id=a.group_id
+     FROM course_assignments a JOIN group_memberships m ON m.group_id=a.group_id AND membership_includes_assignment(m,a.id)
      JOIN "user" u ON u.id=m.user_id LEFT JOIN teacher_feedback f ON f.assignment_id=a.id AND f.student_id=u.id
      WHERE a.id=$1 AND m.revoked_at IS NULL AND u.role='student'
      AND ($2='' OR strpos(lower(u.name),lower($2))>0 OR strpos(lower(u.email),lower($2))>0)
@@ -17,7 +17,7 @@ export async function teachingStudents(assignment: string,query: string) {
 
 export async function feedbackStudent(assignment: string,student: string) {
   return (await db.query<{id:string;name:string;email:string}>(
-    `SELECT u.id,u.name,u.email FROM course_assignments a JOIN group_memberships m ON m.group_id=a.group_id
+    `SELECT u.id,u.name,u.email FROM course_assignments a JOIN group_memberships m ON m.group_id=a.group_id AND membership_includes_assignment(m,a.id)
      JOIN "user" u ON u.id=m.user_id WHERE a.id=$1 AND u.id=$2 AND u.role='student' AND m.revoked_at IS NULL`,[assignment,student],
   )).rows[0];
 }

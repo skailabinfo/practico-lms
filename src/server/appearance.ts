@@ -296,7 +296,7 @@ export async function appearanceAsset(id:string,user:Identity|null) {
        )) OR EXISTS (
          SELECT 1 FROM course_assignments a JOIN courses c ON c.id=a.course_id JOIN groups g ON g.id=a.group_id
          WHERE c.id=asset.course_id AND ${activeAssignment} AND (
-           ($2='student' AND EXISTS (SELECT 1 FROM group_memberships m WHERE m.group_id=g.id AND m.user_id=$3 AND m.revoked_at IS NULL))
+           ($2='student' AND EXISTS (SELECT 1 FROM group_memberships m WHERE m.group_id=g.id AND m.user_id=$3 AND m.revoked_at IS NULL AND membership_includes_assignment(m,a.id)))
            OR ($2='teacher' AND EXISTS (SELECT 1 FROM teaching_assignments t WHERE t.assignment_id=a.id AND t.teacher_id=$3))
          )
        )

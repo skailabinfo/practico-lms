@@ -32,7 +32,7 @@ export async function teachingCourses(teacher: string) {
     `SELECT a.id,c.title,g.name AS group_name,
       CASE WHEN ${homeworkAccess} THEN (SELECT count(*)::int FROM homework_submissions s
         JOIN group_memberships m ON m.user_id=s.student_id AND m.group_id=g.id AND m.revoked_at IS NULL
-        WHERE s.assignment_id=a.id AND s.status='pending') ELSE 0 END AS pending
+        WHERE membership_includes_assignment(m,a.id) AND s.assignment_id=a.id AND s.status='pending') ELSE 0 END AS pending
      ${teachingAssignments} ORDER BY c.title,g.name,a.id`,[teacher],
   )).rows;
 }
@@ -44,7 +44,7 @@ export async function homeworkList(assignment: string,student?: string) {
         ORDER BY s.attempt DESC LIMIT 1) AS status,
        CASE WHEN $2::text IS NULL THEN (SELECT count(*)::int FROM homework_submissions s JOIN group_memberships m
          ON m.user_id=s.student_id AND m.group_id=a.group_id AND m.revoked_at IS NULL
-         WHERE s.task_id=t.id AND s.assignment_id=a.id AND s.status='pending') ELSE 0 END AS pending
+         WHERE membership_includes_assignment(m,a.id) AND s.task_id=t.id AND s.assignment_id=a.id AND s.status='pending') ELSE 0 END AS pending
      ${visibleTasks} WHERE a.id=$1 AND ${visible} AND ($2::text IS NULL OR ${releasedTask}) ORDER BY l.position NULLS LAST,t.created_at,t.id`,[assignment,student??null],
   )).rows;
 }
@@ -63,7 +63,7 @@ export async function homeworkDetail(assignment: string,id: string,student?: str
     `SELECT s.id,s.student_id,s.attempt,s.answer,s.work_url,s.submitted_at,s.status,s.feedback,s.reviewed_at,u.name,
        COALESCE((SELECT json_agg(json_build_object('id',f.id,'name',f.name) ORDER BY f.name,f.id) FROM homework_files f WHERE f.submission_id=s.id),'[]') files
      FROM homework_submissions s JOIN "user" u ON u.id=s.student_id JOIN course_assignments a ON a.id=s.assignment_id
-     JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=s.student_id AND m.revoked_at IS NULL
+     JOIN group_memberships m ON m.group_id=a.group_id AND membership_includes_assignment(m,a.id) AND m.user_id=s.student_id AND m.revoked_at IS NULL
      WHERE s.assignment_id=$1 AND s.task_id=$2 AND ($3::text IS NULL OR s.student_id=$3)
      ORDER BY (s.status='pending') DESC,s.submitted_at DESC,s.attempt DESC`,[assignment,id,student??null],
   );
@@ -193,7 +193,7 @@ export async function reviewHomework(teacher:string,assignment:string,task:strin
     const course = await teachingCourse(teacher,assignment,client);
     if (!course?.homework_enabled || !await visibleTask(assignment,task,client)) return false;
     const result=await client.query(`UPDATE homework_submissions s SET status=$4,feedback=$5,reviewer_id=$6,reviewed_at=now()
-      FROM course_assignments a JOIN group_memberships m ON m.group_id=a.group_id
+      FROM course_assignments a JOIN group_memberships m ON m.group_id=a.group_id AND membership_includes_assignment(m,a.id)
       WHERE m.user_id=s.student_id AND m.revoked_at IS NULL AND a.id=$1 AND s.assignment_id=a.id AND s.task_id=$2 AND s.id=$3 AND s.status='pending'`,
       [assignment,task,id,status,feedback,teacher]);
     if (!result.rowCount) throw new FieldError('Работа уже проверена или недоступна. Обновите страницу.');
@@ -205,6 +205,6 @@ export async function homeworkFile(user:string,role:'teacher'|'student',id:strin
   const access=role==='teacher'?'EXISTS (SELECT FROM teaching_assignments ta WHERE ta.assignment_id=a.id AND ta.teacher_id=$2)':'s.student_id=$2 AND '+releasedTask;
   return (await db.query<{name:string;contents:Buffer}>(`SELECT f.name,f.contents ${visibleTasks}
     JOIN homework_submissions s ON s.task_id=t.id AND s.assignment_id=a.id
-    JOIN group_memberships m ON m.group_id=g.id AND m.user_id=s.student_id AND m.revoked_at IS NULL
+    JOIN group_memberships m ON m.group_id=g.id AND membership_includes_assignment(m,a.id) AND m.user_id=s.student_id AND m.revoked_at IS NULL
     JOIN homework_files f ON f.submission_id=s.id WHERE ${visible} AND f.id=$1 AND ($3::uuid IS NULL OR a.id=$3) AND ${access}`,[id,user,assignment ?? null])).rows[0];
 }

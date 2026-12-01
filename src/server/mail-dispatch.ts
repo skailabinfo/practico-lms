@@ -44,7 +44,7 @@ export async function prepareDispatch(templateId:string,audience:MailAudience,cl
     SELECT ${address},m.grant_id,course.id AS assignment_id,course.title ${roster}
     LEFT JOIN LATERAL (
       SELECT a.id,c.title FROM course_assignments a JOIN courses c ON c.id=a.course_id
-      WHERE a.group_id=g.id AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id LIMIT 1
+      WHERE a.group_id=g.id AND membership_includes_assignment(m,a.id) AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id LIMIT 1
       ${client && template.purpose!=='message'?'FOR SHARE OF a,c':''}
     ) course ON true
     WHERE ${active} AND g.id=ANY($1::uuid[]) ${selected}

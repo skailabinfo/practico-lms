@@ -108,7 +108,7 @@ export async function saveSurvey(adminId:string,id:string,courseId:string,revisi
 async function availableSurveys(connection:Connection,student:string,assignment:string,survey:string|null,lesson:string|null,meeting:string|null=null) {
   return (await connection.query<LearnerSurvey>(`SELECT s.*,r.title AS lesson_title,e.title AS meeting_title,e.lesson_id AS meeting_lesson_id,e.starts_at AS meeting_starts_at,n.score FROM course_assignments a
     JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=a.course_id
-    JOIN group_memberships m ON m.group_id=a.group_id JOIN "user" u ON u.id=m.user_id
+    JOIN group_memberships m ON m.group_id=a.group_id AND membership_includes_assignment(m,a.id) JOIN "user" u ON u.id=m.user_id
     JOIN nps_surveys s ON s.course_id=a.course_id AND (s.assignment_id IS NULL OR s.assignment_id=a.id)
     LEFT JOIN course_meetings e ON e.id=s.meeting_id LEFT JOIN lessons l ON l.id=COALESCE(s.lesson_id,e.lesson_id)
     LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id

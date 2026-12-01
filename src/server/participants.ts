@@ -44,7 +44,7 @@ export async function getParticipant(userId:string) {
   const {rows}=await db.query<{id:string;name:string;status:string;enrolled:boolean;revoked_at:Date|null;has_active:boolean}>(
     `SELECT g.id,g.name,g.status,m.user_id IS NOT NULL AS enrolled,m.revoked_at,
       m.user_id IS NOT NULL AND EXISTS(SELECT FROM course_assignments a JOIN courses c ON c.id=a.course_id
-      WHERE a.group_id=g.id AND a.status='active' AND c.status='published') AS has_active
+      WHERE a.group_id=g.id AND membership_includes_assignment(m,a.id) AND a.status='active' AND c.status='published') AS has_active
      FROM groups g LEFT JOIN group_memberships m ON m.group_id=g.id AND m.user_id=$1
      WHERE g.status='active' OR m.user_id IS NOT NULL
      ORDER BY (m.user_id IS NOT NULL AND m.revoked_at IS NULL AND g.status='active') DESC,lower(g.name),g.id`,[userId],
@@ -58,7 +58,7 @@ export async function participantLearning(groupId:string,userId:string) {
       `SELECT m.user_id,c.title AS course_title,count(l.id) FILTER (WHERE ${countsTowardsProgress})::int AS total,
               count(${completedForGroup}) FILTER (WHERE ${countsTowardsProgress})::int AS completed,
               max(GREATEST(p.visited_at,p.completed_at,q.last_attempt)) AS last_activity
-       FROM group_memberships m JOIN course_assignments a ON a.group_id=m.group_id AND a.status='active'
+       FROM group_memberships m JOIN course_assignments a ON a.group_id=m.group_id AND membership_includes_assignment(m,a.id) AND a.status='active'
        JOIN courses c ON c.id=a.course_id
        LEFT JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL
        LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin}

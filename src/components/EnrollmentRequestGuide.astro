@@ -1,0 +1,116 @@
+---
+import { Braces, Copy, Terminal } from 'lucide-react';
+import { enrollmentExample, type EnrollmentMode } from '@/lib/enrollment-example.ts';
+import type { EnrollmentTarget } from '@/server/enrollment-api.ts';
+
+type Key = {id:string;name:string;group_id:string|null;course_id:string|null;course_title:string|null;group_name:string|null};
+interface Props { endpoint:string;keys:Key[];targets:EnrollmentTarget[];preferred?:string }
+const {endpoint,keys,targets,preferred}=Astro.props;
+const initial=keys.find(k=>k.id===preferred) ?? keys.find(k=>k.group_id) ?? keys[0];
+const mode:EnrollmentMode=initial && !initial.group_id ? 'profile' : 'enroll';
+const example=enrollmentExample(endpoint,mode,initial?.course_id,initial?.group_id);
+const targetLabel=(k:Key)=>k.course_title ? k.course_title+' · '+k.group_name : k.group_name ? 'Группа · '+k.group_name : 'Только профиль';
+const groupKeys=new Set(keys.filter(k=>k.group_id && !k.course_id).map(k=>k.group_id));
+const groupTargets=targets.filter(t=>groupKeys.has(t.group_id));
+---
+<section class="panel api-guide" id="api-request" aria-labelledby="api-request-title" data-request-guide data-endpoint={endpoint}>
+  <header class="api-block-head">
+    <h2 id="api-request-title">Как отправить запрос</h2>
+    <span class="api-method"><b>POST</b><code>/api/v1/enrollments</code></span>
+  </header>
+  <div class="api-guide-layout">
+    <div class="api-guide-controls">
+      <fieldset class="api-mode">
+        <legend>Что сделать после оплаты</legend>
+        <div class="api-segments">
+          <label><input type="radio" name="request_mode" value="enroll" checked={mode==='enroll'} /><span>Зачислить</span></label>
+          <label><input type="radio" name="request_mode" value="profile" checked={mode==='profile'} /><span>Только профиль</span></label>
+        </div>
+      </fieldset>
+      {keys.length>0 && <div class="field">
+        <label for="api-example-key">Ключ для запроса</label>
+        <select id="api-example-key" data-example-key>
+          <option value="">Пример без выбранного ключа</option>
+          {keys.map(k=><option value={k.id} selected={initial?.id===k.id} data-course={k.course_id} data-group={k.group_id}
+            data-target={targetLabel(k)} disabled={mode==='enroll' && !k.group_id}>{k.name}</option>)}
+        </select>
+        <small class="hint" data-target-label>{mode==='enroll' && initial ? targetLabel(initial) : ''}</small>
+      </div>}
+      {groupTargets.length>0 && <div class="field" data-request-course hidden={!initial?.group_id || Boolean(initial.course_id)}>
+        <label for="api-example-course">Курс для этого запроса</label>
+        <select id="api-example-course">
+          <option value="">Все курсы группы</option>
+          {groupTargets.map(t=><option value={t.group_id+'/'+t.course_id} data-group={t.group_id} data-course={t.course_id}
+            disabled={t.group_id!==initial?.group_id} hidden={t.group_id!==initial?.group_id}>{t.course_title}</option>)}
+        </select>
+      </div>}
+      <p class="api-mode-help" data-mode-description="enroll" hidden={mode!=='enroll'}>Участник получит доступ по назначению ключа. Если доступ к курсу уже открыт, LMS поставит письмо в очередь.</p>
+      <p class="api-mode-help" data-mode-description="profile" hidden={mode!=='profile'}>В каталоге появится профиль студента. Группу и обучение можно назначить позже. Письмо с доступом отправится при зачислении на открытый курс.</p>
+      <p class="hint">Храните ключ на своем сервере в переменной <code>PRACTICO_ENROLLMENT_KEY</code>. Подставьте данные студента и номер заказа. При повторе отправьте тот же <code>orderId</code>.</p>
+    </div>
+    <div class="api-code" data-example-code>
+      <div class="api-code-toolbar">
+        <fieldset class="api-code-formats">
+          <legend class="sr-only">Формат примера</legend>
+          <label><input name="example_format" type="radio" value="curl" checked /><span><Terminal size={15} aria-hidden="true" />cURL</span></label>
+          <label><input name="example_format" type="radio" value="json" /><span><Braces size={15} aria-hidden="true" />JSON</span></label>
+        </fieldset>
+        <button class="api-code-copy" type="button" data-copy-example><Copy size={15} aria-hidden="true"/><span>Копировать</span></button>
+      </div>
+      <pre tabindex="0" aria-label="Пример запроса"><code data-request-code>{example.curl}</code></pre>
+      <small class="api-copy-status" role="status" data-example-status></small>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { enrollmentExample, type EnrollmentMode } from '@/lib/enrollment-example.ts';
+  const guide=document.querySelector<HTMLElement>('[data-request-guide]');
+  if (guide) {
+    const key=guide.querySelector<HTMLSelectElement>('[data-example-key]');
+    const code=guide.querySelector<HTMLElement>('[data-request-code]')!;
+    const status=guide.querySelector<HTMLElement>('[data-example-status]')!;
+    const targetLabel=guide.querySelector<HTMLElement>('[data-target-label]');
+    const courseField=guide.querySelector<HTMLElement>('[data-request-course]');
+    const course=courseField?.querySelector('select');
+    const sync=()=>{
+      const mode=guide.querySelector<HTMLInputElement>('[name=request_mode]:checked')!.value as EnrollmentMode;
+      if (key) {
+        for (const option of key.options) option.disabled=mode==='enroll' && !!option.value && !option.dataset.group;
+        if (key.selectedOptions[0]?.disabled) key.value=Array.from(key.options).find(o=>o.value && !o.disabled)?.value ?? '';
+      }
+      const selected=key?.selectedOptions[0];
+      const selectable=mode==='enroll' && Boolean(selected?.dataset.group) && !selected?.dataset.course;
+      if (course && courseField) {
+        courseField.hidden=!selectable;
+        for (const option of course.options) {
+          if (!option.value) continue;
+          const matches=option.dataset.group===selected?.dataset.group;
+          option.hidden=!matches;
+          option.disabled=!matches;
+        }
+        if (!selectable || course.selectedOptions[0]?.disabled) course.value='';
+      }
+      if (targetLabel) targetLabel.textContent=mode==='enroll' ? selected?.dataset.target ?? '' : '';
+      for (const p of guide.querySelectorAll<HTMLElement>('[data-mode-description]')) p.hidden=p.dataset.modeDescription!==mode;
+      const requestedCourse=selected?.dataset.course ?? course?.selectedOptions[0]?.dataset.course;
+      const sample=enrollmentExample(guide.dataset.endpoint!,mode,requestedCourse,selected?.dataset.group);
+      code.textContent=guide.querySelector<HTMLInputElement>('[name=example_format]:checked')!.value==='json' ? sample.json : sample.curl;
+      status.textContent='';
+    };
+    guide.addEventListener('change',sync);
+    guide.querySelector('[data-copy-example]')?.addEventListener('click',async()=>{
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? '');
+        status.textContent='Пример скопирован.';
+      } catch {
+        const range=document.createRange();
+        range.selectNodeContents(code);
+        const selection=window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        status.textContent='Пример выделен. Скопируйте его вручную.';
+      }
+    });
+  }
+</script>

@@ -1,0 +1,81 @@
+---
+import Field from '@/components/Field.astro';
+import type { EnrollmentTarget } from '@/server/enrollment-api.ts';
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props {
+  path:string;requestId:string;groups:{id:string;name:string}[];targets:EnrollmentTarget[];
+  input:{name:string;scope:string;courseId:string;groupId:string;limit:string};issue?:FormIssue;
+}
+const {path,requestId,groups,targets,input,issue}=Astro.props;
+const courses=Array.from(new Map(targets.map(t=>[t.course_id,t.course_title])));
+const coursesByGroup=Map.groupBy(targets,t=>t.group_id);
+const profile=input.scope==='profile' || !groups.length;
+---
+<form method="post" action={path} class="form api-create-form" data-api-create-form>
+  <input type="hidden" name="action" value="create" />
+  <input type="hidden" name="request_id" value={requestId} />
+  <Field name="name" label="Название ключа" placeholder="Оплата на сайте" value={input.name} max={100} required {issue}/>
+  <fieldset class="api-mode">
+    <legend>Назначение ключа</legend>
+    <div class="api-segments">
+      <label><input type="radio" name="scope" value="course" checked={!profile} disabled={!groups.length}/><span>Курс и группа</span></label>
+      <label><input type="radio" name="scope" value="profile" checked={profile}/><span>Только профиль</span></label>
+    </div>
+  </fieldset>
+  <div class="api-course-fields" data-course-fields>
+    <div class="api-field-pair">
+      <div class="field">
+        <label for="course_id">Курс для зачисления</label>
+        <select id="course_id" name="course_id" aria-invalid={issue?.field==='course_id' || undefined}>
+          <option value="">Выберите курс</option>
+          {courses.map(([id,title])=><option value={id} selected={input.courseId===id}>{title}</option>)}
+          <option value="all" selected={input.courseId==='all'}>Все курсы группы</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="group_id">Группа для зачисления</label>
+        <select id="group_id" name="group_id" aria-invalid={issue?.field==='group_id' || undefined}>
+          <option value="">Выберите группу</option>
+          {groups.map(g=><option value={g.id} selected={input.groupId===g.id}
+            data-courses={(coursesByGroup.get(g.id) ?? []).map(t=>t.course_id).join(' ')}>{g.name}</option>)}
+        </select>
+      </div>
+    </div>
+    <div class="field api-limit"><label for="consultation_limit">Консультаций при зачислении</label>
+      <input id="consultation_limit" name="consultation_limit" type="number" min="0" max="999999" step="1" value={input.limit}
+        aria-invalid={issue?.field==='consultation_limit' || undefined}/>
+    </div>
+    <p class="hint">Вариант «Все курсы группы» включает будущие курсы. С таким ключом для отдельной покупки можно выбрать один курс прямо в запросе.</p>
+  </div>
+  <p class="hint api-profile-help">Этот ключ создает профиль в каталоге участников. Зачисление и отправка приглашения доступны при последующем назначении курса.</p>
+  {!groups.length && <p class="hint">Для зачисления <a href="/admin/groups?form=create-group">создайте группу</a> и назначьте ей курс.</p>}
+  <div class="actions"><button class="button" type="submit">Выпустить ключ</button><a class="button quiet" href={path} data-create-cancel>Отмена</a></div>
+</form>
+
+<script>
+  const form=document.querySelector<HTMLFormElement>('[data-api-create-form]');
+  if (form) {
+    const course=form.querySelector<HTMLSelectElement>('[name=course_id]')!;
+    const group=form.querySelector<HTMLSelectElement>('[name=group_id]')!;
+    const limit=form.querySelector<HTMLInputElement>('[name=consultation_limit]')!;
+    const sync=()=>{
+      const enrolling=form.querySelector<HTMLInputElement>('[name=scope]:checked')?.value==='course';
+      course.disabled=!enrolling;
+      course.required=enrolling;
+      group.disabled=!enrolling || !course.value;
+      group.required=enrolling;
+      limit.disabled=!enrolling;
+      for (const option of group.options) {
+        if (!option.value) continue;
+        const allowed=course.value==='all' || (option.dataset.courses ?? '').split(' ').includes(course.value);
+        option.disabled=!allowed;
+        option.hidden=!allowed;
+      }
+      if (group.selectedOptions[0]?.disabled) group.value='';
+    };
+    form.addEventListener('change',sync);
+    form.addEventListener('reset',()=>queueMicrotask(sync));
+    sync();
+  }
+</script>

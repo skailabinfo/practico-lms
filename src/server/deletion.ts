@@ -123,7 +123,7 @@ export async function deleteConfirmed(kind: DeletionKind, id: string, expected: 
     }
     for (const userId of invited) {
       const { rows: [next] } = await client.query(`SELECT a.id,m.grant_id FROM group_memberships m
-        JOIN groups g ON g.id=m.group_id JOIN course_assignments a ON a.group_id=g.id
+        JOIN groups g ON g.id=m.group_id JOIN course_assignments a ON a.group_id=g.id AND membership_includes_assignment(m,a.id)
         JOIN courses c ON c.id=a.course_id WHERE m.user_id=$1 AND m.revoked_at IS NULL
         AND g.status='active' AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id LIMIT 1`, [userId]);
       if (next) await enqueueAccess(client, userId, next.id, next.grant_id);
