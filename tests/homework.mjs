@@ -75,6 +75,7 @@ try {
   });
   await login(admin,process.env.ADMIN_EMAIL,process.env.ADMIN_PASSWORD);
   await admin.goto(courseAdmin);
+  await admin.locator('.program-more > summary').click();
   await admin.getByRole('link',{name:'Домашние задания',exact:true}).click();
   assert.equal(new URL(admin.url()).pathname,homeworkAdmin);
   assert.equal(await admin.getByLabel('По умолчанию для групп курса').inputValue(),'off');
@@ -135,7 +136,7 @@ try {
   await student.getByRole('heading',{name:'Выберите курс'}).waitFor();
   await student.locator('a.course-choice[href="/courses/'+first+'"]').click();
   await student.locator('.study-sidebar').getByRole('link',{name:'Домашние задания'}).click();
-  await student.getByRole('link',{name:/План проекта/}).click();
+  await student.locator('main').getByRole('link',{name:/План проекта/}).click();
   assert.equal(new URL(student.url()).pathname,taskPath);
   assert.equal((await student.request.get('/courses/'+second+'/homework/'+taskId)).status(),404);
   assert.equal((await teacher.request.get('/teacher/'+other+'/'+taskId)).status(),404);
@@ -226,6 +227,7 @@ try {
   await admin.getByRole('link',{name:'Добавить урок'}).click();
   await admin.getByLabel('Название урока').fill('Самостоятельная практика');
   await admin.getByRole('button',{name:'Создать урок'}).click();
+  await admin.getByRole('link',{name:'Самостоятельная практика',exact:true}).click();
   const draftEditor=new URL(admin.url()).pathname;
   await screenshot(admin,'lesson-builder-empty');
   await admin.locator('#add-material').getByRole('link',{name:/Домашнее задание/}).click();
@@ -416,6 +418,7 @@ try {
   assert.equal((await student.request.get(inboxPath)).status(),404);
   assert.equal((await student.request.get(resultPath)).status(),404);
   await admin.goto('/admin/courses/'+courseA);
+  await admin.locator('.program-more > summary').click();
   await admin.getByRole('link',{name:'Тесты по группам',exact:true}).click();
   await admin.getByRole('link',{name:'Группа '+tag,exact:true}).click();
   await admin.getByRole('link',{name:/Итоговый тест/}).waitFor();

@@ -100,6 +100,7 @@ try {
   console.log('PASS group deletion: bookings and scoped quiz results removed, other membership and replacement invitation retained');
 
   await page.goto('/admin/courses/'+course);
+  await page.locator('.program-more > summary').click();
   await page.getByRole('link',{name:'Удалить курс'}).click();
   await confirm('/admin/courses');
   assert.equal(await count('SELECT id FROM quiz_attempts WHERE course_id=$1',course),0);

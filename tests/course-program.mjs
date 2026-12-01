@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { db, transaction } from '../src/server/db.ts';
+import { passwordHash, setCredential } from '../src/server/auth.ts';
+import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
+import { defaultSurvey, createSurveysForLessons } from '../src/server/nps.ts';
+
+const origin=process.env.APP_ORIGIN;
+for (const uri of [origin,process.env.DATABASE_URL]) assert.ok(['localhost','127.0.0.1'].includes(new URL(uri).hostname));
+const [course,group,secondGroup,assignment,other,studentId,editorId,adminId]=Array.from({length:8},()=>randomUUID());
+const password=randomUUID();
+const base='/admin/courses/'+course, studentBase='/courses/'+assignment;
+const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
+const admin=await browser.newPage({baseURL:origin,viewport:{width:1280,height:900}});
+const student=await browser.newPage({baseURL:origin});
+const editor=await browser.newPage({baseURL:origin});
+const post=(page,path,form)=>page.request.post(path,{headers:{origin},form,maxRedirects:0});
+async function login(page,email,pwd) {
+  await page.goto('/login');
+  await page.getByLabel('Email',{exact:true}).fill(email);
+  await page.getByLabel('Пароль',{exact:true}).fill(pwd);
+  await Promise.all([page.waitForURL(url=>url.pathname!=='/login'),page.getByRole('button',{name:'Войти',exact:true}).click()]);
+}
+async function openAdd(scope,name) {
+  await scope.locator('.program-add > summary').click();
+  await scope.locator('.program-choices').getByRole('link',{name,exact:true}).click();
+}
+try {
+  await transaction(async c=>{
+    const hash=await passwordHash(password);
+    for (const [id,role] of [[studentId,'student'],[editorId,'editor'],[adminId,'admin']]) {
+      await c.query('INSERT INTO "user"(id,name,email,role,"emailVerified",activated_at) VALUES ($1,$2,$3,$2,true,now())',[id,role,id+'@practico.test']);
+      await setCredential(c,id,hash);
+    }
+    await c.query("INSERT INTO courses(id,title,status,homework_enabled) VALUES ($1,'Лаборатория продукта','published',true)",[course]);
+    await c.query("INSERT INTO groups(id,name,timezone) VALUES ($1,'Поток А','Europe/Moscow'),($2,'Поток Б','Europe/Moscow')",[group,secondGroup]);
+    await c.query("INSERT INTO course_assignments(id,course_id,group_id,status) VALUES ($1,$3,$4,'active'),($2,$3,$5,'active')",[assignment,other,course,group,secondGroup]);
+    await c.query('INSERT INTO group_memberships(group_id,user_id) VALUES ($1,$2)',[group,studentId]);
+  });
+  const lesson=async title=>(await writeLesson(course,null,lessonForm({title,video:'https://youtu.be/aircAruvnKk',notes:'Заметки занятия',notesFormat:'markdown',quiz:[]},''),true)).id;
+  const first=await lesson('Исследование задачи'),second=await lesson('Разбор решений');
+  await Promise.all([login(admin,adminId+'@practico.test',password),login(student,studentId+'@practico.test',password),login(editor,editorId+'@practico.test',password)]);
+  await admin.goto(base);
+  const outline=admin.getByRole('region',{name:'Программа',exact:true});
+  const section=id=>outline.locator('#lesson-'+id);
+  const resource=(id,key)=>section(id).locator('[data-key="'+key+'"]');
+  const end=outline.locator('.program-end');
+  assert.ok(await resource(first,'notes').isVisible());
+  const row=resource(first,'notes');
+  const stamp=await row.locator('[name=stamp]').inputValue();
+  await row.getByRole('button',{name:/выше/}).click();
+  assert.deepEqual((await db.query('SELECT program_order FROM lessons WHERE id=$1',[first])).rows[0].program_order,['notes','video']);
+  const oldMove={action:'move',item:'notes',section:first,stamp,direction:'up'};
+  assert.equal((await post(admin,base,oldMove)).status(),409);
+  assert.equal((await post(editor,base,oldMove)).status(),404);
+  await row.getByRole('link',{name:'Конспект',exact:true}).click();
+  await admin.getByLabel('Конспект (Markdown)',{exact:true}).fill('Обновленные заметки занятия');
+  await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
+  await section(first).getByText('Есть неопубликованные правки',{exact:true}).waitFor();
+  await student.goto(studentBase+'/lessons/'+first+'?view=notes');
+  await student.locator('main').getByText('Заметки занятия',{exact:true}).waitFor();
+  assert.equal(await student.locator('main').getByText('Обновленные заметки занятия',{exact:true}).count(),0);
+  await section(first).getByRole('link',{name:'Предпросмотр'}).click();
+  await admin.getByRole('button',{name:'Одобрить и опубликовать'}).click();
+  await student.reload();
+  await student.locator('main').getByText('Обновленные заметки занятия',{exact:true}).waitFor();
+  await section(second).locator('header').getByRole('button',{name:/выше/}).click();
+  assert.equal((await db.query('SELECT id FROM lessons WHERE course_id=$1 ORDER BY position',[course])).rows[0].id,second);
+
+  await openAdd(end,'NPS-опрос');
+  await admin.getByLabel('Название опроса').fill('Отзыв о программе');
+  await admin.getByLabel('Принимать ответы').check();
+  await admin.getByRole('button',{name:'Создать опрос'}).click();
+  const general=await db.query('SELECT id FROM nps_surveys WHERE course_id=$1 AND lesson_id IS NULL',[course]);
+  const surveyId=general.rows[0].id;
+  const rootSurvey=outline.locator('[data-key="nps:'+surveyId+'"]');
+  await rootSurvey.getByRole('button',{name:/выше/}).click();
+  await student.goto(studentBase);
+  const root=student.getByRole('list',{name:'Уроки курса'});
+  assert.equal(await root.locator(':scope > li').nth(1).getByRole('link',{name:'Отзыв о программе'}).count(),1);
+
+  await openAdd(section(first),'NPS-опрос');
+  assert.equal(await admin.getByLabel('Размещение').inputValue(),first);
+  await admin.getByLabel('Название опроса').fill('Обратная связь по практике');
+  await admin.getByLabel('Кому доступен опрос').selectOption(assignment);
+  await admin.getByLabel('Принимать ответы').check();
+  await admin.getByRole('button',{name:'Создать опрос'}).click();
+  const {rows:[single]}=await db.query('SELECT id FROM nps_surveys WHERE lesson_id=$1',[first]);
+  const localSurvey=resource(first,'nps:'+single.id);
+  const handle=localSurvey.locator('[data-program-grip]');
+  const beforeNotes=resource(first,'notes');
+  await handle.dragTo(beforeNotes,{targetPosition:{x:20,y:2}});
+  await admin.waitForURL(url=>url.searchParams.get('saved')==='order');
+  assert.equal((await db.query('SELECT program_order[1] AS first FROM lessons WHERE id=$1',[first])).rows[0].first,'nps:'+single.id);
+  await student.goto(studentBase+'/lessons/'+first);
+  assert.equal(await student.locator('.lesson-views [aria-current=page]').textContent(),'Конспект');
+  assert.equal(await student.locator('.lesson-main > .panel').first().getAttribute('id'),'nps-'+single.id);
+
+  await openAdd(end,'NPS-опрос');
+  const batch=await admin.locator('[name=request_id]').inputValue();
+  await admin.getByLabel('Размещение').selectOption('each');
+  await admin.getByLabel('Название опроса').fill('Оценка занятия');
+  await admin.getByRole('button',{name:'Создать опрос'}).click();
+  const {rows:copies}=await db.query('SELECT id,lesson_id FROM nps_surveys WHERE lesson_batch_id=$1',[batch]);
+  assert.deepEqual(copies.map(s=>s.lesson_id).sort(),[first,second].sort());
+  assert.equal(await createSurveysForLessons(adminId,batch,course,null,defaultSurvey),2);
+  const one=copies.find(s=>s.lesson_id===first);
+  await resource(first,'nps:'+one.id).getByRole('link',{name:'Оценка занятия',exact:true}).click();
+  await admin.getByLabel('Название опроса').fill('Один отдельный опрос');
+  await admin.getByLabel('Размещение').selectOption('');
+  await admin.getByRole('button',{name:'Сохранить настройки'}).click();
+  const {rows:[changed]}=await db.query('SELECT lesson_id,title FROM nps_surveys WHERE id=$1',[one.id]);
+  assert.deepEqual(changed,{lesson_id:null,title:'Один отдельный опрос'});
+  assert.equal(await section(second).getByRole('link',{name:'Оценка занятия',exact:true}).count(),1);
+  await openAdd(section(first),'Тест группы');
+  await admin.getByLabel('Для какой группы').selectOption(assignment);
+  await admin.getByRole('button',{name:'Продолжить'}).click();
+  await admin.getByLabel('Название теста').fill('Проверка гипотез');
+  await admin.locator('astro-island:not([ssr])').first().waitFor({state:'attached'});
+  const q=admin.getByRole('group',{name:'Вопрос 1',exact:true});
+  if (!await q.count()) await admin.getByRole('button',{name:'Добавить вопрос',exact:true}).click();
+  await q.getByLabel('Формулировка').fill('Как проверить гипотезу?');
+  await q.getByLabel('Вариант 1',{exact:true}).fill('Провести эксперимент');
+  await q.getByLabel('Вариант 2',{exact:true}).fill('Выбрать случайно');
+  await q.getByLabel('Правильный ответ').selectOption('0');
+  await admin.getByRole('button',{name:'Опубликовать тест'}).click();
+  await section(first).getByRole('link',{name:'Проверка гипотез',exact:true}).waitFor();
+  const {rows:[test]}=await db.query('SELECT id,lesson_id FROM course_tests WHERE assignment_id=$1',[assignment]);
+  assert.equal(test.lesson_id,first);
+  const testUrl=studentBase+'/tests/'+test.id;
+  assert.equal((await student.request.get(testUrl)).status(),200);
+  assert.equal((await student.request.get('/courses/'+other+'/tests/'+test.id)).status(),404);
+  await db.query("UPDATE courses SET release_mode='manual' WHERE id=$1",[course]);
+  assert.equal((await student.request.get(testUrl)).status(),404);
+  assert.equal((await student.request.get(studentBase+'/feedback/'+single.id)).status(),404);
+  await student.goto(studentBase);
+  assert.equal(await root.getByText('Проверка гипотез',{exact:true}).count(),0);
+  assert.equal(await root.getByRole('link',{name:'Отзыв о программе'}).count(),1);
+  await db.query("UPDATE courses SET release_mode='all' WHERE id=$1",[course]);
+
+  await openAdd(section(first),'Домашнее задание');
+  await admin.getByLabel('Название задания').fill('Описание эксперимента');
+  await admin.getByLabel('Условие задания').fill('Опишите критерии успеха.');
+  await admin.locator('form button[name=action][value=homework]').click();
+  await section(first).getByRole('link',{name:'Описание эксперимента',exact:true}).waitFor();
+  await openAdd(section(first),'Воркшоп');
+  await admin.getByLabel('Для какой группы').selectOption(other);
+  await admin.getByRole('button',{name:'Продолжить'}).click();
+  assert.equal(await admin.getByLabel('Связанный урок').inputValue(),first);
+  await admin.locator('input[name=title]').fill('Воркшоп второго потока');
+  await admin.locator('input[name=starts_at]').fill('2032-04-14T14:00');
+  await admin.locator('input[name=ends_at]').fill('2032-04-14T15:00');
+  await admin.getByRole('button',{name:'Добавить встречу'}).click();
+  await section(first).getByRole('link',{name:'Воркшоп второго потока',exact:true}).waitFor();
+  await student.goto(studentBase+'?lesson='+first);
+  assert.equal(await root.getByText('Воркшоп второго потока',{exact:true}).count(),0);
+  await admin.setViewportSize({width:320,height:820});
+  assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),320);
+  const mobileActions=localSurvey.locator('details[data-row-menu]');
+  await mobileActions.locator('summary').click();
+  await mobileActions.getByRole('button',{name:/ниже/}).waitFor();
+  await admin.keyboard.press('Escape');
+  assert.equal(await mobileActions.getAttribute('open'),null);
+  if (process.env.DEMO_DIR) {
+    await mkdir(process.env.DEMO_DIR,{recursive:true});
+    await outline.scrollIntoViewIfNeeded();
+    await admin.screenshot({path:join(process.env.DEMO_DIR,'program-mobile.png')});
+    await admin.setViewportSize({width:1280,height:900});
+    await outline.screenshot({path:join(process.env.DEMO_DIR,'program-desktop.png')});
+    await admin.getByRole('button',{name:'Включить темную тему'}).click();
+    await admin.locator('html[data-theme=dark]').waitFor({state:'attached'});
+    await outline.screenshot({path:join(process.env.DEMO_DIR,'program-dark.png')});
+  }
+  await admin.setViewportSize({width:1280,height:900});
+  await localSurvey.getByRole('link',{name:/Удалить/}).click();
+  await admin.getByRole('link',{name:'Отмена',exact:true}).click();
+  await localSurvey.getByRole('link',{name:/Удалить/}).click();
+  await admin.getByRole('button',{name:'Удалить навсегда'}).click();
+  assert.equal((await db.query('SELECT id FROM nps_surveys WHERE id=$1',[single.id])).rowCount,0);
+  assert.equal(await rootSurvey.count(),1);
+  console.log('PASS course program: lesson and activity moves, stale tabs, scoped tests, three survey placements, independent forms, learner order, release, confirmed removal and mobile layout');
+} finally {
+  await browser.close();
+  await db.end();
+}

@@ -42,6 +42,8 @@ if (Astro.request.method === 'POST') {
   if (result) return result;
   Astro.response.status = issue?.field==='revision' ? 409 : 400;
 }
+const creating=Astro.url.searchParams.get('form')==='create' || Boolean(!editId && issue);
+const createPath=listPath+(search?'&':'?')+'form=create#create-course';
 const courses = await listCourses(false,search);
 const appearances = await getCourseAppearances(courses.map(course=>course.id));
 const status = { draft:'Черновик', published:'Опубликован', archived:'В архиве' };
@@ -51,12 +53,23 @@ const status = { draft:'Черновик', published:'Опубликован', a
     <header class="page-heading directory-heading">
       <h1>Курсы</h1>
       <p>Создавайте программы и публикуйте уроки для групп.</p>
-      <a class="button quiet directory-create" href="#create-course"><Plus size={16} aria-hidden="true" /> Новый курс</a>
     </header>
     <Notice message={Astro.url.searchParams.get('deleted') === 'course' ? 'Курс удален.' : undefined} />
-    <div class="grid-main">
+    <div class="course-catalog">
       <section class="panel stack">
-        <div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Список курсов</h2></div>
+        <header class="program-heading"><div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Список курсов</h2></div>
+          <a class="button" href={creating?listPath:createPath} aria-expanded={creating} aria-controls="create-course"><Plus size={16}/>{creating?'Свернуть':'Новый курс'}</a></header>
+      <div class="course-catalog-form" id="create-course" hidden={!creating}>
+        <h3>Новый курс</h3>
+        <form method="post" action={createPath} enctype="multipart/form-data" class="form">
+          <Notice message={!editId ? issue?.message : undefined} error />
+          {!editId && issue && issue.field!=='file_cover' && (form.get('file_cover') as File | null)?.name && <p class="hint">После исправления выберите файл обложки еще раз.</p>}
+          <Field name="title" label="Название курса" value={editId ? '' : field(form,'title')} required max={160} issue={editId ? undefined : issue} />
+          <Field name="description" label="Описание" value={editId ? '' : field(form,'description')} rows={3} max={1800} issue={editId ? undefined : issue} />
+          {admin && <AppearanceImage slotName="cover" caption="Обложка курса (необязательно)" catalogId="new-course-cover" issue={editId ? undefined : issue} />}
+          <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Создать курс</button>
+        </form>
+      </div>
         <form method="get" class="search" role="search">
           <Field name="q" label="Поиск по названию" value={search} max={160} />
           <button class="button quiet" type="submit"><Search size={16} aria-hidden="true" /> Найти</button>
@@ -87,17 +100,7 @@ const status = { draft:'Черновик', published:'Опубликован', a
           })}
         </ul> : <p class="empty">{search ? 'По этому запросу ничего не найдено.' : 'Курсов пока нет. Создайте курс и добавьте первый урок.'}</p>}
       </section>
-      <section class="panel stack create-panel" id="create-course" tabindex="-1">
-        <h2>Новый курс</h2>
-        <form method="post" action={listPath+'#create-course'} enctype="multipart/form-data" class="form">
-          <Notice message={!editId ? issue?.message : undefined} error />
-          {!editId && issue && issue.field!=='file_cover' && (form.get('file_cover') as File | null)?.name && <p class="hint">После исправления выберите файл обложки еще раз.</p>}
-          <Field name="title" label="Название курса" value={editId ? '' : field(form,'title')} required max={160} issue={editId ? undefined : issue} />
-          <Field name="description" label="Описание" value={editId ? '' : field(form,'description')} rows={3} max={1800} issue={editId ? undefined : issue} />
-          {admin && <AppearanceImage slotName="cover" caption="Обложка курса (необязательно)" catalogId="new-course-cover" issue={editId ? undefined : issue} />}
-          <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Создать курс</button>
-        </form>
-      </section>
+
     </div>
   </div>
 </Shell>

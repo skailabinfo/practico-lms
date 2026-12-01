@@ -18,6 +18,7 @@ const id = Astro.params.courseId;
 if (!isUuid(id)) return inaccessible();
 const coursePath = `/admin/courses/${id}`;
 const path = `${coursePath}/calendar`;
+const fromProgram=Astro.url.searchParams.get('from')==='program';
 const [data,schedules] = await Promise.all([getCourse(id),courseSchedules(id)]);
 if (!data || data.course.status === 'archived') return inaccessible();
 
@@ -44,6 +45,10 @@ if (Astro.request.method === 'POST') {
       return seeOther(`${path}?assignment=${target.id}&view=consultations&saved=${action}${count ? '&count='+count : ''}`);
     }
     const assignmentId = await writeMeeting(id,input,Astro.locals.user!);
+    if (fromProgram) {
+      const meetingId=field(input,'meeting_id'),lessonId=field(input,'lesson_id');
+      return seeOther(coursePath+'?saved=workshop#'+(isUuid(meetingId)?'item-workshop-'+meetingId:isUuid(lessonId)?'lesson-'+lessonId:'program-heading'));
+    }
     return seeOther(`${path}?assignment=${assignmentId}&saved=${action}`);
   }, error => { issue = error; });
   if (result) return result;
@@ -107,7 +112,7 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
         <Notice message={issue?.message} error />
         {editingMeeting ? <section class="panel stack schedule-editor" id="meeting-form">
           <h2>{meeting ? 'Изменить занятие' : 'Назначить занятие'}</h2>
-          <form method="post" action={path} class="form">
+          <form method="post" class="form">
 
             <input type="hidden" name="assignment_id" value={schedule.id} />
             {meeting && <input type="hidden" name="meeting_id" value={meeting.id} />}
@@ -141,7 +146,7 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
             <button class="button" type="submit" name="action" value="save">
               {!meeting && <Plus size={16} aria-hidden="true" />} {meeting ? 'Сохранить изменения' : 'Добавить встречу'}
             </button>
-            <a class="crumb" href={base}>Вернуться к расписанию</a>
+            <a class="crumb" href={fromProgram ? coursePath : base}>{fromProgram?'Вернуться в программу':'Вернуться к расписанию'}</a>
           </form>
         </section> : <>
           <section class="panel stack">

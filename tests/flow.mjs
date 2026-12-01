@@ -206,6 +206,7 @@ try {
 
 
   await admin.getByRole('link',{ name:'Курсы',exact:true }).click();
+  await admin.getByRole('link',{name:'Новый курс',exact:true}).click();
   await admin.getByLabel('Название курса').fill(course);
   await admin.getByLabel('Описание').fill('Практический курс: выбор сценария, постановка задачи и проверка результата.');
   await admin.getByRole('button',{ name:'Создать курс',exact:true }).click();
@@ -218,6 +219,7 @@ try {
   await admin.getByRole('link',{ name:'Добавить урок',exact:true }).click();
   await admin.getByLabel('Название урока').fill(lesson);
   await admin.getByRole('button',{name:'Создать урок'}).click();
+  await admin.getByRole('link',{name:lesson,exact:true}).click();
   await admin.getByRole('heading',{name:'Содержание урока'}).waitFor();
   await lessonMaterial(admin,'video');
   await admin.getByLabel('Ссылка на YouTube').fill('https://example.test/video');
@@ -255,6 +257,7 @@ try {
   await admin.getByLabel('Название урока').fill(secondLesson);
   await admin.getByRole('button',{name:'Создать урок'}).click();
   await shown(admin,'Урок создан.',{exact:true});
+  await admin.getByRole('link',{name:secondLesson,exact:true}).click();
   await admin.setViewportSize({width:320,height:820});
   assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),320);
   await shot(admin,'lesson-builder-mobile');

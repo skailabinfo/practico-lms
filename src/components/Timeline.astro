@@ -1,27 +1,28 @@
 ---
-import { ArrowRight, BookOpenText, CalendarDays, ChevronDown, CirclePlay, ClipboardList, ListChecks } from 'lucide-react';
+import { ArrowRight, BookOpenText, CalendarDays, ChevronDown, CirclePlay, ListChecks } from 'lucide-react';
 import { LockKeyhole } from 'lucide-react';
 import { lessonOpensLabel } from '@/server/display.ts';
 import MaterialMark from './MaterialMark.astro';
 import WorkshopLink from './WorkshopLink.astro';
-import { materialLabels, visibleLessonSections } from '@/server/lesson-views.ts';
-import { homeworkStatus, type HomeworkRow } from '@/server/homework.ts';
-import type { LessonRow, StudentMeeting } from '@/server/student.ts';
+import { materialLabels } from '@/server/lesson-views.ts';
+import type { StudentMeeting } from '@/server/student.ts';
+import type { LearnerProgram } from '@/server/learner-program.ts';
+import LearnerProgramLink from './LearnerProgramLink.astro';
 
 interface Props {
-  lessons: LessonRow[];
+  outline:LearnerProgram;
   assignmentId: string;
   expandedId?: string | null;
   meetings: StudentMeeting[];
-  homework?: HomeworkRow[];
 }
-const { lessons, assignmentId, expandedId, meetings, homework = [] } = Astro.props;
+const { outline, assignmentId, expandedId, meetings } = Astro.props;
 const byLesson = Map.groupBy(meetings, meeting => meeting.lesson_id);
-const byHomeworkLesson = Map.groupBy(homework,task => task.lesson_id);
 const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
 ---
 <ol class="list timeline" aria-label="Уроки курса">
-  {lessons.map(lesson => {
+  {outline.root.map(item => {
+    if (item.kind!=='lesson') return <li class="program-extra"><LearnerProgramLink {item}/></li>;
+    const lesson=item.lesson;
     const path = `/courses/${assignmentId}/lessons/${lesson.id}`;
     const sessions = byLesson.get(lesson.id) ?? [];
     if (!lesson.is_open) return <li id={`outline-${lesson.id}`}>
@@ -47,7 +48,9 @@ const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
         </summary>
         <div class="lesson-contents">
           <ul class="program-materials" aria-label={`Разделы урока ${lesson.position}`}>
-            {visibleLessonSections(lesson).map(material => {
+            {outline.sections.get(lesson.id)?.map(activity => {
+              if (activity.kind!=='material') return <li class="program-inline-activity"><LearnerProgramLink item={activity}/></li>;
+              const material=activity.key;
               const Icon = icons[material];
               const available = lesson.materials.includes(material);
               return <li>
@@ -59,11 +62,6 @@ const icons = { video:CirclePlay, notes:BookOpenText, quiz:ListChecks };
                   : <MaterialMark {assignmentId} {lesson} {material} />}
               </li>;
             })}
-            {byHomeworkLesson.get(lesson.id)?.map(task => <li class="program-homework-item">
-              <ClipboardList size={16} aria-hidden="true" />
-              <a href={`/courses/${assignmentId}/homework/${task.id}`}>{task.title}</a>
-              <span class="material-status">{task.status ? homeworkStatus[task.status] : 'К сдаче'}</span>
-            </li>)}
           </ul>
           {!sessions.length && <p class="workshop-pending"><CalendarDays size={16} aria-hidden="true" />Дата занятия пока не назначена</p>}
           <a class="open-lesson" href={path} aria-label={`Открыть урок ${lesson.position}. ${lesson.title}`}>Открыть урок <ArrowRight size={15} aria-hidden="true" /></a>

@@ -24,6 +24,11 @@ const entry = id ? await testEditor(course.id,id) : null;
 if (id && !entry) return inaccessible();
 const base = '/manage-tests/'+course.id;
 const path = base+'/'+testId;
+const fromProgram=Astro.url.searchParams.get('from')==='program';
+const program='/admin/courses/'+course.course_id;
+const targetLesson=!id && fromProgram ? Astro.url.searchParams.get('lesson') : null;
+if (targetLesson && !isUuid(targetLesson)) return inaccessible();
+const formPath=fromProgram ? path+'?from=program'+(targetLesson?'&lesson='+targetLesson:'') : path;
 let draft = entry?.draft ?? emptyTest;
 let editToken = entry?.edit_token ?? '';
 let requestId = randomUUID() as string;
@@ -42,8 +47,8 @@ if (Astro.request.method === 'POST') {
       if (!preview.length) throw new FieldError('Добавьте хотя бы один вопрос.','quiz');
       return new Response(null);
     }
-    const savedId = await saveTest(actor,course.id,id,form,action === 'publish');
-    return savedId ? seeOther(base+'/'+savedId+'?saved='+action) : inaccessible();
+    const savedId = await saveTest(actor,course.id,id,form,action === 'publish',targetLesson);
+    return savedId ? seeOther(fromProgram ? program+'?saved=test#item-test-'+savedId : base+'/'+savedId+'?saved='+action) : inaccessible();
   },error => { issue = error; });
   if (result && action !== 'preview') return result;
   if (issue) Astro.response.status = issue.field === 'edit_token' ? 409 : 400;
@@ -61,7 +66,7 @@ const heading = id ? (draft.title || 'Редактор теста') : 'Новы�
 ---
 <Shell title={heading}>
   <div class="container page">
-    <a class="crumb" href={base}><ArrowLeft size={16} aria-hidden="true"/> Тесты группы</a>
+    <a class="crumb" href={fromProgram?program:base}><ArrowLeft size={16} aria-hidden="true"/> {fromProgram?'Программа курса':'Тесты группы'}</a>
     <header class="page-heading">
       <h1>{heading}</h1><p>{course.title} · {course.group_name}</p>
       <div class="actions">
@@ -81,7 +86,7 @@ const heading = id ? (draft.title || 'Редактор теста') : 'Новы�
       <p class="result-score">{reviewed.score} из {reviewed.maximum}</p>
       <QuizReview items={reviewed.items} showStudentAnswer />
     </section>}
-    {!showResults && <form class="form" method="post" action={path}>
+    {!showResults && <form class="form" method="post" action={formPath}>
       <input type="hidden" name="edit_token" value={editToken} />
       <input type="hidden" name="request_id" value={requestId} />
       <Notice message={issue?.message} error />
@@ -106,7 +111,7 @@ const heading = id ? (draft.title || 'Редактор теста') : 'Новы�
       </section>
       <div class="panel editor-quiz"><QuizEditor client:load initial={draft.quiz} heading="Вопросы" invalid={issue?.field==='quiz'} /></div>
       <div class="panel actions">
-        <button class="button quiet" type="submit" name="action" value="preview" formaction={path+'#test-preview'} formnovalidate>Предпросмотр вопросов</button>
+        <button class="button quiet" type="submit" name="action" value="preview" formaction={formPath+'#test-preview'} formnovalidate>Предпросмотр вопросов</button>
         <button class="button secondary" type="submit" name="action" value="draft">Сохранить черновик</button>
         <button class="button" type="submit" name="action" value="publish">{entry?.version ? 'Опубликовать редакцию' : 'Опубликовать тест'}</button>
       </div>

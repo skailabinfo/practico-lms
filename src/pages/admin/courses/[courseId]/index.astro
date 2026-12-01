@@ -1,106 +1,145 @@
 ---
-import { ArrowLeft, CalendarDays, ChevronRight, ClipboardList, Eye, ListTodo, MessageSquareText, Palette, Plus, Settings2, Users } from 'lucide-react';
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, CalendarDays, Eye, Ellipsis, Plus, Settings2 } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
-import { getCourse, publishCourse } from '@/server/admin.ts';
-import { lessonMaterialTypes, type LessonMaterialType } from '@/lib/lesson-material-types.ts';
+import ProgramActions from '@/components/ProgramActions.astro';
+import ProgramMaterialRow from '@/components/ProgramMaterialRow.astro';
+import ProgramAdd from '@/components/ProgramAdd.astro';
+import HomeworkTaskFields from '@/components/HomeworkTaskFields.astro';
+import { publishCourse } from '@/server/admin.ts';
+import { courseProgram, moveProgramItem } from '@/server/course-program.ts';
+import { courseSchedules, writeMeeting } from '@/server/meetings.ts';
+import { saveCourseHomework } from '@/server/homework.ts';
 import { assetUrl } from '@/lib/appearance.ts';
 import { getCourseAppearances } from '@/server/appearance.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { isUuid } from '@/server/validation.ts';
+import { field, isUuid } from '@/server/validation.ts';
 
-const id = Astro.params.courseId;
+const id=Astro.params.courseId;
 if (!isUuid(id)) return inaccessible();
-const admin = Astro.locals.user?.role==='admin';
-const manage = admin || Astro.locals.managedCourseId===id;
-let issue: FormIssue | undefined;
-if (Astro.request.method === 'POST') {
-  const result = await runForm(async () => {
+const base='/admin/courses/'+id;
+const actor=Astro.locals.user!;
+const admin=actor.role==='admin';
+const manage=admin || Astro.locals.managedCourseId===id;
+const query=Astro.url.searchParams;
+const add=query.get('add');
+const requestedLesson=query.get('lesson');
+let issue:FormIssue|undefined;
+let form=new FormData();
+if (Astro.request.method==='POST') {
+  const response=await runForm(async()=>{
     if (!manage) return inaccessible();
-    await publishCourse(id,Astro.locals.user!);
-    return seeOther(`/admin/courses/${id}?published=course`);
-  }, error => { issue = error; });
-  if (result) return result;
-  Astro.response.status = 400;
+    form=await Astro.request.formData();
+    const action=field(form,'action');
+    if (action==='move') {
+      const section=await moveProgramItem(id,actor,form);
+      if (!section) return inaccessible();
+      const key=field(form,'item');
+      const anchor=key.startsWith('lesson:') ? key.replace(':','-') : 'item-'+(key.includes(':')?key.replace(':','-'):section+'-'+key);
+      return seeOther(base+'?saved=order#'+anchor);
+    }
+    if (action==='homework' && add==='homework') {
+      form.set('lesson_id','');
+      const task=await saveCourseHomework(id,form,undefined,actor);
+      return task?seeOther(base+'?saved=homework#item-homework-'+task):inaccessible();
+    }
+    if (action==='cancel' && query.get('cancelMeeting')===field(form,'meeting_id')) {
+      await writeMeeting(id,form,actor);
+      return seeOther(base+'?saved=cancelled#program-heading');
+    }
+    if (action && action!=='publish') return inaccessible();
+    await publishCourse(id,actor);
+    return seeOther(base+'?published=course');
+  },error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status=issue?.field==='order'?409:400;
 }
-const [data,appearances] = await Promise.all([getCourse(id),getCourseAppearances([id])]);
-if (!data) return inaccessible();
-const { course, lessons } = data;
-const outline=lessons.map(lesson=>{
-  const available={notes:lesson.has_notes,video:lesson.has_video,quiz:lesson.editor_quiz,homework:manage && lesson.homework_count>0};
-  const kinds=(Object.keys(lessonMaterialTypes) as LessonMaterialType[]).filter(kind=>available[kind]);
-  return {lesson,path:`/admin/courses/${id}/lessons/${lesson.id}`,kinds};
-});
-const tools=[[CalendarDays,'Календарь','calendar'],[ListTodo,'Тесты по группам','tests'],[ClipboardList,'Домашние задания','homework']] as const;
-const published = Astro.url.searchParams.get('published');
+const [outline,appearances,schedules]=await Promise.all([courseProgram(id,actor),getCourseAppearances([id]),manage?courseSchedules(id):[]]);
+if (!outline || requestedLesson && !outline.sections.has(requestedLesson)) return inaccessible();
+const {course,root,sections}=outline;
+const lessons=new Map(outline.lessons.map(l=>[l.id,l]));
+const archived=course.status==='archived';
+if ((add || query.has('cancelMeeting')) && (!manage || archived)) return inaccessible();
+if (add && !['workshop','test','homework'].includes(add)) return inaccessible();
+const options=add==='test' ? schedules.filter(s=>s.status==='active' && course.status==='published') : schedules;
+const group=query.get('assignment');
+if (add==='test' || add==='workshop') {
+  const target=group ? options.find(s=>s.id===group) : options.length===1?options[0]:null;
+  if (group && !target) return inaccessible();
+  if (target) return seeOther(add==='test'?'/manage-tests/'+target.id+'/new?from=program'+(requestedLesson?'&lesson='+requestedLesson:''):
+    base+'/calendar?new=meeting&from=program&assignment='+target.id+(requestedLesson?'&lesson='+requestedLesson:''));
+}
+const cancelId=query.get('cancelMeeting');
+const meeting=cancelId && [root,...sections.values()].flatMap(s=>s.items).find(i=>i.kind==='workshop' && i.id===cancelId);
+if (cancelId && !meeting) return inaccessible();
 const look=appearances.get(id);
-const cover=look?.theme.cover?.mode==='image' ? assetUrl(look.image) : undefined;
+const cover=look?.theme.cover?.mode==='image'?assetUrl(look.image):undefined;
+const saved=query.get('saved');
+const messages:Record<string,string>={order:'Порядок в программе сохранен.',homework:'Задание сохранено.',survey:'Опрос сохранен.',surveys:'Для каждого урока создан отдельный опрос.',cancelled:'Воркшоп отменен.',material:'Материал сохранен в черновике.',removed:'Материал удален из черновика.',created:'Урок создан.',workshop:'Воркшоп сохранен.',test:'Тест сохранен.'};
+const deleted:Record<string,string>={lesson:'Урок удален.',homework:'Домашнее задание удалено.',nps:'NPS-опрос удален.',test:'Тест удален.'};
+const published=query.get('published');
 ---
-<Shell title={course.title}>
-  <div class="container page">
-    <a class="crumb" href={admin || !Astro.locals.managedCourseId ? "/admin/courses" : "/teacher#managed-courses"}><ArrowLeft size={16} aria-hidden="true" /> {Astro.locals.managedCourseId ? "Мои курсы" : "Курсы"}</a>
-    <header class="page-heading">
-      {cover && <img class="admin-course-cover" src={cover} alt="" style={{objectPosition:look?.theme.cover?.position}} />}
-      <div class="toolbar">
-        <h1>{course.title}</h1>
-        {manage && course.status!=='archived' && <div class="actions">
-          <a class="button secondary" href={`/admin/courses/${id}/settings`}><Settings2 size={17} aria-hidden="true" /> Настройки курса</a>
-          {admin && <a class="button quiet" href={`/admin/courses/${id}/appearance`}><Palette size={17} aria-hidden="true" /> Оформление курса</a>}</div>}
-      </div>
-      {course.description && <p>{course.description}</p>}
-      <span class:list={['status',{ good:course.status === 'published' }]}>
-        {course.status === 'published' ? 'Опубликован' : course.status === 'archived' ? 'В архиве' : 'Черновик'}
-      </span>
+<Shell title={course.title}><div class="container page course-studio">
+  <a class="crumb" href={Astro.locals.managedCourseId?'/teacher#managed-courses':'/admin/courses'}><ArrowLeft size={16} aria-hidden="true"/>{Astro.locals.managedCourseId?'Мои курсы':'Курсы'}</a>
+  <header class="page-heading course-studio-heading">
+    {cover && <img class="admin-course-cover" src={cover} alt="" style={{objectPosition:look?.theme.cover?.position}}/>}
+    <span class:list={['status',course.status==='published' && 'good']}>{archived?'В архиве':course.status==='published'?'Опубликован':'Черновик'}</span>
+    <h1>{course.title}</h1>{course.description && <p>{course.description}</p>}
+    {manage && <div class="course-studio-toolbar">
+      {course.status==='draft' && <form method="post" action={base}><button class="button" name="action" value="publish">Опубликовать курс</button></form>}
+      {!archived && <>
+        <a class="button quiet" href={base+'/calendar'}><CalendarDays size={16}/>Календарь</a>
+        <a class="button quiet" href={base+'/settings'}><Settings2 size={16}/>Настройки курса</a>
+      </>}
+      <details class="program-more"><summary class="button quiet"><Ellipsis size={17}/>Действия с курсом</summary>
+        <div class="program-more-menu">
+          {!archived && <>{admin && <a href={base+'/appearance'}>Оформление курса</a>}
+            <a href={base+'/homework'}>Домашние задания</a><a href={base+'/tests'}>Тесты по группам</a>
+            {admin && <><a href={'/admin/feedback?course='+id}>Ответы на опросы</a><a href="/admin/groups">Перейти к группам</a></>}</>}
+          <DeleteLink kind="course" id={id}/>
+        </div></details>
+    </div>}
+  </header>
+  <Notice message={issue?.message} error/>
+  <Notice message={!issue ? published==='lesson'?'Урок опубликован.':published==='course'?'Курс опубликован.':messages[saved ?? ''] ?? deleted[query.get('deleted') ?? ''] : undefined}/>
+  {meeting && <section class="panel form" id="meeting-confirm"><h2>Отменить воркшоп «{meeting.title}»?</h2>
+    <p>{meeting.detail}. Занятие исчезнет из программы и расписания участников.</p>
+    <form method="post" class="actions"><input type="hidden" name="meeting_id" value={meeting.id}/><input type="hidden" name="assignment_id" value={new URL(meeting.href,Astro.url).searchParams.get('assignment')}/>
+      <a class="button quiet" href={base}>Оставить воркшоп</a><button class="button delete-confirm" name="action" value="cancel">Отменить воркшоп</button></form></section>}
+  {add && <section class="panel stack" id="program-create"><h2>{add==='homework'?'Новое домашнее задание':add==='test'?'Тест группы':'Новый воркшоп'}</h2>
+    {add==='homework' ? <form method="post" class="form reading"><input type="hidden" name="request_id" value={field(form,'request_id') || randomUUID()}/>
+      <HomeworkTaskFields {form} {issue} groups={schedules}/><div class="actions"><button class="button" name="action" value="homework">Добавить задание</button><a class="button quiet" href={base}>Отмена</a></div>
+    </form> : options.length ? <form method="get" action={base} class="form reading">
+      <input name="add" type="hidden" value={add}/>{requestedLesson && <input type="hidden" name="lesson" value={requestedLesson}/>}
+      <div class="field"><label for="program-group">Для какой группы</label><select name="assignment" id="program-group" required><option value="">Выберите группу</option>{options.map(s=><option value={s.id}>{s.name}</option>)}</select></div>
+      <div class="actions"><button class="button">Продолжить</button><a class="button quiet" href={base}>Отмена</a></div>
+    </form> : <p>{add==='test'?'Для отдельного теста откройте доступ группе к опубликованному курсу. Квиз урока можно создать уже сейчас.':'Сначала назначьте курс группе, чтобы запланировать для нее воркшоп.'} {admin && <a href="/admin/groups">Открыть группы</a>}</p>}
+  </section>}
+  <section class="panel course-program" aria-labelledby="program-heading" data-program>
+    <header class="program-heading"><h2 id="program-heading">Программа</h2>
+      {!archived && <a class="button" href={base+'/lessons/new?from=program'}><Plus size={17}/>Добавить урок</a>}
     </header>
-    <div class="builder-layout">
-      <section class="panel stack builder-program" aria-labelledby="program-heading">
-        <header class="toolbar"><h2 id="program-heading">Программа</h2>
-          {course.status!=='archived' && <a class="button" href={`/admin/courses/${id}/lessons/new`}><Plus size={16} aria-hidden="true" />Добавить урок</a>}
-        </header>
-        <Notice message={published==='lesson'?'Урок опубликован.':Astro.url.searchParams.get('deleted')==='lesson'?'Урок удален.':undefined} />
-        {lessons.length ? <ol class="builder-lessons">
-          {outline.map(({lesson,path,kinds})=><li>
-              <div class="builder-lesson-heading">
-                <div class="builder-row-copy"><small>Урок {lesson.position}</small>
-                  <h3>{course.status==='archived'?lesson.editor_title:<a href={path}>{lesson.editor_title}</a>}</h3>
-                </div>
-                <div class="builder-revisions">
-                  {lesson.version && <span class="status good">Редакция {lesson.version}</span>}
-                  {lesson.has_draft && <span class="status pending">{lesson.version?'Есть неопубликованные правки':'Черновик'}</span>}
-                </div>
-              </div>
-              {course.status==='archived' ? <DeleteLink kind="lesson" id={lesson.id} /> : <>
-                {(kinds.length>0 || admin && lesson.nps_count>0) && <div class="builder-material-shortcuts" aria-label="Материалы урока">
-                  {kinds.map(kind=>{
-                    const {label,icon:Icon}=lessonMaterialTypes[kind];
-                    return <a href={kind==='homework'?path+'#lesson-contents-title':path+'?material='+kind}>
-                      <Icon size={15} aria-hidden="true" />{kind==='homework'?'Задания · '+lesson.homework_count:label}
-                    </a>;
-                  })}
-                  {admin && lesson.nps_count>0 && <a href={path+'#lesson-contents-title'}><MessageSquareText size={15} aria-hidden="true"/>Опросы · {lesson.nps_count}</a>}
-                </div>}
-                <div class="builder-lesson-actions">
-                  {(manage || kinds.length<3) && <a href={path+'?add=1#add-material'}><Plus size={15} aria-hidden="true" />Добавить материал</a>}
-                  {lesson.has_draft && <a href={path+'/preview'}><Eye size={15} aria-hidden="true" />Предпросмотр</a>}
-                </div>
-              </>}
-            </li>)}
-        </ol> : <p class="empty">В программе пока нет уроков.</p>}
-      </section>
-      {manage && <aside class="panel stack builder-course-tools">
-        <h2>Управление курсом</h2>
-        <Notice message={issue?.message} error /><Notice message={published==='course'?'Курс опубликован.':undefined} />
-        {course.status==='draft' && <div class="stack-small"><p class="hint">Когда программа готова, опубликуйте курс и назначьте его группе.</p>
-          <form method="post"><button class="button">Опубликовать курс</button></form></div>}
-        {course.status!=='archived' && <nav aria-label="Инструменты курса" class="builder-tool-links">
-          {tools.map(([Icon,text,destination])=>
-            <a href={`/admin/courses/${id}/${destination}`}><Icon size={17} aria-hidden="true" /><span>{text}</span><ChevronRight size={15} aria-hidden="true" /></a>)}
-          {admin && <a href={'/admin/feedback?tab=surveys&course='+id}><MessageSquareText size={17} aria-hidden="true"/><span>NPS-опросы</span><ChevronRight size={15} aria-hidden="true"/></a>}
-          {admin && <a href="/admin/groups"><Users size={17} aria-hidden="true" /><span>Перейти к группам</span><ChevronRight size={15} aria-hidden="true" /></a>}
-        </nav>}
-        <DeleteLink kind="course" id={id} />
-      </aside>}
-    </div>
-  </div>
-</Shell>
+    {root.items.length ? <ol class="program-sections">{root.items.map(item=>{
+      const lesson=item.kind==='lesson' ? lessons.get(item.id) : undefined;
+      if (!lesson) return <ProgramMaterialRow {item} section={root} {manage} {archived}/>;
+      const section=sections.get(lesson.id)!;
+      return <li class="program-lesson" id={'lesson-'+lesson.id} data-program-row data-key={item.key} data-parent="course">
+        <header class="program-lesson-heading"><div class="program-item-copy">
+          <small>Урок {lesson.position}</small><h3>{archived?item.title:<a href={item.href}>{item.title}</a>}</h3>
+        </div><ProgramActions {item} section={root} manage={manage && !archived} remove={admin?'/admin/delete/lesson/'+lesson.id:undefined}/></header>
+        <div class="program-lesson-meta">
+          {lesson.version && <span class="status good">Редакция {lesson.version}</span>}
+          {lesson.has_draft && <span class="status pending">{lesson.version?'Есть неопубликованные правки':'Черновик'}</span>}
+          {!archived && lesson.has_draft && <a class="program-preview" href={item.href+'/preview'}><Eye size={15}/>Предпросмотр</a>}
+        </div>
+        {section.items.length>0 && <ul class="program-resources" aria-label={'Материалы урока '+lesson.position}>
+          {section.items.map(activity=><ProgramMaterialRow item={activity} {section} {manage} {archived}/>)}
+        </ul>}
+        {!archived && <ProgramAdd {base} {section} {manage} {admin}/>}
+      </li>;
+    })}</ol> : <p class="empty">В программе пока нет уроков.</p>}
+    {!archived && manage && <footer class="program-end"><ProgramAdd {base} section={root} {manage} {admin}/></footer>}
+  </section>
+</div></Shell>

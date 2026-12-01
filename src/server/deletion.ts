@@ -40,14 +40,34 @@ const targets = {
     label: 'Удалить урок', table: 'lessons',
     query: `SELECT COALESCE(r.title,NULLIF(d.title,''),'Урок без названия') AS name, l.course_id,
       (SELECT count(*) FROM lesson_revisions WHERE lesson_id=l.id) AS revisions,
+      (SELECT count(*) FROM course_tests WHERE lesson_id=l.id) AS tests,
+      (SELECT count(*) FROM test_attempts q JOIN course_tests t ON q.test_id=t.id WHERE t.lesson_id=l.id) AS test_attempts,
       (SELECT count(*) FROM nps_surveys WHERE lesson_id=l.id) AS surveys,
       (SELECT count(*) FROM nps_responses n JOIN nps_surveys s ON s.id=n.survey_id WHERE s.lesson_id=l.id) AS survey_responses,
       (SELECT count(*) FROM homework_tasks WHERE lesson_id=l.id) AS homework,
       (SELECT count(*) FROM quiz_attempts WHERE lesson_id=l.id) AS attempts
       FROM lessons l LEFT JOIN lesson_revisions r ON r.id=l.published_revision_id
       LEFT JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.id=$1`,
-    consequence: 'Черновик, опубликованные редакции, отметки прохождения и результаты квиза этого урока будут удалены во всех группах. Опросы урока и ответы на них также удалятся. При удалении опубликованного урока его домашние задания переместятся в общий раздел курса. Задания неопубликованного урока удалятся вместе с черновиком. Связанные встречи останутся в календаре курса.',
+    consequence: 'Черновик, опубликованные редакции, прогресс, квиз, тесты групп и опросы этого урока будут удалены вместе с результатами и ответами. Домашние задания опубликованного урока переместятся в программу курса. Задания неопубликованного урока удалятся вместе с черновиком. Связанные встречи останутся в календаре.',
     list: '/admin/courses',
+  },
+  homework: {
+    label:'Удалить домашнее задание',table:'homework_tasks',list:'/admin/courses',
+    query:`SELECT t.title AS name,t.course_id,t.revision,(SELECT count(*) FROM homework_submissions s WHERE s.task_id=t.id) AS works
+      FROM homework_tasks t WHERE t.id=$1`,
+    consequence:'Задание, сданные по нему работы, файлы и комментарии преподавателей будут удалены.',
+  },
+  test: {
+    label:'Удалить тест группы',table:'course_tests',list:'/admin/courses',
+    query:`SELECT t.draft->>'title' AS name,a.course_id,t.edit_token,(SELECT count(*) FROM test_attempts q WHERE q.test_id=t.id) AS test_attempts
+      FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id WHERE t.id=$1`,
+    consequence:'Тест группы, его редакции, попытки и оценки участников будут удалены.',
+  },
+  nps: {
+    label:'Удалить NPS-опрос',table:'nps_surveys',list:'/admin/courses',
+    query:`SELECT s.title AS name,s.course_id,s.revision,(SELECT count(*) FROM nps_responses n WHERE n.survey_id=s.id) AS survey_responses
+      FROM nps_surveys s WHERE s.id=$1`,
+    consequence:'Форма и собранные по ней ответы будут удалены. Чтобы сохранить результаты, можно закрыть прием ответов в настройках опроса.',
   },
   participant: {
     label: 'Удалить аккаунт участника', table: '"user"',
@@ -84,7 +104,7 @@ export async function deletionPreview(kind: DeletionKind, id: string, client: Pi
     .filter(([key]) => key in row)
     .map(([key, label]) => ({ label, value: Number(row[key]) }));
   const stamp = createHash('sha256').update(JSON.stringify([kind, id, row])).digest('hex');
-  const back = kind === 'lesson' ? `/admin/courses/${row.course_id}` : target.list;
+  const back = row.course_id ? `/admin/courses/${row.course_id}` : target.list;
   const cancel = kind === 'course' || kind === 'group' ? `${back}/${id}` : back;
   return { name: row.name, email: row.email, label: target.label, consequence: target.consequence, back, cancel, counts, stamp };
 }
@@ -117,7 +137,9 @@ export async function deleteConfirmed(kind: DeletionKind, id: string, expected: 
       await client.query(`DELETE FROM homework_tasks t USING lessons l WHERE l.id=$1
         AND t.lesson_id=l.id AND l.published_revision_id IS NULL`,[id]);
       const { rows: [removed] } = await client.query('DELETE FROM lessons WHERE id=$1 RETURNING course_id,position', [id]);
-      await client.query('UPDATE lessons SET position=position-1 WHERE course_id=$1 AND position>$2', [removed.course_id, removed.position]);
+      const {rows:[{last}]}=await client.query('SELECT COALESCE(max(position),0) AS last FROM lessons WHERE course_id=$1',[removed.course_id]);
+      await client.query('UPDATE lessons SET position=position+$3 WHERE course_id=$1 AND position>$2',[removed.course_id,removed.position,last]);
+      await client.query('UPDATE lessons SET position=position-$2-1 WHERE course_id=$1 AND position>$2',[removed.course_id,last]);
     } else {
       await client.query(`DELETE FROM ${table} WHERE ${predicate}`, [id]);
     }

@@ -547,3 +547,11 @@
 .closed-lesson { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 20px; padding:14px 12px; }
 .closed-lesson .lesson-caption { min-width:0; overflow-wrap:anywhere; }
 .release-status { display:inline-flex; align-items:center; gap:6px; color:var(--color-muted); font-size:.875rem; }
+.learner-activity { display:grid; align-content:center; min-height:44px; gap:.2rem; padding:.4rem .25rem; color:var(--color-ink); overflow-wrap:anywhere; text-decoration:none; }
+.learner-activity .resource-name { display:flex; align-items:baseline; gap:.5rem; font-weight:600; }
+.learner-activity .resource-name svg { flex:none; align-self:center; color:var(--color-action); }
+.learner-activity small { padding-inline-start:1.6rem; font-size:.78rem; color:var(--color-muted); }
+.learner-activity:hover .resource-name { color:var(--color-action); text-decoration:underline; }
+.program-materials > li.program-inline-activity { display:block; }
+.study-shell .lesson-disclosure[open] + .lesson-schedule { display:none; }
+.program-extra { border-block-start:1px solid var(--surface-edge); }

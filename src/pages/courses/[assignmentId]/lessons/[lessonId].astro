@@ -14,6 +14,9 @@ import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.t
 import { lessonViews, visibleLessonSections } from '@/server/lesson-views.ts';
 import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
 import { homeworkList } from '@/server/homework.ts';
+import { inProgramOrder } from '@/lib/program-order.ts';
+import { learnerProgram, type LearnerLink } from '@/server/learner-program.ts';
+import LearnerProgramLink from '@/components/LearnerProgramLink.astro';
 import { readQuizAnswers, type QuizAnswers } from '@/server/quiz.ts';
 import { field, isUuid } from '@/server/validation.ts';
 import { randomUUID } from 'node:crypto';
@@ -60,6 +63,8 @@ if (index < 0 || !lessons[index].is_open) return inaccessible();
 const surveys=await learnerSurveys(userId,assignmentId,null,lessonId);
 const surveyHosts=surveys.some(s=>s.score===null) ? await surveyTeachers(assignmentId,lessonId) : [];
 const current = lessons[index];
+const outline=await learnerProgram(userId,assignment,lessons,meetings,homework);
+const tests=(outline.sections.get(lessonId) ?? []).filter((item):item is LearnerLink=>item.kind==='test');
 const sections = visibleLessonSections(current);
 const previous = lessons.slice(0,index).findLast(lesson=>lesson.is_open);
 const next = lessons.slice(index+1).find(lesson=>lesson.is_open);
@@ -70,11 +75,18 @@ if (attemptId && !result) return inaccessible();
 const lessonLink = (id: string) => `${base}/lessons/${id}`;
 const requested = result || issue ? 'quiz' : Astro.url.searchParams.get('view');
 if ((requested==='notes' || requested==='quiz') && !sections.includes(requested)) return inaccessible();
-const { views, selected } = lessonViews({ videoId:content.video_id, notes:content.notes, hasQuiz:Boolean(content.quiz.length || result) },requested);
+const { views, selected } = lessonViews({ videoId:content.video_id, notes:content.notes, hasQuiz:Boolean(content.quiz.length || result) },requested,sections);
+const blocks=inProgramOrder([
+  ...workshops.map(meeting=>({kind:'workshop' as const,key:'workshop:'+meeting.id,meeting})),
+  {kind:'materials' as const,key:selected},
+  ...lessonTasks.map(task=>({kind:'homework' as const,key:'homework:'+task.id,task})),
+  ...tests.map(test=>({kind:'test' as const,key:test.key,test})),
+  ...surveys.map(survey=>({kind:'nps' as const,key:'nps:'+survey.id,survey})),
+],current.program_order,b=>b.key);
 const following = views.includes(selected) ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
-<StudentLayout course={assignment} {lessons} {meetings} {homework} currentLessonId={lessonId} {selected} section={`Урок ${current.position}`} title={content.title}>
+<StudentLayout course={assignment} {lessons} {meetings} {homework} {outline} currentLessonId={lessonId} {selected} section={`Урок ${current.position}`} title={content.title}>
   <div class="container page lesson-page">
     <nav class="lesson-crumbs" aria-label="Путь к уроку">
       <a href={base}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
@@ -90,9 +102,13 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         </div>
         <h1>{content.title}</h1>
       </header>
-      {workshops.length > 0 && <nav class="lesson-workshops" aria-label="Воркшопы урока">
-        {workshops.map(meeting => <WorkshopLink {meeting} />)}
-      </nav>}
+      {blocks.map(block=>block.kind==='workshop' ? <nav class="lesson-workshops" aria-label="Воркшопы урока"><WorkshopLink meeting={block.meeting}/></nav> :
+        block.kind==='test' ? <div class="panel"><LearnerProgramLink item={block.test}/></div> :
+        block.kind==='nps' ? <NpsSurvey survey={block.survey} assignment={assignmentId} teachers={surveyHosts} fromLesson/> :
+        block.kind==='homework' ? <section class="panel stack" aria-label="Домашние задания">
+          <div class="panel-header"><ClipboardList size={21} aria-hidden="true"/><h2>Домашние задания</h2></div>
+          <HomeworkLinks {assignmentId} tasks={[block.task]}/>
+        </section> :
       <LessonMaterials title={content.title} path={path} videoId={content.video_id} notes={content.notes}
         format={content.notes_format} {sections} views={views} selected={selected}>
         <Fragment slot="quiz">
@@ -134,7 +150,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
               <button type="submit" class="button quiet">Начать урок</button>
             </form>}
             {following && <a class="button secondary" href={viewPath(following)}>
-              {following === 'notes' ? 'К конспекту' : 'К квизу'} <ArrowRight size={16} aria-hidden="true" />
+              {{notes:'К конспекту',quiz:'К квизу',video:'К видео'}[following]} <ArrowRight size={16} aria-hidden="true" />
             </a>}
             {content.quiz.length === 0 && !current.completed_at && <form method="post" action={path}>
               <input type="hidden" name="action" value="complete" />
@@ -143,12 +159,7 @@ const viewPath = (id: string) => `${path}?view=${id}`;
             </form>}
           </div>}
         </Fragment>
-      </LessonMaterials>
-      {lessonTasks.length > 0 && <section class="panel stack" aria-labelledby="lesson-homework">
-        <div class="panel-header"><ClipboardList size={21} aria-hidden="true" /><h2 id="lesson-homework">Домашние задания</h2></div>
-        <HomeworkLinks {assignmentId} tasks={lessonTasks} />
-      </section>}
-      {surveys.map(survey=><NpsSurvey {survey} assignment={assignmentId} teachers={surveyHosts} fromLesson />)}
+      </LessonMaterials>)}
       {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
         {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
         {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}

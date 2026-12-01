@@ -1,0 +1,84 @@
+---
+import { ChevronUp, ChevronDown, Ellipsis, GripVertical, Trash2 } from 'lucide-react';
+import type { ProgramItem, ProgramSection } from '@/server/course-program.ts';
+interface Props { section:ProgramSection; item:ProgramItem; manage:boolean; remove?:string }
+const {section,item,manage,remove}=Astro.props;
+const index=section.items.findIndex(i=>i.key===item.key);
+---
+{(remove || manage && section.items.length>1) && <details class="program-row-menu" data-row-menu>
+  <summary aria-label={'Действия · '+item.title} title="Действия"><Ellipsis size={18} aria-hidden="true"/></summary>
+  <div class="program-row-actions">
+  {manage && section.items.length>1 && <form method="post" class="program-move" data-program-move>
+    <input type="hidden" name="action" value="move"/><input type="hidden" name="section" value={section.id}/>
+    <input type="hidden" name="item" value={item.key}/><input type="hidden" name="stamp" value={section.stamp}/>
+    <span class="program-grip" draggable="true" data-program-grip aria-hidden="true" title="Перетащить"><GripVertical size={16}/></span>
+    <button type="submit" name="direction" value="up" disabled={index===0} aria-label={'Переместить выше · '+item.title} title="Выше"><ChevronUp size={17}/><span>Выше</span></button>
+    <button type="submit" name="direction" value="down" disabled={index===section.items.length-1} aria-label={'Переместить ниже · '+item.title} title="Ниже"><ChevronDown size={17}/><span>Ниже</span></button>
+  </form>}
+  {remove && <a class="program-remove" href={remove} aria-label={(item.kind==='workshop'?'Отменить воркшоп · ':'Удалить · ')+item.title} title={item.kind==='workshop'?'Отменить воркшоп':'Удалить'}><Trash2 size={15}/><span>{item.kind==='workshop'?'Отменить':'Удалить'}</span></a>}
+  </div>
+</details>}
+<script>
+  const program=document.querySelector('[data-program]');
+  const menus=Array.from(program?.querySelectorAll<HTMLDetailsElement>('[data-row-menu]') ?? []);
+  const compact=window.matchMedia('(max-width:640px)');
+  function fitMenus() {
+    for (const menu of menus) {
+      menu.name=compact.matches?'course-row-actions':'';
+      menu.toggleAttribute('data-inline',!compact.matches);
+      menu.open=!compact.matches;
+    }
+  }
+  compact.addEventListener('change',fitMenus);
+  fitMenus();
+  document.addEventListener('click',event=>{
+    if (!compact.matches || !(event.target instanceof Node)) return;
+    const target=event.target;
+    for (const menu of menus) if (menu.open && !menu.contains(target)) menu.open=false;
+  });
+  document.addEventListener('keydown',event=>{
+    if (event.key!=='Escape' || !compact.matches) return;
+    const open=menus.find(menu=>menu.open);
+    if (open) {open.open=false;open.querySelector('summary')?.focus();}
+  });
+  let source:HTMLElement|null=null;
+  const reset=()=>{
+    source=null;
+    program?.querySelectorAll('[data-drop]').forEach(el=>el.removeAttribute('data-drop'));
+  };
+  program?.addEventListener('dragstart',event=>{
+    if (!(event instanceof DragEvent) || !(event.target instanceof Element) || !event.target.closest('[data-program-grip]') || !event.dataTransfer) return;
+    source=event.target.closest<HTMLElement>('[data-program-row]');
+    if (!source) return;
+    event.dataTransfer.effectAllowed='move';
+    event.dataTransfer.setData('text/plain',source.dataset.key!);
+  });
+  const targetOf=(event:Event)=>{
+    const row=event.target instanceof Element ? event.target.closest<HTMLElement>('[data-program-row]') : null;
+    if (!source || !row) return null;
+    const target=row.dataset.parent===source.dataset.parent ? row : row.parentElement?.closest<HTMLElement>('[data-program-row]');
+    return target && target!==source && target.dataset.parent===source.dataset.parent ? target : null;
+  };
+  program?.addEventListener('dragover',event=>{
+    if (!(event instanceof DragEvent)) return;
+    const target=targetOf(event);
+    if (!target) return;
+    event.preventDefault();
+    const box=target.getBoundingClientRect();
+    program.querySelectorAll('[data-drop]').forEach(el=>{if(el!==target) el.removeAttribute('data-drop');});
+    target.dataset.drop=event.clientY<box.top+box.height/2?'before':'after';
+  });
+  program?.addEventListener('drop',event=>{
+    const target=targetOf(event);
+    const form=source?.querySelector<HTMLFormElement>('[data-program-move]');
+    if (!target?.dataset.drop || !form) return;
+    event.preventDefault();
+    for (const [name,value] of Object.entries({target:target.dataset.key!,direction:target.dataset.drop})) {
+      const field=document.createElement('input');
+      field.type='hidden';field.name=name;field.value=value;form.append(field);
+    }
+    form.requestSubmit();
+    reset();
+  });
+  program?.addEventListener('dragend',reset);
+</script>

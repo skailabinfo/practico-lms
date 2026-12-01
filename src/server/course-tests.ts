@@ -52,7 +52,7 @@ function integer(value: string,min: number,max: number,message: string,name: str
   return Number(value);
 }
 
-export async function saveTest(actor: Actor,assignment: string,existingId: string|null,form: FormData,publish: boolean) {
+export async function saveTest(actor: Actor,assignment: string,existingId: string|null,form: FormData,publish: boolean,lessonId:string|null=null) {
   const id = existingId ?? field(form,'request_id');
   if (!isUuid(id)) throw new FieldError('Обновите редактор теста.');
   const draft = readTestForm(form);
@@ -69,13 +69,15 @@ export async function saveTest(actor: Actor,assignment: string,existingId: strin
   const serialized = JSON.stringify(draft);
 
   return transaction(async client => {
-    if (!await testCourse(actor,assignment,client)) return null;
+    const course=await testCourse(actor,assignment,client);
+    if (!course) return null;
     if (!existingId) {
+      if (lessonId && (!isUuid(lessonId) || !(await client.query('SELECT id FROM lessons WHERE id=$1 AND course_id=$2 FOR SHARE',[lessonId,course.course_id])).rowCount)) return null;
       const saved = await client.query(
-        `INSERT INTO course_tests(id,assignment_id,draft) VALUES ($1,$2,$3) ON CONFLICT (id) DO NOTHING`,[id,assignment,serialized],
+        `INSERT INTO course_tests(id,assignment_id,draft,lesson_id,lesson_course_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,[id,assignment,serialized,lessonId,lessonId?course.course_id:null],
       );
       if (!saved.rowCount) {
-        const retry = await client.query('SELECT id FROM course_tests WHERE id=$1 AND assignment_id=$2 AND draft=$3',[id,assignment,serialized]);
+        const retry = await client.query('SELECT id FROM course_tests WHERE id=$1 AND assignment_id=$2 AND draft=$3 AND lesson_id IS NOT DISTINCT FROM $4::uuid',[id,assignment,serialized,lessonId]);
         if (!retry.rowCount) throw new FieldError('Эта форма уже сохранена. Откройте список тестов.');
         return id;
       }
@@ -113,13 +115,15 @@ export async function testEditor(assignment: string,id: string) {
 }
 
 const stateSQL = "CASE WHEN r.opens_at>now() THEN 'upcoming' WHEN r.closes_at<=now() THEN 'closed' ELSE 'open' END AS state";
+const releasedLesson = `(t.lesson_id IS NULL OR EXISTS (SELECT 1 FROM lesson_release_access access
+  JOIN lessons l ON l.id=access.lesson_id WHERE access.assignment_id=t.assignment_id AND access.lesson_id=t.lesson_id AND access.is_open AND l.published_revision_id IS NOT NULL))`;
 
 export async function testList(assignment: string,student?: string) {
-  return (await db.query<{id:string;title:string;version:number|null;state:TestState;has_changes:boolean}>(
-    `SELECT t.id,CASE WHEN $2::text IS NULL THEN t.draft->>'title' ELSE r.title END AS title,r.version,`+stateSQL+`,
+  return (await db.query<{id:string;lesson_id:string|null;title:string;version:number|null;state:TestState;has_changes:boolean}>(
+    `SELECT t.id,t.lesson_id,CASE WHEN $2::text IS NULL THEN t.draft->>'title' ELSE r.title END AS title,r.version,`+stateSQL+`,
       t.edit_token IS DISTINCT FROM r.id AS has_changes
      FROM course_tests t LEFT JOIN test_revisions r ON r.id=t.published_revision_id
-     WHERE t.assignment_id=$1 AND ($2::text IS NULL OR r.id IS NOT NULL) ORDER BY t.updated_at DESC,t.id`,
+     WHERE t.assignment_id=$1 AND ($2::text IS NULL OR (r.id IS NOT NULL AND ${releasedLesson})) ORDER BY t.updated_at DESC,t.id`,
     [assignment,student ?? null],
   )).rows;
 }
@@ -127,7 +131,7 @@ export async function testList(assignment: string,student?: string) {
 async function publishedTest(assignment: string,id: string,client?: PoolClient) {
   return (await (client ?? db).query<TestRevision>(
     'SELECT r.*,r.id AS revision_id,'+stateSQL+` FROM course_tests t JOIN test_revisions r ON r.id=t.published_revision_id
-     WHERE t.assignment_id=$1 AND t.id=$2 `+(client ? 'FOR SHARE OF t' : ''),[assignment,id],
+     WHERE t.assignment_id=$1 AND t.id=$2 AND ${releasedLesson} `+(client ? 'FOR SHARE OF t' : ''),[assignment,id],
   )).rows[0];
 }
 

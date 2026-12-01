@@ -6,7 +6,8 @@ import QuizQuestions from '@/components/QuizQuestions.astro';
 import Notice from '@/components/Notice.astro';
 import { courseHomework } from '@/server/homework.ts';
 import { getLessonEditor, lessonForm, reviewLesson, writeLesson } from '@/server/lesson-editor.ts';
-import { lessonViews } from '@/server/lesson-views.ts';
+import { lessonSections,lessonViews } from '@/server/lesson-views.ts';
+import { inProgramOrder } from '@/lib/program-order.ts';
 import { publicQuiz } from '@/server/quiz.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { FieldError, field, isUuid } from '@/server/validation.ts';
@@ -41,8 +42,9 @@ catch (error) {
   issue ??= { message:error.message,field:error.field };
 }
 const tasks=manage ? await courseHomework(courseId,undefined,lessonId) : [];
-const requested = Astro.url.searchParams.get('view') ?? (material?.notes.trim() ? 'notes' : null);
-const display = material ? lessonViews({ videoId:material.videoId, notes:material.notes, hasQuiz:Boolean(material.quiz.length) },requested) : null;
+const sections=inProgramOrder(lessonSections,data.programOrder,section=>section);
+const requested = Astro.url.searchParams.get('view') ?? (!data.programOrder.length && material?.notes.trim() ? 'notes' : null);
+const display = material ? lessonViews({ videoId:material.videoId, notes:material.notes, hasQuiz:Boolean(material.quiz.length) },requested,sections) : null;
 const title = data.content.title.trim() || 'Урок без названия';
 ---
 <Shell title={`Предпросмотр · ${title}`}>
@@ -68,7 +70,7 @@ const title = data.content.title.trim() || 'Урок без названия';
       <Notice message={issue?.message} error />
       {issue?.field === 'edit_token' && <a class="button secondary review-reload" href={path}>Открыть актуальный черновик</a>}
       {material && display && <LessonMaterials title={title} path={path} videoId={material.videoId} notes={material.notes}
-        format={material.format} views={display.views} selected={display.selected}>
+        format={material.format} {sections} views={display.views} selected={display.selected}>
         <section class="stack quiz" slot="quiz">
           <div class="stack-small">
             <h2>Квиз урока</h2>

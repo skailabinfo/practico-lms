@@ -13,6 +13,8 @@ const {courseId,taskId} = Astro.params;
 if (!isUuid(courseId) || !isUuid(taskId) || (Astro.locals.user?.role !== 'admin' && Astro.locals.managedCourseId!==courseId)) return inaccessible();
 const base = '/admin/courses/'+courseId+'/homework';
 const path = base+'/'+taskId;
+const program='/admin/courses/'+courseId;
+const fromProgram=Astro.url.searchParams.get('from')==='program';
 const [{rows:[course]},[task],lessons] = await Promise.all([
   db.query<{title:string}>("SELECT title FROM courses WHERE id=$1 AND status<>'archived'",[courseId]),
   courseHomework(courseId,taskId),
@@ -26,7 +28,7 @@ if (Astro.request.method === 'POST') {
   const input = form = await Astro.request.formData();
   const result = await runForm(async () => {
     const saved = await saveCourseHomework(courseId,input,taskId,Astro.locals.user!);
-    return saved ? seeOther(path+'?saved=updated') : inaccessible();
+    return saved ? seeOther(fromProgram ? program+'?saved=homework#item-homework-'+taskId : path+'?saved=updated') : inaccessible();
   },error => { issue = error; });
   if (result) return result;
   Astro.response.status = 400;
@@ -35,12 +37,12 @@ const state = Astro.url.searchParams.get('saved');
 ---
 <Shell title={task.title}>
   <div class="container page">
-    <a class="crumb" href={base}><ArrowLeft size={16} aria-hidden="true" /> Домашние задания</a>
+    <a class="crumb" href={fromProgram ? program+'#item-homework-'+taskId : base}><ArrowLeft size={16} aria-hidden="true" /> {fromProgram?'Программа курса':'Домашние задания'}</a>
     <header class="page-heading">
       <h1>{task.title}</h1>
       <p>{course.title} · {task.group_name ?? 'Все группы с доступом к заданиям'}</p>
     </header>
-    <form class="panel reading form" method="post" action={path}>
+    <form class="panel reading form" method="post">
       <Notice message={issue?.message} error />
       <Notice message={!issue && state ? 'Задание сохранено.' : undefined} />
       <input type="hidden" name="revision" value={form ? field(form,'revision') : task.revision} />

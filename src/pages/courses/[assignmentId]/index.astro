@@ -10,6 +10,7 @@ import { displayDate } from '@/server/display.ts';
 import { inaccessible, seeOther } from '@/server/http.ts';
 import { courseMeetings, program, setMaterialDone, visitLesson } from '@/server/student.ts';
 import { homeworkList } from '@/server/homework.ts';
+import { learnerProgram } from '@/server/learner-program.ts';
 import { getCourseAppearances, getPlatformAppearance } from '@/server/appearance.ts';
 import { field, isUuid } from '@/server/validation.ts';
 
@@ -56,8 +57,9 @@ const home = appearance?.theme.studentHome ?? platform.theme.studentHome;
 const meeting = home.nextMeeting ? meetings.find(item => !item.has_ended) : undefined;
 const courseTasks = homework.filter(task => !task.lesson_id);
 const calendarPath = `/courses/${id}/calendar`;
+const outline=await learnerProgram(userId,assignment,lessons,meetings,homework);
 ---
-<StudentLayout course={assignment} {appearance} {lessons} {meetings} {homework} section="Программа курса" title={assignment.title}>
+<StudentLayout course={assignment} {appearance} {lessons} {meetings} {homework} {outline} section="Программа курса" title={assignment.title}>
   <div class="container page">
     <div class="stack">
       <section class="course-summary" aria-label="Обзор курса">
@@ -81,8 +83,8 @@ const calendarPath = `/courses/${id}/calendar`;
         <section class="panel program-panel">
           <h2>Программа курса</h2>
           <Notice message={notice} error />
-          {lessons.length
-            ? <Timeline {lessons} {meetings} {homework} assignmentId={id} {expandedId} />
+          {outline.root.length
+            ? <Timeline {outline} {meetings} assignmentId={id} {expandedId} />
             : <p class="empty">Опубликованных уроков пока нет.</p>}
         </section>
         {meeting && <aside class="program-side">

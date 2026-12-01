@@ -51,7 +51,7 @@ export async function surveyPlacement(courseId:string) {
 }
 
 export async function getSurvey(id:string) {
-  return (await db.query<Survey>('SELECT * FROM nps_surveys WHERE id=$1',[id])).rows[0];
+  return (await db.query<Survey & {answered:boolean}>(`SELECT s.*,EXISTS(SELECT 1 FROM nps_responses n WHERE n.survey_id=s.id) AS answered FROM nps_surveys s WHERE s.id=$1`,[id])).rows[0];
 }
 
 export async function surveyLibrary(courseId?:string,lessonId?:string) {
@@ -65,14 +65,33 @@ export async function surveyLibrary(courseId?:string,lessonId?:string) {
       ORDER BY s.created_at DESC,s.id`,[courseId ?? null,lessonId ?? null])).rows;
 }
 
-export async function saveSurvey(adminId:string,id:string,courseId:string,revision:number,lessonId:string|null,assignmentId:string|null,settings:SurveySettings,meetingId:string|null=null) {
+export async function createSurveysForLessons(adminId:string,batch:string,courseId:string,assignment:string|null,settings:SurveySettings) {
+  if (!isUuid(batch) || assignment && !isUuid(assignment)) throw new FieldError('Обновите форму и выберите группу курса.');
+  return transaction(async client=>{
+    const permitted=await client.query(`SELECT c.id FROM courses c,"user" u WHERE c.id=$1 AND c.status<>'archived'
+      AND u.id=$2 AND u.role='admin' AND u.activated_at IS NOT NULL FOR UPDATE OF c FOR SHARE OF u`,[courseId,adminId]);
+    if (!permitted.rowCount) return null;
+    if (assignment && !(await client.query(`SELECT a.id FROM course_assignments a JOIN groups g ON g.id=a.group_id
+      WHERE a.id=$1 AND a.course_id=$2 AND a.status<>'archived' AND g.status='active' FOR SHARE OF a,g`,[assignment,courseId])).rowCount)
+      throw new FieldError('Выберите группу этого курса.','assignment_id');
+    const previous=await client.query('SELECT id FROM nps_surveys WHERE course_id=$1 AND lesson_batch_id=$2',[courseId,batch]);
+    if (previous.rowCount) return previous.rowCount;
+    const result=await client.query(`INSERT INTO nps_surveys(id,lesson_batch_id,course_id,lesson_id,assignment_id,title,question,low_label,high_label,comment_mode,comment_prompt,is_open)
+      SELECT gen_random_uuid(),$2,l.course_id,l.id,$3,$4,$5,$6,$7,$8,$9,$10 FROM lessons l WHERE l.course_id=$1`,
+      [courseId,batch,assignment,settings.title,settings.question,settings.low_label,settings.high_label,settings.comment_mode,settings.comment_prompt,settings.is_open]);
+    if (!result.rowCount) throw new FieldError('Сначала добавьте в программу хотя бы один урок.','lesson_id');
+    return result.rowCount;
+  });
+}
+
+export async function saveSurvey(adminId:string,id:string,courseId:string,revision:number,lessonId:string|null,assignmentId:string|null,settings:SurveySettings,meetingId:string|null=null,editPlacement=false) {
   if (!isUuid(id) || !isUuid(courseId) || lessonId!==null && !isUuid(lessonId) || assignmentId!==null && !isUuid(assignmentId) || meetingId!==null && (!isUuid(meetingId) || lessonId!==null))
     throw new FieldError('Выберите урок и группу этого курса.');
   return transaction(async client=>{
     const permission=await client.query(`SELECT c.id FROM courses c,"user" u WHERE c.id=$1 AND c.status<>'archived'
       AND u.id=$2 AND u.role='admin' AND u.activated_at IS NOT NULL FOR SHARE OF c,u`,[courseId,adminId]);
     if (!permission.rowCount) return null;
-    if (meetingId && revision===0) {
+    if (meetingId && (revision===0 || editPlacement)) {
       const meeting=await client.query<{assignment_id:string}>(`SELECT e.assignment_id FROM course_meetings e JOIN course_assignments a ON a.id=e.assignment_id
         WHERE e.id=$1 AND a.course_id=$2 AND e.cancelled_at IS NULL FOR SHARE OF e,a`,[meetingId,courseId]);
       if (!meeting.rowCount || (assignmentId && meeting.rows[0].assignment_id!==assignmentId))
@@ -81,12 +100,14 @@ export async function saveSurvey(adminId:string,id:string,courseId:string,revisi
     }
     const values=[id,courseId,lessonId,assignmentId,settings.title,settings.question,settings.low_label,settings.high_label,
       settings.comment_mode,settings.comment_prompt,settings.is_open,meetingId];
-    if (revision===0) {
+    if (revision===0 || editPlacement) {
       const placed=await client.query(`SELECT
         ($2::uuid IS NULL OR EXISTS(SELECT 1 FROM lessons WHERE id=$2 AND course_id=$1)) AND
         ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM course_assignments a JOIN groups g ON g.id=a.group_id
          WHERE a.id=$3 AND a.course_id=$1 AND a.status<>'archived' AND g.status='active')) AS valid`,[courseId,lessonId,assignmentId]);
       if (!placed.rows[0].valid) throw new FieldError('Урок и группа должны относиться к выбранному курсу.');
+    }
+    if (revision===0) {
       const created=await client.query(`INSERT INTO nps_surveys
         (id,course_id,lesson_id,assignment_id,title,question,low_label,high_label,comment_mode,comment_prompt,is_open,meeting_id)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (id) DO NOTHING RETURNING id`,values);
@@ -94,13 +115,16 @@ export async function saveSurvey(adminId:string,id:string,courseId:string,revisi
     }
     const {rows:[current]}=await client.query<Survey>('SELECT * FROM nps_surveys WHERE id=$1 AND course_id=$2 FOR UPDATE',[id,courseId]);
     if (!current) return null;
-    if (current.lesson_id!==lessonId || current.meeting_id!==meetingId || current.assignment_id!==assignmentId)
+    const moved=current.lesson_id!==lessonId || current.meeting_id!==meetingId || current.assignment_id!==assignmentId;
+    if (moved && !editPlacement)
       throw new FieldError('Для другого урока или группы создайте отдельный опрос.');
-    if (Object.entries(settings).every(([key,value])=>current[key as keyof SurveySettings]===value)) return id;
+    if (moved && (await client.query('SELECT 1 FROM nps_responses WHERE survey_id=$1 LIMIT 1',[id])).rowCount)
+      throw new FieldError('На опрос уже ответили. Для другого урока или группы создайте новую форму.','lesson_id');
+    if (!moved && Object.entries(settings).every(([key,value])=>current[key as keyof SurveySettings]===value)) return id;
     if (current.revision!==revision) throw new FieldError('Настройки уже изменились. Обновите страницу, чтобы увидеть сохраненную версию.');
     await client.query(`UPDATE nps_surveys SET title=$2,question=$3,low_label=$4,high_label=$5,comment_mode=$6,
-      comment_prompt=$7,named=false,is_open=$8,revision=revision+1 WHERE id=$1`,
-      [id,settings.title,settings.question,settings.low_label,settings.high_label,settings.comment_mode,settings.comment_prompt,settings.is_open]);
+      comment_prompt=$7,named=false,is_open=$8,lesson_id=$9,assignment_id=$10,meeting_id=$11,revision=revision+1 WHERE id=$1`,
+      [id,settings.title,settings.question,settings.low_label,settings.high_label,settings.comment_mode,settings.comment_prompt,settings.is_open,lessonId,assignmentId,meetingId]);
     return id;
   });
 }

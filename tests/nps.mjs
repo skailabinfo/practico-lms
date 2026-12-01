@@ -103,7 +103,7 @@ try {
   assert.equal((await post(second,surveyUrl,{score:'10',revision:firstVersion,teacher_id:teacherA,comment:'Устарело'})).status(),400);
   await schedule(teacherB);
   await second.goto(base+'/feedback');
-  await second.getByRole('link',{name:/Оцените практикум/}).click();
+  await second.locator('main').getByRole('link',{name:/Оцените практикум/}).click();
   await second.getByLabel('Какому преподавателю вы оставляете отзыв?').selectOption(teacherB);
   await second.getByRole('radio',{name:'6',exact:true}).check();
   await second.getByRole('textbox').fill('Нужно больше примеров');

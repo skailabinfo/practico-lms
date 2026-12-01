@@ -1,0 +1,16 @@
+---
+import { BookOpenText, ClipboardList, CirclePlay, Video, ListChecks, MessageSquareText, ListTodo } from 'lucide-react';
+import ProgramActions from './ProgramActions.astro';
+import type {ProgramItem,ProgramSection} from '@/server/course-program.ts';
+interface Props {item:ProgramItem;section:ProgramSection;manage:boolean;archived:boolean}
+const {item,section,manage,archived}=Astro.props;
+const icons={notes:BookOpenText,video:CirclePlay,quiz:ListChecks,homework:ClipboardList,test:ListTodo,nps:MessageSquareText,workshop:Video,lesson:BookOpenText};
+const labels={notes:'',video:'',quiz:'',lesson:'',homework:'Домашнее задание',test:'Тест группы',nps:'NPS-опрос',workshop:'Воркшоп'};
+const Icon=icons[item.kind];
+const detail=[labels[item.kind],item.detail].filter(Boolean).join(' · ');
+---
+<li class="program-material" data-program-row data-key={item.key} data-parent={section.id} id={'item-'+(section.id==='course' || item.key.includes(':')?item.key.replace(':','-'):section.id+'-'+item.key)}>
+  <span class="program-kind" data-kind={item.kind}><Icon size={18} aria-hidden="true"/></span>
+  <div class="program-item-copy">{archived?<strong>{item.title}</strong>:<a href={item.href}>{item.title}</a>}{detail && <small>{detail}</small>}</div>
+  {!archived && <ProgramActions {item} {section} {manage} remove={item.remove}/>}
+</li>

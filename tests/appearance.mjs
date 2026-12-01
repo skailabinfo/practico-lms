@@ -79,6 +79,7 @@ async function checkCatalogCovers() {
   await admin.setViewportSize({width:1440,height:980});
   await admin.goto(catalog);
   await switchTheme(admin,'light');
+  await admin.getByRole('link',{name:'Новый курс',exact:true}).click();
   await form.getByLabel('Название курса',{exact:true}).fill(title);
   await input.setInputFiles(plainFile);
   await submit.click();
@@ -282,6 +283,7 @@ try {
   assert.equal((await editor.request.get(config)).status(),404);
   assert.equal((await editor.request.get(custom)).status(),404);
   await admin.goto(editorPath);
+  await admin.locator('.program-more > summary').click();
   await admin.getByRole('link',{name:'Оформление курса',exact:true}).click();
   assert.equal(new URL(admin.url()).pathname,custom);
   await admin.getByLabel('Свой акцент для курса').check();

@@ -6,10 +6,11 @@ import Workspace from './Workspace.astro';
 import type { LessonView } from '@/server/lesson-views.ts';
 import { courseLessons, courseMeetings, myCourses, type Assignment, type LessonRow, type StudentMeeting } from '@/server/student.ts';
 import { homeworkList, type HomeworkRow } from '@/server/homework.ts';
+import { learnerProgram, type LearnerProgram } from '@/server/learner-program.ts';
 import { getCourseAppearances, getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandLogo } from '@/lib/appearance.ts';
 type Course = Pick<Assignment,'id'|'course_id'|'title'|'has_consultation_access'|'homework_enabled'|'tests_enabled'>;
-interface Props { title:string; section:string; course?:Course; lessons?:LessonRow[]; currentLessonId?:string; selected?:LessonView; meetings?:StudentMeeting[]; workshopId?:string; homework?:HomeworkRow[]; appearance?:CourseAppearance }
+interface Props { title:string; section:string; course?:Course & {program_order?:string[]}; lessons?:LessonRow[]; currentLessonId?:string; selected?:LessonView; meetings?:StudentMeeting[]; workshopId?:string; homework?:HomeworkRow[]; appearance?:CourseAppearance; outline?:LearnerProgram }
 const { title, section, course, currentLessonId, selected, workshopId } = Astro.props;
 const user = Astro.locals.user!;
 const platform = Astro.locals.appearance ??= await getPlatformAppearance();
@@ -22,13 +23,14 @@ const [courses, lessons, meetings, homework, courseAppearance] = course ? await 
   Astro.props.appearance ?? getCourseAppearances([course.course_id]).then(appearances=>appearances.get(course.course_id)),
 ]) : [[], [], [], [], undefined];
 const navigation = courseAppearance?.theme.navigation ?? platform.theme.navigation;
+const outline=course ? Astro.props.outline ?? await learnerProgram(user.id,course,lessons,meetings,homework) : undefined;
 const hasOtherCourses = course && courses.some(option => option.course_id !== course.course_id);
 const home = course && !hasOtherCourses ? `/courses/${course.id}` : '/courses';
 ---
 <Shell {title} {courseAppearance}>
   <Workspace slot="workspace" {home} {section} area={hasOtherCourses ? 'Мои курсы' : 'Обучение'} areaHref={hasOtherCourses ? home : undefined} {navigation} {logo}
     brandName={platform.theme.name} defaultBrand={!platform.assets.logo}>
-    <StudentNav slot="navigation" {course} {courses} {navigation} {lessons} {currentLessonId} {selected} {meetings} {workshopId} {homework} />
+    <StudentNav slot="navigation" {course} {courses} {navigation} {outline} {currentLessonId} {selected} {meetings} {workshopId} {homework} />
     <Fragment slot="account">
           <a href={course ? `/courses/assistant?course=${course.id}` : '/courses/assistant'}><MessagesSquare size={16} aria-hidden="true" /> Подключить AI-помощника</a>
           <a href={course ? `/courses/password?course=${course.id}` : '/courses/password'}><KeyRound size={16} aria-hidden="true" /> Сменить пароль</a>

@@ -9,11 +9,13 @@ import type { LessonView } from './lesson-views.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
+  program_order:string[];
   id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean; homework_enabled: boolean; tests_enabled: boolean;
 };
 export type CourseOption = { id: string; course_id:string; title: string; group_name: string };
 type StudentCourseChoice = { courseId: string; title: string; assignments: CourseOption[] };
 export type LessonRow = {
+  program_order:string[];
   is_open:boolean; opens_at:Date|null; release_mode:'all'|'scheduled'|'manual';
   id: string; position: number; title: string;
   completed_at: Date | null; visited_at: Date | null;
@@ -33,7 +35,7 @@ const releaseJoin = 'JOIN lesson_release_access release ON release.assignment_id
 const active = `m.user_id=$1 AND m.revoked_at IS NULL AND membership_includes_assignment(m,a.id) AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const consultationAccess = 'c.consultations_enabled AND a.consultations_enabled AND m.consultation_limit > 0';
-const heading = `a.id,a.course_id,c.title,c.description,g.id AS group_id,g.name AS group_name,m.consultation_limit,c.tests_enabled,
+const heading = `a.id,a.course_id,c.title,c.description,c.program_order,g.id AS group_id,g.name AS group_name,m.consultation_limit,c.tests_enabled,
   (${consultationAccess}) AS has_consultation_access, ${homeworkAccess} AS homework_enabled`;
 
 // A personal booking belongs to the group and is visible only to the person who booked it.
@@ -87,7 +89,7 @@ export async function studentAssignment(userId: string, assignmentId: string, co
 
 export async function courseLessons(userId: string, assignmentId: string) {
   return (await db.query<LessonRow>(
-    `SELECT l.id,l.position,r.title,release.is_open,release.opens_at,release.mode AS release_mode,
+    `SELECT l.id,l.position,l.program_order,r.title,release.is_open,release.opens_at,release.mode AS release_mode,
         r.id AS revision_id, ${notesEnabled} AS notes_enabled, ${quizzesEnabled} AS quizzes_enabled,
         ${completedForGroup} AS completed_at,${countsTowardsProgress} AS counts_towards_progress,p.visited_at,
         array_remove(ARRAY[CASE WHEN r.video_id IS NOT NULL THEN 'video' END,
