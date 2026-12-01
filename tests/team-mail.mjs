@@ -417,6 +417,64 @@ try {
   await admin.getByRole('button',{name:'Удалить шаблон'}).click();
   assert.equal(await customRow.count(),0);
   console.log('Temporary login, HTML upload, preview, group and individual delivery, access resend and template deletion passed');
+
+  const pasteGroup=await createGroup(form({name:'Список '+uid}));
+  const pasteAssignment=await assignCourse(pasteGroup.id,course.id);
+  await activateAssignment(pasteGroup.id,pasteAssignment.id);
+  const pastePath='/admin/groups/'+pasteGroup.id;
+  const firstEmail='a-list+'+uid.slice(0,8)+'@practico.test';
+  const nextEmail='b-list+'+uid.slice(0,8)+'@practico.test';
+  const batchCounts=async()=> (await db.query(
+    'SELECT count(*)::int AS members,(SELECT count(*)::int FROM email_outbox WHERE assignment_id=$2) AS letters FROM group_memberships WHERE group_id=$1',
+    [pasteGroup.id,pasteAssignment.id],
+  )).rows[0];
+  await admin.goto(pastePath);
+  await admin.getByRole('link',{name:'Вставить список',exact:true}).click();
+  const textList=admin.getByRole('textbox',{name:'Участники для добавления',exact:true});
+  const submit=admin.getByRole('button',{name:'Добавить в группу',exact:true});
+  const firstLine='Анна; '+firstEmail+'; 3';
+  const invalidList=firstLine+'\n\nИлья; неверный-адрес';
+  await textList.fill(invalidList);
+  await admin.getByRole('link',{name:'По одному',exact:true}).click();
+  assert.equal(await admin.locator('#member-list').isDisabled(),true);
+  assert.equal(await admin.getByLabel('Имя участника',{exact:true}).isEnabled(),true);
+  await admin.getByRole('link',{name:'Вставить список',exact:true}).click();
+  assert.equal(await textList.inputValue(),invalidList);
+  await submit.click();
+  await admin.getByRole('alert').getByText(/Строка 3\./).waitFor();
+  assert.equal(await textList.inputValue(),invalidList);
+  assert.deepEqual(await batchCounts(),{members:0,letters:0});
+  await textList.fill(firstLine+'\nСотрудник; '+editorEmail);
+  await submit.click();
+  await admin.getByRole('alert').getByText(/Строка 2.*сотрудником/).waitFor();
+  assert.deepEqual(await batchCounts(),{members:0,letters:0});
+  assert.equal((await db.query('SELECT FROM "user" WHERE email=$1',[firstEmail])).rowCount,0);
+  const validList=firstLine+'\nИлья\t'+nextEmail;
+  await admin.goto(pastePath+'?form=group-members&mode=paste#group-members');
+  await textList.fill(validList);
+  await admin.setViewportSize({width:320,height:810});
+  assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),320);
+  await textList.scrollIntoViewIfNeeded();
+  await capture(admin,'group-paste-mobile');
+  await admin.setViewportSize({width:1280,height:840});
+  await capture(admin,'group-paste-desktop');
+  await submit.click();
+  await admin.getByText('Добавлено участников: 2. Уже в группе: 0.',{exact:true}).waitFor();
+  assert.deepEqual(await batchCounts(),{members:2,letters:2});
+
+  const native=await browser.newContext({baseURL:base,javaScriptEnabled:false,storageState:await admin.context().storageState()});
+  const nativePage=await native.newPage();
+  await nativePage.goto(pastePath);
+  await nativePage.getByRole('button',{name:'Добавить участника',exact:true}).click();
+  await nativePage.getByRole('link',{name:'Вставить список',exact:true}).click();
+  await nativePage.getByRole('textbox',{name:'Участники для добавления',exact:true}).fill(validList.replace('; 3','; 8'));
+  await nativePage.getByRole('button',{name:'Добавить в группу',exact:true}).click();
+  await nativePage.getByText('Добавлено участников: 0. Уже в группе: 2.',{exact:true}).waitFor();
+  const limits=(await db.query('SELECT consultation_limit FROM group_memberships m JOIN "user" u ON u.id=m.user_id WHERE group_id=$1 ORDER BY u.email',[pasteGroup.id])).rows;
+  assert.deepEqual(limits.map(m=>m.consultation_limit),[3,0]);
+  assert.deepEqual(await batchCounts(),{members:2,letters:2});
+  await native.close();
+  console.log('Pasted group roster: validation by line, atomic rollback, mixed separators, mobile form, no-JavaScript submission and duplicate invite suppression passed');
 } finally {
   if (previous) await db.query('UPDATE mail_templates SET subject=$1,body=$2 WHERE invitation AND subject=$3',[previous.subject,previous.body,subject]);
   else await db.query('DELETE FROM mail_templates WHERE invitation AND subject=$1',[subject]);

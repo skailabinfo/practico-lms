@@ -52,7 +52,7 @@ const open = Boolean(issue) || searchParams.get('form') === id;
     const changeOpen = (expanded: boolean) => {
       editor.hidden = !expanded;
       trigger.setAttribute('aria-expanded', String(expanded));
-      if (expanded) editor.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea')?.focus();
+      if (expanded) editor.querySelector<HTMLElement>('input:not([type=hidden]):enabled, select:enabled, textarea:enabled')?.focus();
       else trigger.focus();
     };
     toggle.addEventListener('submit', event => {

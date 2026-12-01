@@ -445,6 +445,9 @@
 .group-count { padding:1px 9px; border-radius:var(--radius-pill); background:var(--color-canvas); color:var(--color-muted); font-size:.8125rem; font-weight:650; font-variant-numeric:tabular-nums; }
 .group-inline { padding:clamp(14px,2vw,24px); border:1px solid var(--surface-edge); border-radius:var(--radius-input); background:var(--color-canvas); }
 .group-inline > .form { max-width:44rem; }
+.member-entry-fields { border:0; margin:0; padding:0; }
+.member-entry-fields textarea { line-height:1.6; tab-size:3; }
+.group-section:has([data-group-toggle] [aria-expanded=true]) .roster-paste-shortcut { display:none; }
 .group-member-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; }
 .enrollment-picker { min-width:0; padding:0; margin:0; border:0; }
 .enrollment-picker legend { margin-bottom:8px; font-size:.875rem; font-weight:650; }
@@ -484,6 +487,7 @@
 @media (max-width:600px) {
   .group-member-fields { grid-template-columns:minmax(0,1fr); }
   .group-directory-nav { gap:10px; }
+  .member-entry-modes svg { display:none; }
   .roster-filters .roster-search { flex-basis:100%; }
   .roster-group-filter { flex:1 1 8rem; }
   .group-section-heading > form { flex:1 1 100%; }

@@ -1,8 +1,8 @@
 ---
-import { ArrowLeft, BookOpen, CalendarDays, Download, Mail, Upload, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, ClipboardList, Download, Mail, Upload, Users } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import GroupActionPanel from '@/components/GroupActionPanel.astro';
-import GroupMemberFields from '@/components/GroupMemberFields.astro';
+import GroupMemberEntry from '@/components/GroupMemberEntry.astro';
 import ParticipantRoster from '@/components/ParticipantRoster.astro';
 import ParticipantRow from '@/components/ParticipantRow.astro';
 import Notice from '@/components/Notice.astro';
@@ -13,7 +13,8 @@ import { setAssignmentHomework } from '@/server/homework-access.ts';
 import { deliveryLabels } from '@/server/participants.ts';
 import { displayDate } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { parseMembers } from '@/server/member-csv.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { parseMemberList, parseMembers } from '@/server/member-csv.ts';
 import { FieldError, field, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.groupId;
@@ -32,17 +33,24 @@ const messages: Record<string,string> = {
   revoke:'Доступ участника отозван.',
 };
 if (Astro.request.method === 'POST') {
-  form = await Astro.request.formData();
-  const action = field(form,'action');
   const result = await runForm(async () => {
+    // URL-encoded non-ASCII fields can use three bytes per original byte.
+    form = await readLimitedForm(Astro.request,1600000,'Слишком большой запрос. Разделите список на части.');
+    const action = field(form,'action');
     const userId = field(form,'user_id');
     switch (action) {
       case 'assign': await assignCourse(id,field(form,'course_id')); break;
       case 'activate': await activateAssignment(id,field(form,'assignment_id')); break;
+      case 'paste':
       case 'import': {
-        const file = form.get('file');
-        if (!(file instanceof File) || !file.size || file.size > 512000) throw new FieldError('Выберите CSV-файл до 500 КБ.');
-        const rows = parseMembers(await file.text());
+        let rows;
+        if (action === 'paste') {
+          rows = parseMemberList(field(form,'member_list'));
+        } else {
+          const file = form.get('file');
+          if (!(file instanceof File) || !file.size || file.size > 512000) throw new FieldError('Выберите CSV-файл до 500 КБ.');
+          rows = parseMembers(await file.text());
+        }
         const added = await addMembers(id,rows);
         return seeOther(`${path}?added=${added}&skipped=${rows.length-added}`);
       }
@@ -70,6 +78,7 @@ const readyCourses = courses.filter(course => !assignments.some(assignment => as
 const hasActive = assignments.some(assignment => assignment.status === 'active');
 const saved = Astro.url.searchParams.get('saved') ?? '';
 const action = field(form,'action');
+const memberIssue = action === 'add' || action === 'paste' ? issue : undefined;
 const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
 ---
 <Shell title={group.name}>
@@ -79,7 +88,7 @@ const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
       <div class="toolbar"><h1>{group.name}</h1><DeleteLink kind="group" id={id} /></div>
     </header>
     {/^[0-9]{1,4}$/.test(Astro.url.searchParams.get('added') ?? '') && <Notice message={`Добавлено участников: ${Astro.url.searchParams.get('added')}. Уже в группе: ${Number(Astro.url.searchParams.get('skipped')) || 0}.`} />}
-    <Notice message={action !== 'add' && action !== 'assign' ? issue?.message : undefined} error />
+    <Notice message={!memberIssue && action !== 'assign' ? issue?.message : undefined} error />
     <Notice message={Object.hasOwn(messages,saved) ? messages[saved] : undefined} />
     <GroupActionPanel id="assign-course" title="Назначенные курсы" count={assignments.length}
       actionLabel={group.status === 'active' && readyCourses.length ? 'Назначить курс' : undefined}
@@ -132,10 +141,11 @@ const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
         : 'Группе пока не назначены курсы.'}</p>}
     </GroupActionPanel>
     <GroupActionPanel id="group-members" title="Участники группы" count={members.length} secondary={assignments.length === 0}
-      actionLabel={group.status === 'active' ? 'Добавить участника' : undefined} submitLabel="Добавить в группу" issue={action === 'add' ? issue : undefined}>
+      actionLabel={group.status === 'active' ? 'Добавить участника' : undefined} submitLabel="Добавить в группу" issue={memberIssue}>
       <Users slot="icon" size={21} aria-hidden="true" />
-      <GroupMemberFields slot="fields" {form} {hasActive} issue={action === 'add' ? issue : undefined} />
+      <GroupMemberEntry slot="fields" {form} {hasActive} issue={memberIssue} />
       <div class="roster-tools">
+        {group.status === 'active' && <a class="roster-paste-shortcut" href={path+'?form=group-members&mode=paste#group-members'}><ClipboardList size={15} aria-hidden="true" />Вставить список</a>}
         {group.status === 'active' && members.some(member => !member.revoked_at) && <a href={'/admin/mail?view=send&group='+id}><Mail size={15} aria-hidden="true" /> Написать группе</a>}
         <a href={path+'/members.csv'}><Download size={15} aria-hidden="true" /> Скачать CSV</a>
         {group.status === 'active' && <details open={action === 'import' && Boolean(issue)}><summary><Upload size={15} aria-hidden="true" /> Импорт из CSV</summary>

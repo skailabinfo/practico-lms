@@ -1,0 +1,71 @@
+---
+import { ClipboardList, UserRound } from 'lucide-react';
+import GroupMemberFields from './GroupMemberFields.astro';
+import type { FormIssue } from '@/server/http.ts';
+import { field } from '@/server/validation.ts';
+
+interface Props { form:FormData; hasActive:boolean; issue?:FormIssue }
+const { form, hasActive, issue } = Astro.props;
+const action = field(form,'action');
+const paste = action === 'paste' || (!action && Astro.url.searchParams.get('mode') === 'paste');
+const params = new URLSearchParams({form:'group-members'});
+for (const name of ['q','selected']) {
+  const value = Astro.url.searchParams.get(name);
+  if (value) params.set(name,value);
+}
+const singleUrl = Astro.url.pathname+'?'+params+'#group-members';
+params.set('mode','paste');
+const pasteUrl = Astro.url.pathname+'?'+params+'#group-members';
+const invalid = issue?.field === 'member_list';
+---
+<nav class="group-directory-nav member-entry-modes" aria-label="Способ добавления участников" data-member-entry-nav>
+  <a href={singleUrl} data-mode="one" aria-controls="group-entry-one" aria-current={!paste ? 'page' : undefined}>
+    <UserRound size={16} aria-hidden="true" />По одному
+  </a>
+  <a href={pasteUrl} data-mode="paste" aria-controls="group-entry-paste" aria-current={paste ? 'page' : undefined}>
+    <ClipboardList size={16} aria-hidden="true" />Вставить список
+  </a>
+</nav>
+<fieldset id="group-entry-one" class="form member-entry-fields" data-member-fields="one" disabled={paste} hidden={paste}>
+  <legend class="sr-only">Один участник</legend>
+  <GroupMemberFields {form} {hasActive} {issue}/>
+</fieldset>
+<fieldset id="group-entry-paste" class="form member-entry-fields" data-member-fields="paste" disabled={!paste} hidden={!paste}>
+  <legend class="sr-only">Несколько участников</legend>
+  <input type="hidden" name="action" value="paste"/>
+  <div class="field">
+    <label for="member-list">Участники для добавления</label>
+    <small class="hint" id="member-list-format">Один человек на строку. Укажите имя и email. Третьим полем можно добавить количество консультаций, по умолчанию 0.</small>
+    <textarea id="member-list" name="member_list" required rows="6" spellcheck="false" autocapitalize="off" autofocus={invalid}
+      aria-invalid={invalid || undefined} aria-describedby={'member-list-format member-list-separators'+(invalid ? ' form-error' : '')}
+      placeholder={'Анна Смирнова; anna@example.com; 2\nИлья Петров; ilya@example.com'}>{field(form,'member_list')}</textarea>
+    <small class="hint" id="member-list-separators">Разделяйте поля точкой с запятой, запятой, табуляцией или вертикальной чертой. Можно вставить до 1000 участников прямо из таблицы.</small>
+  </div>
+  <p class="hint">{hasActive ? 'Новым участникам придет письмо с доступом к курсу.' : 'Приглашения придут после открытия доступа к курсу.'}</p>
+</fieldset>
+
+<script>
+  const nav = document.querySelector<HTMLElement>('[data-member-entry-nav]');
+  const form = nav?.closest('form');
+  if (nav && form) {
+    const links = nav.querySelectorAll<HTMLAnchorElement>('[data-mode]');
+    const panels = form.querySelectorAll<HTMLFieldSetElement>('[data-member-fields]');
+    const initialMode = nav.querySelector<HTMLElement>('[aria-current=page]')?.dataset.mode;
+    const notice = form.querySelector<HTMLElement>('#form-error');
+    for (const link of links) link.addEventListener('click',event => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      for (const item of links) {
+        if (item === link) item.setAttribute('aria-current','page');
+        else item.removeAttribute('aria-current');
+      }
+      for (const panel of panels) {
+        const active = panel.dataset.memberFields === link.dataset.mode;
+        panel.disabled = !active;
+        panel.hidden = !active;
+        if (active) panel.querySelector<HTMLElement>('input:not([type=hidden]), textarea')?.focus();
+      }
+      if (notice) notice.hidden = initialMode !== link.dataset.mode;
+    });
+  }
+</script>

@@ -161,12 +161,17 @@ export async function addMember(groupId: string, form: FormData) {
   return addMembers(groupId,[{name,email,limit:consultationLimit(form)}]);
 }
 
-export async function addMembers(groupId:string, members:MemberInput[]) {
+export async function addMembers(groupId:string, members:(MemberInput & {line?:number})[]) {
   return transaction(async connection => {
     await lockGroup(connection,groupId);
     let added = 0;
     for (const member of [...members].sort((a,b) => a.email.localeCompare(b.email))) {
-      if ((await addToGroup(connection,groupId,member)).added) added++;
+      try {
+        if ((await addToGroup(connection,groupId,member)).added) added++;
+      } catch (error) {
+        if (error instanceof FieldError && member.line) throw new FieldError('Строка '+member.line+'. '+error.message,'member_list');
+        throw error;
+      }
     }
     return added;
   });
