@@ -1,0 +1,49 @@
+---
+import type { DirectoryEnrollmentPlan, Group } from '@/server/admin.ts';
+interface Props { plan:DirectoryEnrollmentPlan; groups:Group[] }
+const {plan,groups} = Astro.props;
+const nameCounts = new Map<string,number>();
+for (const group of groups) nameCounts.set(group.name,(nameCounts.get(group.name) ?? 0)+1);
+const options = groups.map(group=>({
+  id:group.id,label:nameCounts.get(group.name)! > 1 ? group.name+' · '+group.id.slice(-8) : group.name,
+}));
+const labels = new Map(options.map(option=>[option.id,option.label]));
+const sharedNames = plan.sharedGroups.map(id=>labels.get(id) ?? 'Недоступная группа').join(', ');
+---
+<section class="directory-preview" data-directory-preview aria-labelledby="distribution-preview">
+  <h3 id="distribution-preview">Распределение по группам</h3>
+  <p class="hint">Выберите группу для каждого участника. «Без группы» сохранит профиль без нового зачисления.</p>
+  <input type="hidden" name="has_preview" value="1" />
+  <ul>{plan.entries.map(row=>{
+    const unavailable = row.choice !== 'none' && row.choice !== 'common' && !labels.has(row.choice);
+    return <li class="distribution-row">
+      <span class="distribution-person"><strong>{row.name}</strong><small>{row.email}</small></span>
+      <label class="distribution-choice">
+        <span class="sr-only">Группа для {row.email}</span>
+        <select name={'row_group_'+row.key} aria-invalid={unavailable || undefined} aria-describedby={unavailable ? 'form-error' : undefined}>
+          <option value="none" selected={row.choice==='none'}>Без группы</option>
+          {(plan.sharedGroups.length > 1 || row.choice==='common') && <option value="common" selected={row.choice==='common'}>
+            {sharedNames ? 'Группы списка · '+sharedNames : 'Группы списка не выбраны'}
+          </option>}
+          {unavailable && <option value={row.choice} data-unavailable selected>Группа недоступна. Выберите другую</option>}
+          {options.map(option=><option value={option.id} selected={row.choice===option.id}>{option.label}</option>)}
+        </select>
+      </label>
+      <input type="hidden" name={'row_source_'+row.key} value={row.baseline} />
+    </li>;
+  })}</ul>
+</section>
+<p class="hint" role="status" data-distribution-stale hidden>Нажмите «Посмотреть распределение», чтобы обновить строки. Ваш выбор групп сохранится для тех же email.</p>
+<script>
+  document.querySelector('[data-directory-preview]')?.addEventListener('change', event => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || !select.querySelector('[data-unavailable]')) return;
+    if (select.selectedOptions[0]?.hasAttribute('data-unavailable')) {
+      select.setAttribute('aria-invalid','true');
+      select.setAttribute('aria-describedby','form-error');
+    } else {
+      select.removeAttribute('aria-invalid');
+      select.removeAttribute('aria-describedby');
+    }
+  });
+</script>

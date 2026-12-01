@@ -476,12 +476,14 @@
 .group-id-copy:hover { background:var(--color-blue-soft); border-radius:var(--radius-input); }
 .directory-targets > .form { margin-top:6px; }
 .directory-preview-action { justify-self:start; }
-.directory-preview h3 { margin-bottom:8px; font-size:1rem; }
-.directory-preview ul { padding:0; margin:0; list-style:none; max-height:18rem; overflow:auto; }
-.directory-preview li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; padding:10px 0; border-top:1px solid var(--surface-edge); font-size:.875rem; overflow-wrap:anywhere; }
-.directory-preview li > span { min-width:0; }
-.directory-preview small, .directory-preview li > span + span { color:var(--color-muted); }
-.directory-preview small, .directory-preview li > span > span { display:block; }
+.directory-preview h3 { margin-bottom:4px; font-size:1rem; scroll-margin-top:6rem; }
+.directory-preview > .hint { margin:0 0 10px; }
+.directory-preview ul { padding:0; margin:0; list-style:none; max-height:min(50vh,26rem); overflow:auto; }
+.directory-preview .distribution-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:6px 18px; padding:10px 4px; border-top:1px solid var(--surface-edge); }
+.distribution-person, .distribution-choice { min-width:0; }
+.distribution-person { display:grid; gap:2px; font-size:.875rem; overflow-wrap:anywhere; }
+.distribution-person small { color:var(--color-muted); }
+.distribution-choice select { text-overflow:ellipsis; }
 .group-page-heading { display:grid; gap:6px; }
 .group-page-heading .crumb, .group-directory-search .crumb { margin:0; }
 .group-section .list, .group-inline, .group-section-heading h2 { scroll-margin-top:80px; }
@@ -510,6 +512,7 @@
   .allowance-switch input::before { display:none; }
 }
 @media (max-width:600px) {
+  .directory-preview .distribution-row { grid-template-columns:minmax(0,1fr); }
   .group-member-fields { grid-template-columns:minmax(0,1fr); }
   .group-directory-nav { gap:10px; }
   .member-entry-modes svg { display:none; }

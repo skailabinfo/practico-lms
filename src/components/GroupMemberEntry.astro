@@ -38,7 +38,7 @@ const invalid = issue?.field === 'member_list';
   <div class="field">
     <label for="member-list">Участники для добавления</label>
     <small class="hint" id="member-list-format">{directory
-      ? 'Один человек на строку. Для создания профиля достаточно имени и email. Для зачисления можно добавить ID группы третьим полем, число консультаций - четвертым.'
+      ? 'Один человек на строку. Введите имя и email, затем нажмите «Посмотреть распределение», чтобы выбрать группы по названию. Если в таблице уже есть ID группы и число консультаций, вставьте их третьим и четвертым полем.'
       : 'Один человек на строку. Укажите имя и email. Третьим полем можно добавить количество консультаций, по умолчанию 0.'}</small>
     <textarea id="member-list" name="member_list" required rows="6" spellcheck="false" autocapitalize="off" autofocus={invalid}
       aria-invalid={invalid || undefined} aria-describedby={'member-list-format member-list-separators'+(invalid ? ' form-error' : '')}
@@ -59,14 +59,27 @@ const invalid = issue?.field === 'member_list';
     const initialMode = nav.querySelector<HTMLElement>('[aria-current=page]')?.dataset.mode;
     const notice = form.querySelector<HTMLElement>('#form-error');
     const preview = form.querySelector<HTMLElement>('[data-directory-preview]');
-    const clearPreview = () => { if (preview) preview.hidden = true; };
-    form.addEventListener('input',clearPreview);
-    form.addEventListener('change',clearPreview);
-    form.addEventListener('reset',clearPreview);
+    const stale = form.querySelector<HTMLElement>('[data-distribution-stale]');
+    let sourceEdited = false;
+    const showDistribution = (inPasteMode:boolean) => {
+      if (preview) preview.hidden = !inPasteMode || sourceEdited;
+      if (stale) stale.hidden = !inPasteMode || !sourceEdited;
+    };
+    const sourceChanged = (event:Event) => {
+      if (!(event.target instanceof Element) || !event.target.matches('[name=member_list], [name=group_id]')) return;
+      sourceEdited = true;
+      showDistribution(nav.querySelector<HTMLElement>('[aria-current=page]')?.dataset.mode === 'paste');
+    };
+    form.addEventListener('input',sourceChanged);
+    form.addEventListener('change',sourceChanged);
+    form.addEventListener('reset',()=>{
+      sourceEdited = false;
+      showDistribution(nav.querySelector<HTMLElement>('[aria-current=page]')?.dataset.mode === 'paste');
+    });
     for (const link of links) link.addEventListener('click',event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      clearPreview();
+      showDistribution(link.dataset.mode === 'paste');
       for (const item of links) {
         if (item === link) item.setAttribute('aria-current','page');
         else item.removeAttribute('aria-current');

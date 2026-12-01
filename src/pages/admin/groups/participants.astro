@@ -4,12 +4,13 @@ import GroupActionPanel from '@/components/GroupActionPanel.astro';
 import GroupDirectoryNav from '@/components/GroupDirectoryNav.astro';
 import GroupMemberEntry from '@/components/GroupMemberEntry.astro';
 import EnrollmentGroupPicker from '@/components/EnrollmentGroupPicker.astro';
+import DirectoryDistribution from '@/components/DirectoryDistribution.astro';
 import ConsultationAllowance from '@/components/ConsultationAllowance.astro';
 import { UsersRound } from 'lucide-react';
 import Notice from '@/components/Notice.astro';
 import ParticipantRoster from '@/components/ParticipantRoster.astro';
 import ParticipantRow from '@/components/ParticipantRow.astro';
-import { saveDirectoryMembers, previewDirectoryMembers, listGroups } from '@/server/admin.ts';
+import { checkDirectoryPreview, directoryEnrollmentPlan, saveDirectoryMembers, listGroups, type DirectoryEnrollmentPlan } from '@/server/admin.ts';
 import { participantDirectory } from '@/server/participants.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { readLimitedForm } from '@/server/forms.ts';
@@ -21,17 +22,20 @@ const selectedGroup = params.get('group') ?? '';
 const query = (params.get('q') ?? '').trim().slice(0,160);
 let issue: FormIssue | undefined;
 let form = new FormData();
-let preview:Awaited<ReturnType<typeof previewDirectoryMembers>>|undefined;
+let preview:DirectoryEnrollmentPlan|undefined;
 if (Astro.request.method === 'POST') {
   const result = await runForm(async () => {
-    form = await readLimitedForm(Astro.request,1600000,'Слишком большой запрос. Разделите список на части.');
+    form = await readLimitedForm(Astro.request,2_000_000,'Слишком большой запрос. Разделите список на части.');
     const action = field(form,'action');
     if (action !== 'add' && action !== 'paste') return inaccessible();
-    if (action === 'paste' && field(form,'intent') === 'preview') {
-      preview = await previewDirectoryMembers(form);
+    const plan = directoryEnrollmentPlan(form);
+    const wantsPreview = action === 'paste' && field(form,'intent') === 'preview';
+    if (wantsPreview || (action === 'paste' && form.has('has_preview'))) preview = plan;
+    if (wantsPreview) {
+      await checkDirectoryPreview(plan);
       return null;
     }
-    const {studentId,groupIds,added,created,existing} = await saveDirectoryMembers(form);
+    const {studentId,groupIds,added,created,existing} = await saveDirectoryMembers(plan);
     if (action === 'paste') {
       const next = new URLSearchParams({saved:'list',created:String(created),existing:String(existing),added:String(added)});
       if (!groupIds.length && !existing) next.set('group','none');
@@ -56,6 +60,9 @@ if (Astro.request.method === 'GET' && selectedGroup && selectedGroup !== 'none' 
 const rows = selectedGroup === 'none' ? people.filter(person=>!person.groups.length)
   : selectedGroup ? people.filter(person=>person.groups.some(g=>g.id === selectedGroup)) : people;
 const checked = form.getAll('group_id');
+// Keep row edits through a text parsing error until a corrected list can be previewed.
+const restoreChoices = !preview && issue && form.has('has_preview') ? [...form].filter(([key,value])=>
+  /^row_(?:group|source)_[\w-]{43}$/.test(key) && typeof value === 'string' && value.length <= 36) : [];
 const saved = params.get('saved');
 const resultCount = (key:string) => /^\d{1,9}$/.test(params.get(key) ?? '') ? params.get(key) : '0';
 const enrollPath = path+'/enroll'+(selectedGroup ? '?group='+encodeURIComponent(selectedGroup) : '');
@@ -79,17 +86,16 @@ const enrollPath = path+'/enroll'+(selectedGroup ? '?group='+encodeURIComponent(
           <summary>Выбрать группы для зачисления сразу<span data-selected-groups></span></summary>
           <div class="form">
             <EnrollmentGroupPicker {groups} {checked} {issue} />
-            <small class="hint">Выбранные группы применятся ко всем строкам без своего ID группы.</small>
+            <small class="hint">При добавлении списком эти группы выбраны по умолчанию. В предпросмотре можно изменить выбор для каждого участника.</small>
             <ConsultationAllowance {form} {issue} label="Доступно консультаций в каждой новой группе" />
           </div>
         </details>}
         <p class="hint">Без группы сохранится только профиль. Приглашение придет, когда участнику откроется курс в группе.</p>
-        {preview && <section class="directory-preview" data-directory-preview aria-labelledby="distribution-preview">
-          <h3 id="distribution-preview">Распределение по группам</h3>
-          <ul>{preview.map(row=><li><span>{row.name}<small>{row.email}</small></span>
-            <span>{row.groups.length ? row.groups.map(g=><span title={g.id}>{g.name}</span>) : 'Только профиль'}</span>
-          </li>)}</ul>
-        </section>}
+        {preview && <DirectoryDistribution plan={preview} {groups} />}
+        {restoreChoices.length > 0 && <>
+          <input type="hidden" name="has_preview" value="1" />
+          {restoreChoices.map(([name,value])=><input type="hidden" {name} value={String(value)} />)}
+        </>}
       </Fragment>
       <ParticipantRoster count={rows.length} {groups} {selectedGroup} {query}>
         {rows.map(p=><ParticipantRow person={p} groups={p.groups} filter={selectedGroup}>

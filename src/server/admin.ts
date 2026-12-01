@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { checkCourseManager, type CourseActor, type CourseModules } from './course-settings.ts';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
@@ -196,14 +196,14 @@ function selectedGroupIds(form:FormData, required:boolean) {
 }
 
 async function resolveEnrollmentGroups(connection:PoolClient|typeof db, groupIds:string[], lock:boolean, members:DirectoryMember[] = []) {
-  if (!groupIds.length) return [];
+  if (!groupIds.length) return;
   // Lock overlapping groups in the same order before locking any accounts.
-  const {rows} = await connection.query<{id:string;name:string}>(
-    "SELECT id,name FROM groups WHERE id=ANY($1::uuid[]) AND status='active' ORDER BY id"+(lock ? ' FOR UPDATE' : ''),[groupIds],
+  const {rows} = await connection.query<{id:string}>(
+    "SELECT id FROM groups WHERE id=ANY($1::uuid[]) AND status='active' ORDER BY id"+(lock ? ' FOR UPDATE' : ''),[groupIds],
   );
-  if (rows.length === groupIds.length) return rows;
+  if (rows.length === groupIds.length) return;
   const active = new Set(rows.map(g=>g.id));
-  const row = members.find(member=>member.groupId && !active.has(member.groupId));
+  const row = members.find(member=>member.line !== undefined && member.groupId && !active.has(member.groupId));
   if (row) throw new FieldError('Строка '+row.line+'. Группа с таким ID не найдена среди активных.','member_list');
   throw new FieldError('Одна из выбранных групп больше недоступна. Проверьте список.','group_id');
 }
@@ -216,42 +216,59 @@ async function grantSelectedGroups(connection:PoolClient, studentId:string, grou
   return added;
 }
 
-function directoryEnrollmentPlan(form:FormData) {
+export function directoryEnrollmentPlan(form:FormData) {
   const groups = selectedGroupIds(form,false);
   const limit = consultationLimit(form);
-  const members:DirectoryMember[] = field(form,'action') === 'paste'
+  const paste = field(form,'action') === 'paste';
+  const preview = paste && field(form,'intent') === 'preview';
+  const members:DirectoryMember[] = paste
     ? parseDirectoryList(field(form,'member_list'))
     : [{name:readText(form,'name','Имя участника'),email:readEmail(field(form,'email'))}];
-  const groupIds = [...new Set([...groups,...members.flatMap(member=>member.groupId ? [member.groupId] : [])])];
-  if (limit && !groupIds.length) throw new FieldError('Выберите группу для консультаций.','group_id');
+  const sharedChoice = groups.length > 1 ? 'common' : groups[0] ?? 'none';
   const entries = members.map(member=>{
-    const targets = member.groupId ? [member.groupId] : groups;
-    if (!targets.length && member.limit) throw new FieldError('Строка '+member.line+'. Для консультаций укажите ID группы или выберите группу для списка.','member_list');
-    return {...member,targets,limit:member.limit ?? limit};
+    // A stable key keeps a choice with its participant when rows are edited or reordered.
+    const key = createHash('sha256').update(member.email).digest('base64url');
+    const source = member.groupId ?? sharedChoice;
+    const submitted = paste ? field(form,'row_group_'+key).toLowerCase() : '';
+    const previousSource = field(form,'row_source_'+key);
+    const overridden = Boolean(submitted && submitted !== previousSource);
+    const choice = overridden ? submitted : source;
+    if (choice !== 'none' && choice !== 'common' && !isUuid(choice)) {
+      throw new FieldError('Строка '+member.line+'. Выберите группу из списка.','member_list');
+    }
+    const targets = choice === 'common' ? groups : choice === 'none' ? [] : [choice];
+    if (!targets.length && member.limit && !submitted && !preview) {
+      throw new FieldError('Строка '+member.line+'. Для консультаций выберите группу в предпросмотре или укажите ее ID.','member_list');
+    }
+    return {...member,key,choice,reviewed:Boolean(submitted),targets,
+      groupId:isUuid(choice) ? choice : undefined,limit:targets.length ? member.limit ?? limit : 0,
+      // Preserve an explicit choice even when a later change to the defaults happens to match it.
+      baseline:overridden && choice === source ? 'explicit' : source};
   });
-  return {entries,groupIds};
+  const groupIds = [...new Set(entries.flatMap(entry=>entry.targets))];
+  if (limit && !groupIds.length && !preview && entries.some(entry=>!entry.reviewed)) {
+    throw new FieldError('Выберите группу для консультаций.','group_id');
+  }
+  return {entries,groupIds,sharedGroups:groups};
 }
 
-export async function previewDirectoryMembers(form:FormData) {
-  const {entries,groupIds} = directoryEnrollmentPlan(form);
-  const groups = await resolveEnrollmentGroups(db,groupIds,false,entries);
-  const byId = new Map(groups.map(group=>[group.id,group]));
+export type DirectoryEnrollmentPlan = ReturnType<typeof directoryEnrollmentPlan>;
+
+export async function checkDirectoryPreview({entries,groupIds}:DirectoryEnrollmentPlan) {
+  await resolveEnrollmentGroups(db,groupIds,false,entries);
   const {rows:staff} = await db.query<{email:string}>('SELECT email FROM "user" WHERE email=ANY($1::text[]) AND role<>$2',[entries.map(e=>e.email),'student']);
   const staffEmails = new Set(staff.map(person=>person.email));
-  return entries.map(entry=>{
-    if (staffEmails.has(entry.email)) throw new FieldError('Строка '+entry.line+'. Этот email используется сотрудником.','member_list');
-    return {line:entry.line,name:entry.name,email:entry.email,groups:entry.targets.map(id=>byId.get(id)!)};
-  });
+  const staffRow = entries.find(entry=>staffEmails.has(entry.email));
+  if (staffRow) throw new FieldError('Строка '+staffRow.line+'. Этот email используется сотрудником.','member_list');
 }
 
-export async function saveDirectoryMembers(form:FormData) {
-  const {entries,groupIds} = directoryEnrollmentPlan(form);
+export async function saveDirectoryMembers({entries,groupIds}:DirectoryEnrollmentPlan) {
   return transaction(async connection => {
     await resolveEnrollmentGroups(connection,groupIds,true,entries);
     let created = 0;
     let added = 0;
     let studentId = '';
-    for (const member of entries.sort(compareEnrollmentEmails)) {
+    for (const member of entries.toSorted(compareEnrollmentEmails)) {
       try {
         const account = await lockEnrollmentStudent(connection,member);
         studentId = account.id;
