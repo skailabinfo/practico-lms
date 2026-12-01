@@ -6,9 +6,8 @@ import Notice from '@/components/Notice.astro';
 import Field from '@/components/Field.astro';
 import MailAudiencePicker from '@/components/MailAudiencePicker.astro';
 import MailDispatchReview from '@/components/MailDispatchReview.astro';
-import { db } from '@/server/db.ts';
 import { deleteTemplate, getTemplate, listTemplates, saveTemplate } from '@/server/mail-templates.ts';
-import { dispatch, mailDirectory, prepareDispatch, type MailAudience } from '@/server/mail-dispatch.ts';
+import { dispatch, mailDirectory, mailHistory, prepareDispatch, type MailAudience } from '@/server/mail-dispatch.ts';
 import { exampleMail, purposeNames, validateCopy, type MailFormat } from '@/server/mail-copy.ts';
 import { field, FieldError, isUuid } from '@/server/validation.ts';
 import { runForm, seeOther, inaccessible, type FormIssue } from '@/server/http.ts';
@@ -87,16 +86,7 @@ if (Astro.request.method==='POST') {
   catch(error) {if (!(error instanceof FieldError)) throw error;issue={message:error.message};}
 }
 const directory=view==='send' && !prepared ? await mailDirectory() : undefined;
-const {rows:history}=view==='history'?await db.query<{subject:string;name:string;recipient:string|null;purpose:keyof typeof purposeNames;created_at:Date;total:number;sent:number;failed:number;cancelled:number}>(`SELECT * FROM (
-  SELECT min(b.subject) AS subject,string_agg(DISTINCT g.name, ', ' ORDER BY g.name) AS name,CASE WHEN count(o.id)=1 THEN min(u.email) END recipient,min(b.purpose) AS purpose,min(b.created_at) AS created_at,count(o.id)::int total,
-    count(*) FILTER (WHERE o.status='sent')::int sent,count(*) FILTER (WHERE o.status='failed' AND o.attempts>=5)::int failed,count(*) FILTER (WHERE o.status='cancelled')::int cancelled
-    FROM mail_batches b JOIN groups g ON g.id=b.group_id LEFT JOIN email_outbox o ON o.batch_id=b.id LEFT JOIN "user" u ON u.id=o.user_id GROUP BY COALESCE(b.dispatch_id,b.id)
-  UNION ALL
-  SELECT CASE WHEN o.kind='invite' THEN 'Автоматическое приглашение' ELSE 'Открыт доступ к курсу' END,g.name,u.email,
-    CASE WHEN o.kind='invite' THEN 'invite' ELSE 'access' END,o.created_at,1,(o.status='sent')::int,(o.status='failed' AND o.attempts>=5)::int,(o.status='cancelled')::int
-    FROM email_outbox o JOIN course_assignments a ON a.id=o.assignment_id JOIN groups g ON g.id=a.group_id JOIN "user" u ON u.id=o.user_id
-    WHERE o.batch_id IS NULL AND o.kind IN ('invite','course')
-  ) history ORDER BY created_at DESC LIMIT 100`):{rows:[]};
+const history=view==='history' ? await mailHistory({includeRecipient:true}) : [];
 
 const demo={name:'Анна',group_name:'Практикум',title:'Первый курс',email:'anna@example.com'};
 const example=preview ? exampleMail({subject,body,format,purpose:mode},demo,origin,false,{support:supportEmail}):null;

@@ -2,7 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { requireMcpAuth } from '@better-auth/mcp';
 import { z } from 'zod';
 import { quizLimits } from '../lib/quiz-format.ts';
-import { auth, courseManagementScope, teacherMcpResource, teachingScope } from './auth.ts';
+import { auth, adminScope, contentScope, courseManagementScope, teacherMcpResource, teachingScope } from './auth.ts';
 import { origin } from './config.ts';
 import { availableIntervals, managedSlots, writeSlot } from './consultations.ts';
 import { emptyTest, saveTest, testAttempts, testEditor, testList, testResult, type TestDraft } from './course-tests.ts';
@@ -10,21 +10,35 @@ import { db } from './db.ts';
 import { dateInput, MOSCOW_TIME_ZONE } from './display.ts';
 import { addTeacherFeedback, studentFeedback } from './feedback.ts';
 import { privateRoster, resolveStudent, studentReference } from './mcp-students.ts';
-import { homeworkDetail, homeworkLessons, homeworkList, reviewHomework, saveHomework, teachingCourses } from './homework.ts';
+import { homeworkDetail, homeworkLessons, homeworkList, reviewHomework, saveHomework, saveCourseHomework, teachingCourses } from './homework.ts';
 import { registerReleaseTools } from './lesson-release-mcp.ts';
-import { registerCourseModules } from './course-modules-mcp.ts';
 import { toolResult } from './mcp-result.ts';
+import { registerCourseModules } from './course-modules-mcp.ts';
 import { registerNps } from './nps-mcp.ts';
 import { teacherMeetings } from './meetings.ts';
 import { appendQuiz, buildQuiz, publicQuiz, quizMaximum } from './quiz.ts';
-import { teachingCourse } from './teaching.ts';
+import { activeCourseAssignment, teachingCourse } from './teaching.ts';
 import { FieldError } from './validation.ts';
 
 const instructions = 'Начни с list_my_groups. Для расписания занятий и Zoom используй list_my_classes. Для открытия уроков в своей группе используй get_lesson_release_settings и update_lesson_release_settings с ее assignmentId. Работай только с назначением assignmentId из этого списка и сверяй названия группы и курса перед записью. Даты и время указывай по Москве. Перед отменой записи укажи идентификатор бронирования и время и получи подтверждение преподавателя. Перед публикацией теста покажи вопросы и настройки из сохраненного черновика. Списки участников содержат только коды, действительные для вашей группы. Персональные данные, свободный текст участников и файлы доступны человеку внутри кабинета. Для обезличенных оценок и причин используй get_nps_results.';
+type Actor = {id:string;role:'admin'|'teacher'};
 const _meta = {securitySchemes:[{type:'oauth2',scopes:[teachingScope]}]};
 const read = {_meta,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
 const write = {_meta,annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}};
-const replace = {...write,annotations:{...write.annotations,destructiveHint:true}};
+function permissions(actor:Actor) {
+  const meta=actor.role==='admin' ? {securitySchemes:[{type:'oauth2',scopes:[contentScope,adminScope]}]} : _meta;
+  return {
+    read:{...read,_meta:meta}, write:{...write,_meta:meta},
+    replace:{_meta:meta,annotations:{...write.annotations,destructiveHint:true}},
+  };
+}
+
+async function teachingGroup(actor:Actor,id:string) {
+  if (actor.role==='teacher') return groupFor(actor.id,id);
+  const group=await activeCourseAssignment(id);
+  if (!group) throw new FieldError('Группа недоступна.');
+  return group;
+}
 const assignmentId = z.uuid().describe('Идентификатор назначения из list_my_groups');
 const groupKey = {assignmentId};
 const studentKey = {...groupKey,studentId:z.string().regex(/^st_[0-9a-f]{24}$/u).describe('Код участника для этой группы из list_group_students')};
@@ -53,56 +67,67 @@ async function groupFor(teacherId:string,id:string) {
   return group;
 }
 
-async function homeworkFor(teacherId:string,assignment:string,id:string) {
-  await groupFor(teacherId,assignment);
+async function homeworkFor(actor:Actor,assignment:string,id:string) {
+  const group=await teachingGroup(actor,assignment);
+  if (!group.homework_enabled) throw new FieldError('Домашние задания выключены для группы.');
   const detail = await homeworkDetail(assignment,id);
   if (!detail) throw new FieldError('Задание недоступно.');
   return detail;
 }
 
-function registerHomework(server:McpServer,teacherId:string) {
+function registerHomework(server:McpServer,actor:Actor) {
+  const {read,write,replace}=permissions(actor);
+  function homeworkUrl(assignment:string,course:string,task:string,submission?:string) {
+    return actor.role==='teacher' ? groupUrl(assignment)+'/'+task+(submission?'#submission-'+submission:'') : origin+'/admin/courses/'+course+'/homework/'+task;
+  }
   const fields = {title,instructions:z.string().trim().min(1).max(16000),lessonId:z.uuid().nullable()};
   server.registerTool('list_homework',{
     ...read,description:'Найти задания выбранной группы и число работ на проверке.',
     inputSchema:z.strictObject({...groupKey,offset}),
   },({assignmentId,offset})=>toolResult(async()=>{
-    const group=await groupFor(teacherId,assignmentId);
+    const group=await teachingGroup(actor,assignmentId);
     if (!group.homework_enabled) throw new FieldError('Домашние задания выключены для группы.');
     const tasks=await homeworkList(assignmentId);
     return pageOf(tasks.map(task=>({taskId:task.id,title:task.title,lessonId:task.lesson_id,lessonNumber:task.lesson_position,
-      canEdit:task.assignment_id===assignmentId,pending:task.pending,url:groupUrl(assignmentId)+'/'+task.id})),offset);
+      canEdit:task.assignment_id===assignmentId,pending:task.pending,url:homeworkUrl(assignmentId,group.course_id,task.id)})),offset);
   }));
   server.registerTool('get_homework',{
     ...read,description:'Прочитать условие, привязку к уроку и версию задания для редактирования.',
     inputSchema:z.strictObject(homeworkKey),
   },({assignmentId,taskId})=>toolResult(async()=>{
-    const {task}=await homeworkFor(teacherId,assignmentId,taskId);
+    const {task}=await homeworkFor(actor,assignmentId,taskId);
     return {taskId,title:task.title,instructions:task.instructions,lessonId:task.lesson_id,revision:task.revision,
-      canEdit:task.assignment_id===assignmentId,url:groupUrl(assignmentId)+'/'+taskId};
+      canEdit:task.assignment_id===assignmentId,url:homeworkUrl(assignmentId,task.course_id,taskId)};
   }));
   server.registerTool('create_homework',{
     ...write,description:'Выдать домашнее задание назначенной группе. Идентификаторы уроков доступны в get_group.',
     inputSchema:z.strictObject({...groupKey,requestId,...fields,lessonId:fields.lessonId.default(null)}),
   },({assignmentId,requestId,title,instructions,lessonId})=>toolResult(async()=>{
-    const id=await saveHomework(teacherId,assignmentId,formOf({request_id:requestId,title,instructions,lesson_id:lessonId}));
+    const group=await teachingGroup(actor,assignmentId);
+    const form=formOf({request_id:requestId,assignment_id:assignmentId,title,instructions,lesson_id:lessonId});
+    const id=actor.role==='admin' ? await saveCourseHomework(group.course_id,form,undefined,actor) : await saveHomework(actor.id,assignmentId,form);
     if (!id) throw new FieldError('Задание недоступно или отключено для группы.');
-    return {taskId:id,url:groupUrl(assignmentId)+'/'+id};
+    return {taskId:id,url:homeworkUrl(assignmentId,group.course_id,id)};
   }));
   server.registerTool('update_homework',{
     ...replace,description:'Сохранить условие задания группы по текущей revision из get_homework. Передай полное условие и lessonId либо null.',
     inputSchema:z.strictObject({...homeworkKey,...fields,revision:z.number().int().positive()}),
   },({assignmentId,taskId,revision,title,instructions,lessonId})=>toolResult(async()=>{
-    const id=await saveHomework(teacherId,assignmentId,formOf({revision,title,instructions,lesson_id:lessonId}),taskId);
+    const group=await teachingGroup(actor,assignmentId);
+    const {task}=await homeworkFor(actor,assignmentId,taskId);
+    if (task.assignment_id!==assignmentId) throw new FieldError('Это задание всего курса.');
+    const form=formOf({revision,title,instructions,lesson_id:lessonId});
+    const id=actor.role==='admin' ? await saveCourseHomework(group.course_id,form,taskId,actor) : await saveHomework(actor.id,assignmentId,form,taskId);
     if (!id) throw new FieldError('Задание недоступно для редактирования.');
-    return {taskId:id,url:groupUrl(assignmentId)+'/'+id};
+    return {taskId:id,url:homeworkUrl(assignmentId,group.course_id,id)};
   }));
   server.registerTool('list_homework_submissions',{
     ...read,description:'Найти работы на проверку и предыдущие попытки по заданию.',
     inputSchema:z.strictObject({...homeworkKey,status:z.enum(['pending','revision','accepted','all']).default('all'),offset}),
   },({assignmentId,taskId,status,offset})=>toolResult(async()=>{
-    const {submissions}=await homeworkFor(teacherId,assignmentId,taskId);
+    const {submissions}=await homeworkFor(actor,assignmentId,taskId);
     const rows=submissions.filter(row=>status==='all' || row.status===status);
-    return {...pageOf(rows.map(row=>({submissionId:row.id,studentId:studentReference(teacherId,assignmentId,row.student_id),status:row.status,
+    return {...pageOf(rows.map(row=>({submissionId:row.id,studentId:studentReference(actor.id,assignmentId,row.student_id),status:row.status,
       attempt:row.attempt,submittedAt:dateInput(row.submitted_at),fileCount:row.files.length})),offset),
       timeZone:MOSCOW_TIME_ZONE};
   }));
@@ -110,21 +135,21 @@ function registerHomework(server:McpServer,teacherId:string) {
     ...read,description:'Проверить статус работы, наличие ответа, ссылки, комментария и число вложений. Содержимое работы доступно в кабинете.',
     inputSchema:z.strictObject({...homeworkKey,submissionId:z.uuid()}),
   },({assignmentId,taskId,submissionId})=>toolResult(async()=>{
-    const {submissions}=await homeworkFor(teacherId,assignmentId,taskId);
+    const {task,submissions}=await homeworkFor(actor,assignmentId,taskId);
     const row=submissions.find(item=>item.id===submissionId);
     if (!row) throw new FieldError('Работа недоступна.');
-    return {submissionId,studentId:studentReference(teacherId,assignmentId,row.student_id),status:row.status,
+    return {submissionId,studentId:studentReference(actor.id,assignmentId,row.student_id),status:row.status,
       hasAnswer:Boolean(row.answer),hasWorkUrl:Boolean(row.work_url),hasFeedback:Boolean(row.feedback),fileCount:row.files.length,
-      url:groupUrl(assignmentId)+'/'+taskId,
+      ...(actor.role==='teacher' ? {url:homeworkUrl(assignmentId,task.course_id,taskId,row.id)} : {taskUrl:homeworkUrl(assignmentId,task.course_id,taskId)}),
       submittedAt:dateInput(row.submitted_at),reviewedAt:dateInput(row.reviewed_at)||null,timeZone:MOSCOW_TIME_ZONE};
   }));
-  server.registerTool('review_homework',{
+  if (actor.role==='teacher') server.registerTool('review_homework',{
     ...write,description:'Принять работу на проверке или вернуть на доработку. При revision укажи комментарий для участника.',
     inputSchema:z.strictObject({...homeworkKey,submissionId:z.uuid(),decision:z.enum(['accepted','revision']),feedback:z.string().max(4000).default('')}),
   },({assignmentId,taskId,submissionId,decision,feedback})=>toolResult(async()=>{
-    const ok=await reviewHomework(teacherId,assignmentId,taskId,formOf({submission:submissionId,decision,feedback}));
+    const ok=await reviewHomework(actor.id,assignmentId,taskId,formOf({submission:submissionId,decision,feedback}));
     if (!ok) throw new FieldError('Работа недоступна.');
-    return {submissionId,status:decision,url:groupUrl(assignmentId)+'/'+taskId};
+    return {submissionId,status:decision,url:groupUrl(assignmentId)+'/'+taskId+'#submission-'+submissionId};
   }));
 }
 
@@ -155,10 +180,10 @@ function testForm(draft:TestDraft,requestId:string,editToken='') {
   return form;
 }
 
-function registerTests(server:McpServer,teacherId:string) {
-  const actor={id:teacherId,role:'teacher' as const,assignedGroupsOnly:true};
+function registerTests(server:McpServer,actor:Actor) {
+  const {read,write,replace}=permissions(actor);
   async function entry(assignment:string,test:string) {
-    await groupFor(teacherId,assignment);
+    await teachingGroup(actor,assignment);
     const editor=await testEditor(assignment,test);
     if (!editor) throw new FieldError('Тест недоступен.');
     return editor;
@@ -167,7 +192,7 @@ function registerTests(server:McpServer,teacherId:string) {
     ...read,description:'Список тестов назначенной группы с черновиками и опубликованными редакциями.',
     inputSchema:z.strictObject({...groupKey,offset}),
   },({assignmentId,offset})=>toolResult(async()=>{
-    await groupFor(teacherId,assignmentId);
+    await teachingGroup(actor,assignmentId);
     return pageOf((await testList(assignmentId)).map(item=>({testId:item.id,title:item.title,version:item.version,hasDraftChanges:item.has_changes,
       state:item.version ? item.state : 'draft',url:testsUrl(assignmentId)+'/'+item.id})),offset);
   }));
@@ -183,7 +208,7 @@ function registerTests(server:McpServer,teacherId:string) {
     ...read,description:'Проверить предложенные вопросы и показать формат, который видит участник. Поддерживает один ответ, несколько ответов, верно/неверно и короткий ответ.',
     inputSchema:z.strictObject({...groupKey,quiz}),
   },({assignmentId,quiz})=>toolResult(async()=>{
-    await groupFor(teacherId,assignmentId);
+    await teachingGroup(actor,assignmentId);
     const questions=buildQuiz(quiz);
     if (!questions.length) throw new FieldError('Добавьте хотя бы один вопрос.');
     return {questions:publicQuiz(questions),maximum:quizMaximum(questions)};
@@ -192,7 +217,7 @@ function registerTests(server:McpServer,teacherId:string) {
     ...write,description:'Создать черновик теста группы. Можно передать вопросы, порог, время открытия и закрытия, лимит попыток, перемешивание и показ разбора.',
     inputSchema:z.strictObject({...groupKey,requestId,draft:draftFields.partial().required({title:true})}),
   },({assignmentId,requestId,draft})=>toolResult(async()=>{
-    const id=await saveTest(actor,assignmentId,null,testForm({...emptyTest,...draft},requestId),false);
+    const id=await saveTest({...actor,assignedGroupsOnly:true},assignmentId,null,testForm({...emptyTest,...draft},requestId),false);
     if (!id) throw new FieldError('Тест недоступен.');
     return {testId:id,url:testsUrl(assignmentId)+'/'+id};
   }));
@@ -202,7 +227,7 @@ function registerTests(server:McpServer,teacherId:string) {
   },({assignmentId,testId,editToken,changes})=>toolResult(async()=>{
     if (!Object.keys(changes).length) throw new FieldError('Укажите хотя бы одно изменение.');
     const {draft}=await entry(assignmentId,testId);
-    const id=await saveTest(actor,assignmentId,testId,testForm({...draft,...changes},testId,editToken),false);
+    const id=await saveTest({...actor,assignedGroupsOnly:true},assignmentId,testId,testForm({...draft,...changes},testId,editToken),false);
     if (!id) throw new FieldError('Тест недоступен.');
     return {testId:id,url:testsUrl(assignmentId)+'/'+id};
   }));
@@ -211,7 +236,7 @@ function registerTests(server:McpServer,teacherId:string) {
     inputSchema:z.strictObject({...testKey,editToken:z.uuid()}),
   },({assignmentId,testId,editToken})=>toolResult(async()=>{
     const {draft}=await entry(assignmentId,testId);
-    const id=await saveTest(actor,assignmentId,testId,testForm(draft,testId,editToken),true);
+    const id=await saveTest({...actor,assignedGroupsOnly:true},assignmentId,testId,testForm(draft,testId,editToken),true);
     if (!id) throw new FieldError('Тест недоступен.');
     return {testId:id,published:true,url:testsUrl(assignmentId)+'/'+id};
   }));
@@ -221,7 +246,7 @@ function registerTests(server:McpServer,teacherId:string) {
   },({assignmentId,testId,offset})=>toolResult(async()=>{
     if (!(await entry(assignmentId,testId)).version) throw new FieldError('Тест еще не опубликован.');
     const attempts=await testAttempts(assignmentId,testId);
-    return {...pageOf(attempts.map(item=>({attemptId:item.id,studentId:studentReference(teacherId,assignmentId,item.student_id),version:item.version,
+    return {...pageOf(attempts.map(item=>({attemptId:item.id,studentId:studentReference(actor.id,assignmentId,item.student_id),version:item.version,
       score:item.score,maximum:item.maximum,passed:item.passed,submittedAt:dateInput(item.submitted_at)})),offset),timeZone:MOSCOW_TIME_ZONE,
       url:testsUrl(assignmentId)+'/'+testId+'?view=results'};
   }));
@@ -229,10 +254,10 @@ function registerTests(server:McpServer,teacherId:string) {
     ...read,description:'Баллы, верность решения и пояснения по вопросам попытки. Свободные ответы участника доступны человеку в кабинете.',
     inputSchema:z.strictObject({...testKey,attemptId:z.uuid()}),
   },({assignmentId,testId,attemptId})=>toolResult(async()=>{
-    await groupFor(teacherId,assignmentId);
+    await teachingGroup(actor,assignmentId);
     const result=await testResult(assignmentId,testId,attemptId);
     if (!result) throw new FieldError('Результат недоступен.');
-    return {attemptId,studentId:studentReference(teacherId,assignmentId,result.student_id),version:result.version,score:result.score,maximum:result.maximum,
+    return {attemptId,studentId:studentReference(actor.id,assignmentId,result.student_id),version:result.version,score:result.score,maximum:result.maximum,
       passed:result.passed,passPercent:result.pass_percent,submittedAt:dateInput(result.submitted_at),timeZone:MOSCOW_TIME_ZONE,
       questions:result.items.map(q=>({prompt:q.prompt,correct:q.correct,correctText:q.correctText,explanation:q.explanation})),url:testsUrl(assignmentId)+'/'+testId+'?attempt='+attemptId};
   }));
@@ -255,28 +280,31 @@ function availabilityForm(input:{durationMinutes:number;windows:{date:string;fro
   return form;
 }
 
-function registerConsultations(server:McpServer,teacherId:string) {
+function registerConsultations(server:McpServer,actor:Actor) {
+  const {read,write,replace}=permissions(actor);
+  const url=(assignment:string,course:string)=>actor.role==='teacher' ? groupUrl(assignment)+'/consultations'
+    : origin+'/admin/courses/'+course+'/calendar?assignment='+assignment+'&view=consultations';
   server.registerTool('list_consultation_slots',{
     ...read,description:'Свои консультации выбранной группы, свободное время, записи и история. Все времена московские.',
     inputSchema:z.strictObject({...groupKey,period:z.enum(['upcoming','past','all']).default('upcoming'),offset}),
   },({assignmentId,period,offset})=>toolResult(async()=>{
-    const group=await groupFor(teacherId,assignmentId);
+    const group=await teachingGroup(actor,assignmentId);
     const now=Date.now();
-    const slots=(await managedSlots(group.group_id,teacherId)).filter(slot=>{
+    const slots=(await managedSlots(group.group_id,actor.role==='teacher' ? actor.id : undefined)).filter(slot=>{
       const past=Boolean(slot.closed_at) || +slot.ends_at<=now;
       return period==='all' || past===(period==='past');
     });
     if (period==='past') slots.reverse();
     return {...pageOf(slots.map(slot=>({slotId:slot.id,bookingId:slot.booking_id,booked:Boolean(slot.booking_id),
       startsAt:dateInput(slot.starts_at),endsAt:dateInput(slot.ends_at),closed:Boolean(slot.closed_at),canClose:!slot.closed_at && +slot.starts_at>now,
-      calendarBlock:slot.calendarBlock??null})),offset),timeZone:MOSCOW_TIME_ZONE,url:groupUrl(assignmentId)+'/consultations'};
+      calendarBlock:slot.calendarBlock??null})),offset),timeZone:MOSCOW_TIME_ZONE,url:url(assignmentId,group.course_id)};
   }));
   server.registerTool('preview_consultation_slots',{
     ...read,description:'Проверить интервалы перед открытием записи, учесть подключенный Google Календарь и разбить свободное время на слоты.',
     inputSchema:z.strictObject({...availability,offset}),
   },({assignmentId,offset,...input})=>toolResult(async()=>{
-    await groupFor(teacherId,assignmentId);
-    const {slots,remainder}=await availableIntervals(teacherId,availabilityForm(input));
+    await teachingGroup(actor,assignmentId);
+    const {slots,remainder}=await availableIntervals(actor.id,availabilityForm(input));
     return {...pageOf(slots.map(slot=>({startsAt:dateInput(slot.starts_at),endsAt:dateInput(slot.ends_at)})),offset),
       unusedMinutes:remainder,timeZone:MOSCOW_TIME_ZONE};
   }));
@@ -284,33 +312,41 @@ function registerConsultations(server:McpServer,teacherId:string) {
     ...write,description:'Открыть время записи выбранной группы после проверки пересечений и Google Календаря. Можно указать свою ссылку Zoom.',
     inputSchema:z.strictObject({...availability,zoomUrl:z.string().max(1000).default('')}),
   },({assignmentId,zoomUrl,...input})=>toolResult(async()=>{
-    const group=await groupFor(teacherId,assignmentId);
-    const count=await writeSlot(teacherId,group.group_id,availabilityForm(input,zoomUrl),assignmentId);
+    const group=await teachingGroup(actor,assignmentId);
+    const count=await writeSlot(actor.id,group.group_id,availabilityForm(input,zoomUrl),actor.role==='teacher' ? assignmentId : undefined);
     if (typeof count!=='number') throw new FieldError('Группа недоступна.');
-    return {opened:count,url:groupUrl(assignmentId)+'/consultations'};
+    return {opened:count,url:url(assignmentId,group.course_id)};
   }));
   server.registerTool('close_consultation_slot',{
     ...replace,description:'Закрыть свое будущее время без записи. Для забронированного времени требуется отмена консультации.',
     inputSchema:z.strictObject({...groupKey,slotId:z.uuid()}),
   },({assignmentId,slotId})=>toolResult(async()=>{
-    const group=await groupFor(teacherId,assignmentId);
-    const result=await writeSlot(teacherId,group.group_id,formOf({action:'close-slot',slot_id:slotId}),assignmentId);
+    const group=await teachingGroup(actor,assignmentId);
+    const result=await writeSlot(actor.id,group.group_id,formOf({action:'close-slot',slot_id:slotId}),actor.role==='teacher' ? assignmentId : undefined);
     if (result===false) throw new FieldError('Время недоступно.');
-    return {slotId,closed:true,url:groupUrl(assignmentId)+'/consultations'};
+    return {slotId,closed:true,url:url(assignmentId,group.course_id)};
   }));
   server.registerTool('cancel_consultation',{
     ...replace,description:'Отменить свою запись участника и закрыть время. Покажи преподавателю номер записи и время, получи подтверждение и передай актуальные slotId и bookingId.',
     inputSchema:z.strictObject({...groupKey,slotId:z.uuid(),bookingId:z.uuid(),confirmed:z.literal(true)}),
   },({assignmentId,slotId,bookingId})=>toolResult(async()=>{
-    const group=await groupFor(teacherId,assignmentId);
-    const result=await writeSlot(teacherId,group.group_id,formOf({action:'cancel-slot-booking',slot_id:slotId,booking_id:bookingId}),assignmentId);
+    const group=await teachingGroup(actor,assignmentId);
+    const result=await writeSlot(actor.id,group.group_id,formOf({action:'cancel-slot-booking',slot_id:slotId,booking_id:bookingId}),actor.role==='teacher' ? assignmentId : undefined);
     if (result===false) throw new FieldError('Запись недоступна.');
-    return {slotId,bookingId,cancelled:true,url:groupUrl(assignmentId)+'/consultations'};
+    return {slotId,bookingId,cancelled:true,url:url(assignmentId,group.course_id)};
   }));
 }
 
+export function registerAdminTeaching(server:McpServer,adminId:string) {
+  const actor={id:adminId,role:'admin'} as const;
+  registerHomework(server,actor);
+  registerTests(server,actor);
+  registerConsultations(server,actor);
+}
+
 function buildTeacherServer(teacherId:string,courseManagement:boolean) {
-  const server=new McpServer({name:'practico-teacher',version:'1.1.0'},{instructions:instructions+(courseManagement ? ' Для модулей курса найди курс через list_managed_courses, затем прочитай get_course_modules.' : '')});
+  const actor={id:teacherId,role:'teacher'} as const;
+  const server=new McpServer({name:'practico-teacher',version:'1.2.0'},{instructions:instructions+(courseManagement ? ' Настройки курсов с отдельным назначением администратора доступны в get_course_modules.' : '')});
   server.registerTool('list_my_groups',{
     ...read,description:'Курсы и группы, назначенные текущему преподавателю. Начни работу с этого списка.',
     inputSchema:z.strictObject({offset}),
@@ -367,12 +403,12 @@ function buildTeacherServer(teacherId:string,courseManagement:boolean) {
     if (!id) throw new FieldError('Участник недоступен.');
     return {feedbackId:id,studentId};
   }));
-  registerReleaseTools(server,{id:teacherId,role:'teacher'},teachingScope,courseManagement);
-  if (courseManagement) registerCourseModules(server,{id:teacherId,role:'teacher'},teachingScope);
+  registerReleaseTools(server,actor,teachingScope,courseManagement);
+  if (courseManagement) registerCourseModules(server,actor,teachingScope);
   registerNps(server,teacherId,'teacher',true);
-  registerHomework(server,teacherId);
-  registerTests(server,teacherId);
-  registerConsultations(server,teacherId);
+  registerHomework(server,actor);
+  registerTests(server,actor);
+  registerConsultations(server,actor);
   return server;
 }
 

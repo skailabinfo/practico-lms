@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { appearanceScope, contentScope } from './auth.ts';
 import {
   appearanceSlots, coverConfig, getCourseAppearances, getPlatformAppearance, menuItemConfig, navigationOptions,
-  platformConfig, saveCourseAppearance, savePlatformAppearance, studentHomeConfig,
+  checkPersonalPalette, getThemePreference, platformConfig, saveCourseAppearance, savePlatformAppearance, saveThemePreference, studentHomeConfig,
 } from './appearance.ts';
 import { origin } from './config.ts';
 import { toolResult } from './mcp-result.ts';
@@ -112,7 +112,22 @@ const oauth = {securitySchemes:[{type:'oauth2',scopes:[contentScope,appearanceSc
 
 export const appearanceInstructions = ' Для оформления кабинета или курса сначала вызови get_appearance и get_appearance_options. При просьбе показать или предложить оформление используй команды чтения. По запросу на применение передавай только нужные изменения и revision текущего состояния. Для светлой или темной палитры укажи нужный кабинет и режим через changes.themes.student или changes.themes.staff. Верни ссылку settingsUrl для визуальной проверки.';
 
-export function registerAppearanceTools(server:McpServer) {
+export function registerAppearanceTools(server:McpServer,adminId:string) {
+  server.registerTool('get_admin_theme',{
+    description:'Прочитать собственный режим темы администратора и две личные палитры. Значение null означает наследование.',
+    inputSchema:z.strictObject({}),_meta:oauth,annotations:readOnly,
+  },()=>toolResult(()=>getThemePreference(adminId)));
+  server.registerTool('set_admin_theme',{
+    description:'Выбрать свой светлый или темный режим либо настроить личную палитру режима. Передайте null для возврата к настройкам платформы.',
+    inputSchema:z.strictObject({change:z.discriminatedUnion('setting',[
+      z.strictObject({setting:z.literal('mode'),value:z.enum(themeModes).nullable()}),
+      z.strictObject({setting:z.enum(themeModes),value:platformConfig.shape.palette.nullable()}),
+    ])}),_meta:oauth,annotations:mutate,
+  },({change})=>toolResult(async()=>{
+    if (change.setting!=='mode' && change.value) checkPersonalPalette(change.value,change.setting);
+    if (!await saveThemePreference(adminId,change.setting,change.value)) throw new FieldError('Профиль недоступен.');
+    return getThemePreference(adminId);
+  }));
   server.registerTool('get_appearance_options',{
     description:'Посмотреть палитры, ограничения, варианты меню и блоков программы, форматы изображений в оформлении Practico.',
     inputSchema:z.strictObject({}),_meta:oauth,annotations:readOnly,

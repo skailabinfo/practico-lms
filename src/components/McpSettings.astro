@@ -1,7 +1,7 @@
 ---
 import { ArrowUpRight, BookOpenText, CalendarClock, Check, CircleCheck, Copy, Cable } from 'lucide-react';
-import { appearanceScope, courseManagementScope, contentScope, mailScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope } from '@/server/auth.ts';
 import { managedCourses } from '@/server/course-settings.ts';
+import { adminScope, appearanceScope, courseManagementScope, contentScope, mailScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope } from '@/server/auth.ts';
 import '@/styles/mcp-settings.css';
 
 interface Props { connections: {name:string}[] }
@@ -14,7 +14,7 @@ const serverName = student ? 'practico-study' : teacher ? 'practico-teacher' : '
 const label = teacher ? 'Practico для преподавателя' : 'Practico';
 const canManageCourses = teacher && (Astro.locals.managedCourses ??= await managedCourses(Astro.locals.user!.id)).length>0;
 const grantedScopes = student ? [studyScope] : teacher ? [teachingScope,...(canManageCourses ? [courseManagementScope] : [])]
-  : [contentScope,...(role==='admin' ? [mailScope,appearanceScope,courseManagementScope] : [])];
+  : [contentScope,...(role==='admin' ? [mailScope,appearanceScope,courseManagementScope,adminScope] : [])];
 const scopes = [...grantedScopes,'offline_access'].join(',');
 
 const clients = [
@@ -44,7 +44,7 @@ const address = selected.command === resource;
     <span class="mcp-symbol"><Cable size={21} aria-hidden="true"/></span>
     <h2 id="mcp-title">{student ? 'Подключите свой чат' : 'Подключите AI-клиент'}</h2>
     <p>{student ? 'Находите нужные уроки, задавайте вопросы по конспектам и получайте ссылки на занятия прямо в чате.'
-      : teacher ? 'Проверяйте работы, готовьте тесты и ведите консультации в назначенных группах.'
+      : teacher ? 'Проверяйте работы, публикуйте тесты и управляйте расписанием консультаций своих групп.'
       : role === 'admin' ? 'Управляйте курсами, оформлением кабинета и шаблонами писем из своего AI-клиента.'
       : 'Создавайте курсы и готовьте материалы уроков прямо в своем AI-клиенте.'}</p>
   </header>
@@ -84,7 +84,7 @@ const address = selected.command === resource;
         {client.openUrl && <a href={client.openUrl}>{client.openLabel}</a>}
       </details>)}
     </noscript>
-    {role==='admin' && <details class="settings-disclosure"><summary>Администрирование через MCP</summary><p>Для работы с письмами нужны разрешения <code>content:write</code> и <code>mail:write</code>. Для управления кабинетом добавьте <code>{appearanceScope}</code>. Если подключение уже создано, переавторизуйте его и подтвердите нужные разрешения.</p><p>Попробуйте попросить: «Покажи меню участника и предложи компактный порядок разделов».</p></details>}
+    {role==='admin' && <details class="settings-disclosure"><summary>Администрирование через MCP</summary><p>Для работы с письмами нужны разрешения <code>content:write</code> и <code>mail:write</code>. Для групп, команды, публикаций и расписания добавьте <code>{adminScope}</code>. Для оформления кабинета добавьте <code>{appearanceScope}</code>. Если подключение уже создано, переавторизуйте его и подтвердите нужные разрешения.</p><p>Попробуйте попросить: «Покажи меню участника и предложи компактный порядок разделов».</p></details>}
     {student && <section class="mcp-examples" aria-labelledby="mcp-examples-title">
       <h3 id="mcp-examples-title">Что спросить в чате</h3>
       <ul><li><BookOpenText size={18} aria-hidden="true"/>В каком уроке мы разбирали оценку результата? Дай ссылку на конспект.</li>

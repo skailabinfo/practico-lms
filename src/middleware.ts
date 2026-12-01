@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { auth, isStaff, courseManagementScope, contentScope, mailScope, appearanceScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope, type Identity } from './server/auth.ts';
+import { auth, adminScope, isStaff, courseManagementScope, contentScope, mailScope, appearanceScope, mcpResource, studentMcpResource, studyScope, teacherMcpResource, teachingScope, type Identity } from './server/auth.ts';
 import { origin } from './server/config.ts';
 import { managedRouteCourse, managesCourse } from './server/course-settings.ts';
 import { db } from './server/db.ts';
@@ -27,7 +27,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       const response=await auth.handler(new Request(origin+metadata+'/mcp'));
       if (!response.ok) return response;
       const document={...await response.json(),resource:learner ? studentMcpResource : instructor ? teacherMcpResource : mcpResource,
-        scopes_supported:learner ? [studyScope] : instructor ? [teachingScope,courseManagementScope] : [contentScope,mailScope,appearanceScope,courseManagementScope]};
+        scopes_supported:learner ? [studyScope] : instructor ? [teachingScope,courseManagementScope] : [contentScope,mailScope,appearanceScope,courseManagementScope,adminScope]};
       return new Response(request.method==='HEAD'?null:JSON.stringify(document),{
         headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},
       });

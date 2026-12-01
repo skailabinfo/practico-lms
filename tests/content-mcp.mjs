@@ -107,8 +107,12 @@ try {
   }));
   assert.match(client.getInstructions(),/get_authoring_guide/);
   const {tools} = await client.listTools();
-  assert.deepEqual(tools.map(tool=>tool.name).sort(),['create_course','create_lesson','get_authoring_guide','get_lesson','get_nps_results',
+  assert.deepEqual(tools.map(tool=>tool.name).sort(),['create_course','create_lesson','get_admin_capabilities','get_authoring_guide','get_lesson','get_nps_results',
     'list_courses','list_lessons','list_nps_surveys','save_nps_survey','update_lesson']);
+  assert.ok(!tools.some(t=>t.name==='list_team' || t.name==='publish_lesson'));
+  const platformGrant=await client.callTool({name:'get_admin_capabilities',arguments:{}});
+  assert.equal(platformGrant.isError,true);
+  assert.match(platformGrant._meta['mcp/www_authenticate'][0],/platform:manage/u);
   const stepUp=await client.callTool({name:'get_nps_results',arguments:{}});
   assert.equal(stepUp.isError,true);
   assert.match(stepUp._meta['mcp/www_authenticate'][0],/insufficient_scope.*error_description/u);
@@ -258,7 +262,12 @@ try {
     assert.equal(groupState.lessons[0].effectiveQuiz,false);
     const options=await result('get_appearance_options',{});
     assert.equal(options.navigation.positions.right,'Справа');
+    const personal=await result('get_admin_theme',{});
+    assert.equal((await result('set_admin_theme',{change:{setting:'mode',value:'dark'}})).mode,'dark');
+    assert.equal((await result('set_admin_theme',{change:{setting:'mode',value:personal.mode}})).mode,personal.mode);
     const base=await result('get_appearance',{});
+    assert.deepEqual((await result('set_admin_theme',{change:{setting:'light',value:base.theme.themes.staff.light}})).light,base.theme.themes.staff.light);
+    assert.deepEqual((await result('set_admin_theme',{change:{setting:'light',value:personal.light}})).light,personal.light);
     const changes={palette:{accent:'#096c56'},navigation:{
       position:'right',style:'solid',order:['program','calendar'],items:[{id:'calendar',label:'Расписание',icon:'clock'}],
     },studentHome:{progress:false}};
@@ -333,7 +342,7 @@ try {
   const studyMetadata=await read(await fetch(studyChallenge.headers.get('www-authenticate').match(/resource_metadata="([^"]+)"/)[1]));
   assert.equal(studyMetadata.resource,study);
   assert.deepEqual(studyMetadata.scopes_supported,['study:read']);
-  assert.deepEqual(metadata.scopes_supported,['content:write','mail:write','appearance:write','courses:manage']);
+  assert.deepEqual(metadata.scopes_supported,['content:write','mail:write','appearance:write','courses:manage','platform:manage']);
   const studyRegistration=await read(await fetch(server.registration_endpoint,{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({client_name:'Учебный чат',redirect_uris:[redirect],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'})}));
   const studentGrant=async(login=false,account=email)=>{
@@ -377,7 +386,7 @@ try {
   };
   try {
     const {tools}=await studentClient.listTools();
-    assert.equal(tools.length,5);
+    assert.equal(tools.length,9);
     assert.ok(tools.every(t=>t.annotations.readOnlyHint));
     assert.deepEqual((await studentData(studentClient,'list_my_courses')).map(x=>x.assignmentId),[assignmentA]);
     const params={assignmentId:assignmentA};

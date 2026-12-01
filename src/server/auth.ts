@@ -16,6 +16,7 @@ export const studyScope = 'study:read';
 export const teachingScope = 'teaching:manage';
 export const contentScope = 'content:write';
 export const mailScope = 'mail:write';
+export const adminScope = 'platform:manage';
 export const courseManagementScope = 'courses:manage';
 export const appearanceScope = 'appearance:write';
 
@@ -33,10 +34,10 @@ export const auth = betterAuth({
         {identifier:teacherMcpResource,allowedScopes:[teachingScope,courseManagementScope,'offline_access']},
       ],
       clientRegistrationDefaultResources:[studentMcpResource,teacherMcpResource],
-      scopes:[contentScope,mailScope,appearanceScope,courseManagementScope,studyScope,teachingScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
+      scopes:[contentScope,mailScope,appearanceScope,courseManagementScope,adminScope,studyScope,teachingScope,'offline_access'], grantTypes:['authorization_code','refresh_token'],
       allowDynamicClientRegistration:true, allowUnauthenticatedClientRegistration:true,
       clientRegistrationDefaultApplicationType:'infer',
-      clientRegistrationDefaultScopes:[contentScope,mailScope,appearanceScope,courseManagementScope,studyScope,teachingScope,'offline_access'],
+      clientRegistrationDefaultScopes:[contentScope,mailScope,appearanceScope,courseManagementScope,adminScope,studyScope,teachingScope,'offline_access'],
       accessTokenExpiresIn:600, refreshTokenExpiresIn:60 * 60 * 24 * 30,
     }),
   ],

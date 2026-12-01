@@ -1,3 +1,4 @@
+import { checkPlatformMcp } from './admin-mcp-operations.mjs';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { URLSearchParams } from 'node:url';
@@ -336,13 +337,18 @@ try {
     await c.connect(new StreamableHTTPClientTransport(new URL(target),{requestInit:{headers:{Authorization:'Bearer '+grant.access_token}}}));
     return c;
   }
-  const adminClient=await connectRole(manager,origin+'/mcp','content:write courses:manage','/admin');
+  const adminClient=await connectRole(manager,origin+'/mcp','content:write courses:manage platform:manage mail:write','/admin');
   const peerClient=await connectRole(colleague,resource,scope,'/teacher');
   async function mcp(c,name,args) {
     const reply=await c.callTool({name,arguments:args});
     assert.ok(!reply.isError,name);
     return JSON.parse(reply.content[0].text);
   }
+  const learnerClient=await connectRole(student,origin+'/mcp/student','study:read','/courses');
+  try {
+    await checkPlatformMcp({admin:adminClient,teacher:client,student:learnerClient,groupId:group,courseId:course,
+      assignmentId:assignment,otherAssignment,teacherId:teacher,taskId,testId});
+  } finally {await learnerClient.close();}
   const surveyId=randomUUID();
   const config={surveyId,courseId:course,lessonId:null,assignmentId:assignment,revision:0,title:'Проверка опроса',
     question:'Порекомендуете курс?',lowLabel:'Нет',highLabel:'Да',commentMode:'optional',commentPrompt:'Почему?',isOpen:false};

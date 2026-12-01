@@ -3,7 +3,11 @@ import { DomUtils, parseDocument } from 'htmlparser2';
 const hidden='[скрыто]';
 const words=/[\p{L}\p{M}]+/gu;
 const email=/[\p{L}\p{M}\d.!#$%&'*+/=?^_\x60{|}~-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/giu;
-const identifierOrContact=/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b\d{4}-\d{2}-\d{2}(?:T[\d:.+-]+Z?)?|\bst_[0-9a-f]{24}\b|(?<![\p{L}\p{N}])(?:\+?\d[\s().-]*){6,14}\d(?![\p{L}\p{N}])/giu;
+// Match complete identifiers and six-digit CSS colors before scanning their digits or letter runs.
+const identifier=String.raw`#[\da-f]{6}(?![\p{L}\p{N}_])|\b(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|st_[0-9a-f]{24}|[0-9a-f]{64})\b|\b\d{4}-\d{2}-\d{2}(?:T[\d:.+-]+Z?)?`;
+const identifierOrContact=new RegExp(identifier+'|'+String.raw`(?<![\p{L}\p{N}])(?:\+?\d[\s().-]*){6,14}\d(?![\p{L}\p{N}])`,'giu');
+const identifierOrWord=new RegExp(identifier+'|'+words.source,'giu');
+const completeIdentifier=new RegExp('^(?:'+identifier+')$','iu');
 const embeddedData=/data:[^,\s"'<>]{1,100};base64,[\w+/=-]+/giu;
 const canonical=(word:string)=>word.normalize('NFKC').toLowerCase().replaceAll('ё','е');
 
@@ -22,14 +26,14 @@ export function makePrivacyFilter(names:string[]) {
   }
   function mask(value:string) {
     return value.replace(embeddedData,hidden).replace(email,hidden)
-      .replace(identifierOrContact,(match:string,offset:number)=>{
-        if (/^(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|st_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}(?:T[\d:.+-]+Z?)?)$/iu.test(match)) return match;
+      .replace(identifierOrContact,(match:string,offset:number,source:string)=>{
+        if (completeIdentifier.test(match)) return match;
         // A Zoom meeting number on its official join route is needed to attend the class.
-        if (/https:\/\/(?:[a-z0-9-]+\.)*zoom\.(?:us|com)\/(?:j|wc\/join)\/$/iu.test(value.slice(Math.max(0,offset-120),offset))
+        if (/https:\/\/(?:[a-z0-9-]+\.)*zoom\.(?:us|com)\/(?:j|wc\/join)\/$/iu.test(source.slice(Math.max(0,offset-120),offset))
           && /^\d{9,11}$/u.test(match)) return match;
         return hidden;
       })
-      .replace(words,part=>privateWords.has(canonical(part)) ? hidden : part);
+      .replace(identifierOrWord,part=>!completeIdentifier.test(part) && privateWords.has(canonical(part)) ? hidden : part);
   }
   return (value:string)=>{
     const redacted=mask(value);

@@ -16,6 +16,7 @@
     "check": "ASTRO_TELEMETRY_DISABLED=1 astro check && tsc --noEmit -p tsconfig.tools.json",
     "lint": "eslint src scripts tests",
     "test": "node --test tests/*.test.ts",
+    "smoke": "node --env-file-if-exists=.env.example scripts/smoke.mjs",
     "test:e2e": "node --env-file-if-exists=.env tests/flow.mjs",
     "test:deletion": "node --env-file-if-exists=.env tests/deletion.mjs",
     "test:mail-retry": "node --env-file-if-exists=.env tests/mail-retry.mjs",

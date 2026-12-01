@@ -15,3 +15,17 @@ test('published text masks student names, inflections, addresses, phones and enc
     assert.equal(redact(safe),safe);
   }
 });
+
+test('short names do not corrupt cabinet links, opaque participant codes or version stamps',()=>{
+  const redact=makePrivacyFilter(['A B D','Ирина']);
+  const uuid='6a02030a-1111-4444-b444-123456abcdef';
+  const stamp='1a2b3d4f'.repeat(8);
+  for (const value of [uuid,'https://lms.practico.ai/courses/'+uuid,'st_'+'1a2b3d4f'.repeat(3),stamp]) {
+    assert.equal(redact(value),value);
+  }
+  const handoutFilter=makePrivacyFilter(['Студент 90e2','F','FC']);
+  const stylesheet='<style>.handout aside { background: #E9F1FC; color: #1e1e1e; }</style>';
+  assert.equal(handoutFilter(stylesheet),stylesheet);
+  assert.equal(handoutFilter('FC: #E9F1FC'),'[скрыто]: #E9F1FC');
+  assert.equal(redact('A '+uuid+' Ирина'), '[скрыто] '+uuid+' [скрыто]');
+});

@@ -238,6 +238,14 @@ export function readThemePreferences(stored:unknown):ThemePreference {
   return parsed.success ? parsed.data : defaultThemePreference;
 }
 
+export async function getThemePreference(userId:string) {
+  const {rows:[user]}=await db.query<{theme_preferences:unknown}>(
+    'SELECT theme_preferences FROM "user" WHERE id=$1 AND activated_at IS NOT NULL',[userId],
+  );
+  if (!user) throw new FieldError('Профиль недоступен.');
+  return readThemePreferences(user.theme_preferences);
+}
+
 export function readPersonalPalette(form:FormData,mode:ThemeMode) {
   const prefix = 'personal_'+mode;
   const parsed = palette.safeParse(paletteValues(form,prefix));

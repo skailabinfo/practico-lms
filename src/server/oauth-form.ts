@@ -1,5 +1,5 @@
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
-import { auth, courseManagementScope, appearanceScope, mailScope, studentMcpResource, studyScope, teacherMcpResource, teachingScope } from './auth.ts';
+import { auth, adminScope, courseManagementScope, appearanceScope, mailScope, studentMcpResource, studyScope, teacherMcpResource, teachingScope } from './auth.ts';
 import { authSecret, origin } from './config.ts';
 import { seeOther } from './http.ts';
 import { db } from './db.ts';
@@ -21,7 +21,7 @@ export async function connectionRequest(url: URL) {
   const scopes=(url.searchParams.get('scope') ?? '').split(' ');
   return { learner, teacher, canRead:scopes.includes(studyScope), canTeach:scopes.includes(teachingScope),
     signedQuery, name:client.clientName || 'MCP-клиент', destination:new URL(redirect).origin,
-    courseManagement:scopes.includes(courseManagementScope),mail:scopes.includes(mailScope),appearance:scopes.includes(appearanceScope),scopes,
+    platform:scopes.includes(adminScope),courseManagement:scopes.includes(courseManagementScope),mail:scopes.includes(mailScope),appearance:scopes.includes(appearanceScope),scopes,
     offline:scopes.includes('offline_access') };
 }
 

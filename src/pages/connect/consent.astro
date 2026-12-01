@@ -1,7 +1,7 @@
 ---
 import AccessCard from '@/layouts/AccessCard.astro';
-import { appearanceScope, courseManagementScope, studyScope, teachingScope } from '@/server/auth.ts';
 import { managedCourses } from '@/server/course-settings.ts';
+import { adminScope, mailScope, appearanceScope, courseManagementScope, studyScope, teachingScope } from '@/server/auth.ts';
 import Notice from '@/components/Notice.astro';
 import { connectionRequest, submitConnection } from '@/server/oauth-form.ts';
 import { inaccessible } from '@/server/http.ts';
@@ -19,7 +19,7 @@ if (allowed && Astro.request.method === 'POST') {
   const decision = (await Astro.request.formData()).get('decision');
   if (decision === 'allow' || decision === 'deny') {
     const roleScope = connection.learner ? studyScope : connection.teacher ? teachingScope : null;
-    const staffScopes = connection.scopes.filter(scope=>scope!==teachingScope && (![appearanceScope,courseManagementScope].includes(scope) || user?.role==='admin'));
+    const staffScopes = connection.scopes.filter(scope=>scope!==teachingScope && (![mailScope,appearanceScope,courseManagementScope,adminScope].includes(scope) || user?.role==='admin'));
     const scopes = roleScope
       ? [roleScope,...(teacherManagesCourses ? [courseManagementScope] : []),...(connection.offline ? ['offline_access'] : [])]
       : staffScopes.length!==connection.scopes.length ? staffScopes : undefined;
@@ -35,12 +35,13 @@ if (allowed && Astro.request.method === 'POST') {
 ---
 <AccessCard title={connection.teacher ? "Доступ к кабинету преподавателя" : "Доступ к материалам"} description={connection.name}>
   {allowed ? <form method="post" class="form access-form">
-    {connection.learner ? <p>Приложение получит доступ на чтение к программе, опубликованным материалам, вашему прогрессу и расписанию аккаунта {user!.email}, включая ссылки Zoom на занятия группы и ваши консультации.</p> :
-    connection.teacher ? <p>Приложение получит расписание, коды участников, статусы работ, результаты тестов и адресованные вам оценки NPS. Вы сможете выдавать и проверять задания, оставлять обратную связь и управлять консультациями.</p> :
+    {connection.learner ? <p>Приложение получит доступ на чтение к программе, опубликованным материалам, домашним заданиям, вашим результатам тестов и расписанию аккаунта {user!.email}, включая ссылки Zoom на занятия группы и ваши консультации.</p> :
+    connection.teacher ? <p>Приложение получит расписание, коды участников, статусы работ, результаты тестов и адресованные вам оценки NPS. Вы сможете выдавать и проверять домашние задания, публиковать тесты, открывать уроки по датам и управлять своими консультациями.</p> :
     <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>}
     {connection.courseManagement && (teacherManagesCourses || (!connection.teacher && user?.role==='admin')) &&
       <p>Приложение сможет менять доступ к материалам и консультациям в ваших курсах.{!connection.teacher && ' Администратор также сможет настраивать NPS-опросы и читать обезличенные результаты.'}</p>}
-    {connection.mail && user?.role==='admin' && <p>Приложение также сможет читать, создавать и изменять шаблоны писем, включая автоматические приглашения. Получателей и отправку вы выбираете в админке.</p>}
+    {connection.platform && !connection.teacher && user?.role==='admin' && <p>Приложение сможет публиковать и удалять материалы, управлять группами, командой, расписанием и доступом участников по обезличенным кодам. При открытии доступа и повторном приглашении платформа может отправить письмо.</p>}
+    {connection.mail && user?.role==='admin' && <p>Приложение также сможет читать, создавать и изменять шаблоны писем, включая автоматические приглашения. С разрешением на администрирование можно также выбрать получателей по кодам и подтвердить отправку.</p>}
     {connection.appearance && user?.role==='admin' && <p>Приложение сможет менять оформление кабинета и курсов, меню участника и изображения. Сохраненные изменения будут сразу видны участникам.</p>}
     <p>Адрес возврата: <strong>{connection.destination}</strong></p>
     {connection.offline && <p>Доступ сохранится после закрытия приложения.</p>}

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { enqueueAccess } from './mail.ts';
+import type { Purpose } from './mail-copy.ts';
 import { getTemplate } from './mail-templates.ts';
 import { FieldError, isUuid } from './validation.ts';
 
@@ -90,4 +91,23 @@ export async function dispatch(templateId:string,audience:MailAudience,requestId
       }
     }
   });
+}
+
+type MailHistoryEntry = {
+  subject:string; name:string; recipient:string|null; purpose:Purpose; created_at:Date;
+  total:number; sent:number; failed:number; cancelled:number;
+};
+
+export async function mailHistory({includeRecipient=false}={}) {
+  const {rows}=await db.query<MailHistoryEntry>(`SELECT * FROM (
+  SELECT min(b.subject) AS subject,string_agg(DISTINCT g.name, ', ' ORDER BY g.name) AS name,CASE WHEN $1::boolean AND count(o.id)=1 THEN min(u.email) END recipient,min(b.purpose) AS purpose,min(b.created_at) AS created_at,count(o.id)::int total,
+    count(*) FILTER (WHERE o.status='sent')::int sent,count(*) FILTER (WHERE o.status='failed' AND o.attempts>=5)::int failed,count(*) FILTER (WHERE o.status='cancelled')::int cancelled
+    FROM mail_batches b JOIN groups g ON g.id=b.group_id LEFT JOIN email_outbox o ON o.batch_id=b.id LEFT JOIN "user" u ON u.id=o.user_id GROUP BY COALESCE(b.dispatch_id,b.id)
+  UNION ALL
+  SELECT CASE WHEN o.kind='invite' THEN 'Автоматическое приглашение' ELSE 'Открыт доступ к курсу' END,g.name,CASE WHEN $1::boolean THEN u.email END,
+    CASE WHEN o.kind='invite' THEN 'invite' ELSE 'access' END,o.created_at,1,(o.status='sent')::int,(o.status='failed' AND o.attempts>=5)::int,(o.status='cancelled')::int
+    FROM email_outbox o JOIN course_assignments a ON a.id=o.assignment_id JOIN groups g ON g.id=a.group_id JOIN "user" u ON u.id=o.user_id
+    WHERE o.batch_id IS NULL AND o.kind IN ('invite','course')
+  ) history ORDER BY created_at DESC LIMIT 100`,[includeRecipient]);
+  return rows;
 }
