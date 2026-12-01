@@ -334,7 +334,7 @@ try {
   await firstQuestion.getByLabel('Пояснение после сдачи').fill('Делятся на два без остатка.');
   await teacher.getByRole('button',{name:'Добавить вопрос',exact:true}).click();
   const secondQuestion = editor(2);
-  await secondQuestion.getByLabel('Тип вопроса').selectOption('text');
+  await secondQuestion.getByLabel('Тип вопроса').selectOption('exact');
   await secondQuestion.getByLabel('Формулировка').fill('Назовите столицу');
   await secondQuestion.getByLabel('Баллы',{exact:true}).fill('3');
   await secondQuestion.getByLabel('Допустимые ответы').fill('Москва\nГород Москва');

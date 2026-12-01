@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendQuiz, buildQuiz, gradeQuiz, publicQuiz, quizDraft, quizMaximum, readQuizAnswers } from '../src/server/quiz.ts';
+import { appendQuiz, buildQuiz, gradeQuiz, manualQuestion, publicQuiz, quizDraft, quizMaximum, readQuizAnswers } from '../src/server/quiz.ts';
 import { renderNotes } from '../src/server/notes.ts';
 import { renderMarkdown } from '../src/server/markdown.ts';
 import { dateInput, displayDate } from '../src/server/display.ts';
@@ -42,6 +42,31 @@ test('mixed quiz types round-trip through the editor and award weighted points',
   assert.throws(() => gradeQuiz(quiz,{...answers,[multiple.id]:[multiple.options[0].id,multiple.options[0].id]}),FieldError);
   assert.throws(() => gradeQuiz(quiz,{...answers,[boolean.id]:[boolean.options[0].id,boolean.options[1].id]}),FieldError);
   assert.doesNotMatch(JSON.stringify(publicQuiz(quiz)),/Москва|Столица|correct|accepted/);
+});
+
+test('matching validates unique pairs, grades the full mapping and hides its key', () => {
+  const draft={kind:'matching' as const,prompt:'Сопоставьте',options:[],correct:'',explanation:'',points:4,pairs:[{left:'Длина',right:'Метр'},{left:'Время',right:'Секунда'}]};
+  const form=new FormData();
+  appendQuiz(form,[draft]);
+  const [question]=buildQuiz(quizDraft(form));
+  const right=question.leftItems!.map(left=>question.matches![left.id]);
+  assert.equal(gradeQuiz([question],{[question.id]:right}),4);
+  assert.equal(gradeQuiz([question],{[question.id]:right.toReversed()}),0);
+  assert.throws(()=>gradeQuiz([question],{[question.id]:[right[0],right[0]]}),FieldError);
+  assert.throws(()=>buildQuiz([{...draft,pairs:[draft.pairs[0],{left:'Ширина',right:'метр'}]}]),FieldError);
+  assert.equal('matches' in publicQuiz([question])[0],false);
+});
+
+test('written questions validate lengths and legacy answer keys keep automatic grading', () => {
+  const base={options:[],correct:'',explanation:'',prompt:'Обоснуйте'};
+  const [short,long,exact]=buildQuiz([{...base,kind:'text'},{...base,kind:'long'},{...base,kind:'text',accepted:['Да']}]);
+  assert.ok(manualQuestion(short) && manualQuestion(long));
+  assert.equal(manualQuestion(exact),false);
+  assert.equal(publicQuiz([{...exact,kind:'text'}])[0].kind,'exact');
+  const answers={[short.id]:'Да',[long.id]:'а'.repeat(8000),[exact.id]:' ДА '};
+  assert.equal(gradeQuiz([short,long,exact],answers),1);
+  assert.throws(()=>gradeQuiz([short,long,exact],{...answers,[short.id]:'а'.repeat(241)}),FieldError);
+  assert.throws(()=>gradeQuiz([short,long,exact],{...answers,[long.id]:'а'.repeat(8001)}),FieldError);
 });
 
 test('markdown renders teaching elements and escapes active HTML and unsafe links', () => {

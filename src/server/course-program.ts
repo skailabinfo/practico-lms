@@ -34,7 +34,7 @@ export async function courseProgram(courseId:string,actor:CourseActor,connection
     SELECT 'homework',h.id,h.lesson_id,h.title,g.name,h.assignment_id,NULL,NULL
       FROM homework_tasks h LEFT JOIN course_assignments a ON a.id=h.assignment_id LEFT JOIN groups g ON g.id=a.group_id WHERE h.course_id=$1
     UNION ALL
-    SELECT 'test',t.id,t.lesson_id,t.draft->>'title',g.name,a.id,CASE WHEN t.published_revision_id IS NULL THEN 'Черновик' ELSE 'Опубликован' END,NULL
+    SELECT 'test',t.id,t.lesson_id,t.draft->>'title',g.name,a.id,CASE WHEN t.published_revision_id IS NULL THEN 'Черновик' WHEN t.edit_token<>t.published_revision_id THEN 'Есть неопубликованные правки' ELSE 'Опубликован' END,NULL
       FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id JOIN groups g ON g.id=a.group_id WHERE a.course_id=$1
     UNION ALL
     SELECT 'nps',s.id,COALESCE(s.lesson_id,m.lesson_id),s.title,g.name,s.assignment_id,

@@ -8,7 +8,7 @@ const blank: QuizDraft = {prompt:'',options:['','','',''],correct:'',explanation
 
 function editorQuestion(question: QuizDraft, id: number): EditorQuestion {
   const options = question.kind === 'boolean' ? booleanChoices : question.options;
-  return {...question,id,options:[...options],pointsInput:String(question.points ?? 1)};
+  return {...question,kind:question.kind==='text' && question.accepted?.length ? 'exact' : question.kind,id,options:[...options],pointsInput:String(question.points ?? 1)};
 }
 
 export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {initial: QuizDraft[]; invalid?: boolean; heading?: string}) {
@@ -42,7 +42,8 @@ export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {in
   function changeType(question: EditorQuestion, kind: QuestionKind) {
     const wasChoice = question.kind === undefined || question.kind === 'single' || question.kind === 'multiple';
     const isChoice = kind === 'single' || kind === 'multiple';
-    update(question.id,{kind,options:isChoice && wasChoice ? question.options : [...blank.options],correct:'',correctChoices:[]});
+    update(question.id,{kind,accepted:kind==='exact' ? question.accepted : undefined,
+      pairs:kind==='matching' ? question.pairs ?? [{left:'',right:''},{left:'',right:''}] : undefined, options:isChoice && wasChoice ? question.options : [...blank.options],correct:'',correctChoices:[]});
   }
 
   function removeChoice(question: EditorQuestion, index: number) {
@@ -93,7 +94,20 @@ export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {in
               <input type="number" name={'points-'+index} value={question.pointsInput} min={1} max={quizLimits.points} onChange={event => update(question.id,{pointsInput:event.target.value})}/>
             </label>
           </div>
-          {kind === 'text' ? <label className="field">
+          {kind==='text' || kind==='long' ? <p className="hint">Ответ увидит преподаватель группы в разделе «Проверка ответов». Он выставит баллы и сможет оставить комментарий.</p>
+          : kind==='matching' ? <div className="stack-small">
+            {(question.pairs ?? []).map((pair,i)=><div className="quiz-pair" key={i}>
+              {(['left','right'] as const).map(side=><label className="field" key={side}>
+                <span>{side==='left'?'Элемент':'Соответствие'} {i+1}</span>
+                <input name={side+'-'+index} value={pair[side]} maxLength={quizLimits.answer}
+                  onChange={e=>update(question.id,{pairs:question.pairs!.map((value,j)=>j===i?{...value,[side]:e.target.value}:value)})}/>
+              </label>)}
+              <button type="button" className="quiz-icon-button" aria-label={'Убрать пару '+(i+1)} disabled={question.pairs!.length<=2}
+                onClick={()=>update(question.id,{pairs:question.pairs!.filter((_,j)=>j!==i)})}><Trash2 size={15}/></button>
+            </div>)}
+            <button type="button" className="button quiet" disabled={(question.pairs?.length ?? 0)>=quizLimits.choices}
+              onClick={()=>update(question.id,{pairs:[...(question.pairs ?? []),{left:'',right:''}]})}><Plus size={15}/>Добавить пару</button>
+          </div> : kind === 'exact' ? <label className="field">
             <span>Допустимые ответы</span>
             <textarea name={'accepted-'+index} value={(question.accepted ?? []).join('\n')} onChange={event => update(question.id,{accepted:event.target.value.split('\n')})}
               rows={3} maxLength={quizLimits.choices*(quizLimits.answer+1)}/>

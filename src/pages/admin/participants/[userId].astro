@@ -103,10 +103,10 @@ const addingGroups=field(form,'action') === 'add-groups';
             </section>
             <section class="panel stack">
               <div class="panel-header"><CheckCheck size={21} aria-hidden="true" /><h2>Результаты квизов</h2></div>
-              {latest ? <><div class="stack-small"><strong>Последний результат: {latest.score} из {latest.maximum}</strong>
+              {latest ? <><div class="stack-small"><strong>Последний результат: {latest.needs_review?'На проверке':latest.score+' из '+latest.maximum}</strong>
                 <p class="meta">{latest.course_title} / {latest.title} · редакция {latest.version} · {displayDate(latest.submitted_at)}</p></div>
                 {attempts.length>1 && <details class="settings-disclosure"><summary>История попыток</summary>
-                  <ul class="list">{attempts.map(item=><li><strong>{item.score} из {item.maximum}</strong> · {item.course_title} / {item.title} · редакция {item.version} · {displayDate(item.submitted_at)}</li>)}</ul>
+                  <ul class="list">{attempts.map(item=><li><strong>{item.needs_review?'На проверке':item.score+' из '+item.maximum}</strong> · {item.course_title} / {item.title} · редакция {item.version} · {displayDate(item.submitted_at)}</li>)}</ul>
                 </details>}</> : <p class="muted">Участник еще не проходил квизы в этой группе.</p>}
             </section>
           </div>

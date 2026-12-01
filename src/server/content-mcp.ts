@@ -26,21 +26,22 @@ const answerText = z.string().trim().min(1).max(quizLimits.answer);
 const correctIndex = z.number().int().min(0).max(quizLimits.choices-1);
 const question = z.strictObject({
   prompt:z.string().trim().min(1).max(quizLimits.prompt),
-  kind:z.enum(['single','multiple','boolean','text']).optional().describe('По умолчанию single'),
+  kind:z.enum(['single','multiple','boolean','text','long','matching','exact']).optional().describe('По умолчанию single'),
   options:z.array(answerText).min(2).max(quizLimits.choices).optional(),
   correctIndex:correctIndex.optional().describe('Индекс с нуля для single. Для boolean 0 означает верно, 1 означает неверно'),
   correctIndices:z.array(correctIndex).min(2).max(quizLimits.choices).optional().describe('Для multiple укажите индексы всех правильных вариантов'),
-  accepted:z.array(answerText).min(1).max(quizLimits.choices).optional().describe('Для text укажите допустимые короткие ответы'),
+  pairs:z.array(z.strictObject({left:answerText,right:answerText})).min(2).max(quizLimits.choices).optional().describe('Пары для matching'),
+  accepted:z.array(answerText).min(1).max(quizLimits.choices).optional().describe('Для exact укажите ответы для автоматической проверки. text и long проверяет преподаватель.'),
   points:z.number().int().min(1).max(quizLimits.points).optional(),
   explanation:z.string().max(quizLimits.explanation).default(''),
 });
-function fromMcpQuestion({prompt,kind,options,correctIndex,correctIndices,accepted,points,explanation}:z.infer<typeof question>):QuizDraft {
+function fromMcpQuestion({prompt,kind,options,correctIndex,correctIndices,accepted,pairs,points,explanation}:z.infer<typeof question>):QuizDraft {
   return {prompt,kind,options:options ?? [],correct:correctIndex === undefined ? '' : String(correctIndex),
-    correctChoices:correctIndices?.map(String),accepted,points,explanation};
+    correctChoices:correctIndices?.map(String),accepted,pairs,points,explanation};
 }
 function toMcpQuestion({correct,correctChoices,...item}:QuizDraft) {
   if (item.kind === 'multiple') return {...item,correctIndices:(correctChoices ?? []).map(Number)};
-  if (item.kind === 'text') return item;
+  if (item.kind && ['text','exact','long','matching'].includes(item.kind)) return item;
   return {...item,correctIndex:correct === '' ? null : Number(correct)};
 }
 const changes = z.strictObject({

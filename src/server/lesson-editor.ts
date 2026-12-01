@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { checkCourseManager, type CourseActor } from './course-settings.ts';
 import type { Course } from './admin.ts';
 import { db, transaction } from './db.ts';
@@ -67,7 +68,7 @@ export function validateLessonField(kind:LessonField, content:LessonDraft) {
 
 export function hasLessonQuiz(questions:QuizDraft[]) {
   return questions.some(q=>Boolean(q.prompt || q.explanation || q.correct || q.correctChoices?.length ||
-    q.accepted?.some(Boolean) || q.options.some(Boolean)));
+    q.pairs?.some(pair=>pair.left || pair.right) || q.accepted?.some(Boolean) || q.options.some(Boolean)));
 }
 
 function validateLesson(form: FormData, publish: boolean) {
@@ -122,13 +123,43 @@ export async function writeLesson(courseId: string, lessonId: string | null, for
       return saved;
     }
 
-    const { rows: [revision] } = await connection.query<{ id: string }>(
-      `INSERT INTO lesson_revisions (lesson_id,version,title,video_id,notes,notes_format,quiz)
-       SELECT $1,COALESCE(max(version),0)+1,$2,$3,$4,$5,$6 FROM lesson_revisions WHERE lesson_id=$1 RETURNING id`,
-      [id,title,videoId,notes,format,JSON.stringify(quiz)],
-    );
-    await connection.query('UPDATE lessons SET published_revision_id=$2 WHERE id=$1', [id,revision.id]);
-    await connection.query('DELETE FROM lesson_drafts WHERE lesson_id=$1', [id]);
-    return {id,editToken:revision.id};
+    return publishLessonRevision(connection,id!,{title,videoId,notes,format,quiz});
+  });
+}
+
+async function publishLessonRevision(connection:PoolClient,id:string,{title,videoId,notes,format,quiz}:Pick<ReturnType<typeof validateLesson>,'title'|'videoId'|'notes'|'format'|'quiz'>) {
+  const { rows: [revision] } = await connection.query<{ id: string }>(
+    `INSERT INTO lesson_revisions (lesson_id,version,title,video_id,notes,notes_format,quiz)
+     SELECT $1,COALESCE(max(version),0)+1,$2,$3,$4,$5,$6 FROM lesson_revisions WHERE lesson_id=$1 RETURNING id`,
+    [id,title,videoId,notes,format,JSON.stringify(quiz)],
+  );
+  await connection.query('UPDATE lessons SET published_revision_id=$2 WHERE id=$1', [id,revision.id]);
+  await connection.query('DELETE FROM lesson_drafts WHERE lesson_id=$1', [id]);
+  return {id,editToken:revision.id};
+}
+
+export function draftSnapshot(lessons:{draft_token:string|null}[]) {
+  return lessons.flatMap(lesson=>lesson.draft_token ? [lesson.draft_token] : []).sort().join(',');
+}
+
+export async function publishCourseProgram(courseId:string,actor:CourseActor,snapshot:string) {
+  if (actor.role!=='teacher' && actor.role!=='admin') throw new FieldError('Нет права на публикацию.');
+  await transaction(async client=>{
+    const course=await client.query("SELECT id FROM courses WHERE id=$1 AND status<>'archived' FOR UPDATE",[courseId]);
+    if (!course.rowCount) throw new FieldError('Курс недоступен.');
+    await checkCourseManager(actor,courseId,client);
+    const {rows}=await client.query<{id:string;position:number;draft_token:string;title:string;video:string;notes:string;notesFormat:NotesFormat;quiz:QuizDraft[]}>(
+      `SELECT l.id,l.position,d.edit_token AS draft_token,d.title,d.video_url AS video,d.notes,d.notes_format AS "notesFormat",d.quiz
+       FROM lessons l JOIN lesson_drafts d ON d.lesson_id=l.id WHERE l.course_id=$1 ORDER BY l.position FOR UPDATE OF l,d`,[courseId]);
+    if (snapshot!==draftSnapshot(rows)) throw new FieldError('Программа изменилась. Проверьте обновленный список уроков перед публикацией.','edit_token');
+    for (const row of rows) {
+      try { await publishLessonRevision(client,row.id,reviewLesson(row)); }
+      catch (error) {
+        if (error instanceof FieldError) throw new FieldError('Урок '+row.position+' «'+(row.title || 'Без названия')+'». '+error.message,'lesson-'+row.id);
+        throw error;
+      }
+    }
+    const result=await client.query("UPDATE courses SET status='published' WHERE id=$1 AND EXISTS (SELECT FROM lessons WHERE course_id=$1 AND published_revision_id IS NOT NULL)",[courseId]);
+    if (!result.rowCount) throw new FieldError('Опубликуйте хотя бы один урок перед публикацией курса.');
   });
 }

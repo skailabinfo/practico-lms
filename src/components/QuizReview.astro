@@ -6,8 +6,10 @@ const {items,showStudentAnswer} = Astro.props;
 {items.length > 0 && <ol class="list quiz-review">
   {items.map(item => <li class="stack-small">
     <strong>{item.prompt}</strong>
-    <p>{item.correct ? 'Верно.' : 'Правильный ответ · '+item.correctText}</p>
-    {(!item.correct || showStudentAnswer) && item.submitted && <p class="meta">{showStudentAnswer ? 'Ответ участника' : 'Ваш ответ'} · {item.submitted}</p>}
+    {item.manual ? <p>{item.mark ? 'Оценка преподавателя · '+item.mark.points+' из '+item.maximum : 'Ожидает проверки преподавателем'}</p>
+      : <p class="preserve-lines">{item.correct ? 'Верно.' : 'Правильный ответ · '+item.correctText}</p>}
+    {item.mark?.comment && <p class="preserve-lines">Комментарий преподавателя · {item.mark.comment}</p>}
+    {(item.manual || !item.correct || showStudentAnswer) && item.submitted && <p class="meta">{showStudentAnswer ? 'Ответ участника' : 'Ваш ответ'} · {item.submitted}</p>}
     {item.explanation && <p class="muted">{item.explanation}</p>}
   </li>)}
 </ol>}

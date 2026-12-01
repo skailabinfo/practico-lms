@@ -10,7 +10,7 @@ import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
   themeArea, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
-import { BookOpen, CalendarDays, GraduationCap, Mail, MessageSquareText, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
+import { ClipboardCheck, BookOpen, CalendarDays, GraduationCap, Mail, MessageSquareText, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
 import Workspace from './Workspace.astro';
 import { managedCourses } from '@/server/course-settings.ts';
 import { homeFor, isStaff } from '@/server/auth.ts';
@@ -48,6 +48,7 @@ const navigation = teacher ? [
   {href:'/teacher',label:'Мои группы',icon:BookOpen},
   ...(hasManagedCourses ? [{href:managedPath,label:'Управление курсами',icon:Settings2}] : []),
   {href:'/teacher/schedule',label:'Расписание',icon:CalendarDays},
+  {href:'/manage-tests/reviews',label:'Проверка ответов',icon:ClipboardCheck},
   {href:'/teacher/feedback',label:'Обратная связь',icon:MessageSquareText},
   {href:'/teacher/profile',label:'Профиль',icon:CircleUserRound},
 ] : [
@@ -56,13 +57,14 @@ const navigation = teacher ? [
   ...(admin ? [
     {href:'/admin/team',label:'Команда',icon:GraduationCap},
     {href:'/admin/mail',label:'Письма',icon:Mail},
+    {href:'/manage-tests/reviews',label:'Проверка ответов',icon:ClipboardCheck},
     {href:'/admin/feedback',label:'Обратная связь',icon:MessageSquareText},
   ] : []),
   {href:'/admin/profile',label:'Профиль',icon:CircleUserRound},
 ];
 const currentPath = pathname.replace(/\/$/u,'');
 const deletionParent:Record<string,string> = {lesson:'courses',course:'courses',group:'groups',participant:'groups'};
-const navPath = Astro.locals.managedCourseId ? managedPath : (currentPath.startsWith('/manage-tests/') || currentPath.startsWith('/manage-releases/')) ? (teacher ? '/teacher' : '/admin/courses')
+const navPath = currentPath==='/manage-tests/reviews' ? currentPath : Astro.locals.managedCourseId ? managedPath : (currentPath.startsWith('/manage-tests/') || currentPath.startsWith('/manage-releases/')) ? (teacher ? '/teacher' : '/admin/courses')
   : currentPath.startsWith('/admin/delete/') ? '/admin/'+deletionParent[currentPath.split('/')[3]]
   : currentPath.startsWith('/admin/participants/') ? '/admin/groups'
   : ['/admin/api-keys','/admin/appearance'].includes(currentPath) ? '/admin/profile' : currentPath;

@@ -5,7 +5,7 @@ import { db, transaction } from './db.ts';
 import { activeCourseAssignment, teachingCourse } from './teaching.ts';
 import { managesCourse } from './course-settings.ts';
 import { studentAssignment } from './student.ts';
-import { buildQuiz, checkQuizSize, gradeQuiz, publicQuiz, quizDraft, quizMaximum, quizReview, type QuizQuestion, type QuizAnswers } from './quiz.ts';
+import { buildQuiz, checkQuizSize, gradeQuiz, manualQuestion, type ManualMarks, publicQuiz, quizDraft, quizMaximum, quizReview, type QuizQuestion, type QuizAnswers } from './quiz.ts';
 import type { QuizDraft } from '../lib/quiz-format.ts';
 import { FieldError, field, isUuid, localDate, readText } from './validation.ts';
 
@@ -23,7 +23,7 @@ type TestRevision = {
   opens_at:Date|null; closes_at:Date|null; state:TestState;
 };
 type TestAttempt = {
-  id:string; student_id:string; name:string; revision_id:string; version:number; score:number; maximum:number; passed:boolean; submitted_at:Date;
+  id:string; student_id:string; name:string; revision_id:string; version:number; score:number; maximum:number; passed:boolean; needs_review:boolean; submitted_at:Date;
 };
 export const emptyTest: TestDraft = {
   title:'',introduction:'',quiz:[],passPercent:'70',attemptLimit:'',opensAt:'',closesAt:'',shuffle:false,showAnswers:true,
@@ -135,11 +135,11 @@ async function publishedTest(assignment: string,id: string,client?: PoolClient) 
   )).rows[0];
 }
 
-const passedSQL = '(q.score*100 >= q.maximum*r.pass_percent) AS passed';
+const passedSQL = '(NOT q.needs_review AND q.score*100 >= q.maximum*r.pass_percent) AS passed';
 
 export async function testAttempts(assignment: string,id: string,student?: string) {
   return (await db.query<TestAttempt>(
-    `SELECT q.id,q.student_id,u.name,q.revision_id,r.version,q.score,q.maximum,q.submitted_at,`+passedSQL+`
+    `SELECT q.id,q.student_id,u.name,q.revision_id,r.version,q.score,q.maximum,q.needs_review,q.submitted_at,`+passedSQL+`
      FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id
      JOIN test_attempts q ON q.test_id=t.id JOIN test_revisions r ON r.id=q.revision_id
      JOIN "user" u ON u.id=q.student_id JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=u.id AND membership_includes_assignment(m,a.id)
@@ -187,8 +187,8 @@ export async function submitTest(student: string,assignment: string,testId: stri
     }
     const score = gradeQuiz(test.quiz,answers);
     const {rows:[attempt]} = await client.query<{id:string}>(
-      'INSERT INTO test_attempts(test_id,student_id,submission_id,revision_id,answers,score,maximum) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-      [...ids,revision,JSON.stringify(answers),score,quizMaximum(test.quiz)],
+      'INSERT INTO test_attempts(test_id,student_id,submission_id,revision_id,answers,score,maximum,needs_review) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+      [...ids,revision,JSON.stringify(answers),score,quizMaximum(test.quiz),test.quiz.some(manualQuestion)],
     );
     return attempt.id;
   });
@@ -196,8 +196,8 @@ export async function submitTest(student: string,assignment: string,testId: stri
 
 export async function testResult(assignment: string,id: string,attempt: string,student?: string) {
   if (!isUuid(attempt)) return null;
-  const {rows:[result]} = await db.query<TestAttempt & {quiz:QuizQuestion[];answers:QuizAnswers;show_answers:boolean;pass_percent:number}>(
-    `SELECT q.id,q.student_id,u.name,q.revision_id,r.version,q.score,q.maximum,q.submitted_at,r.quiz,q.answers,r.show_answers,r.pass_percent,`+passedSQL+`
+  const {rows:[result]} = await db.query<TestAttempt & {quiz:QuizQuestion[];answers:QuizAnswers;manual_marks:ManualMarks;show_answers:boolean;pass_percent:number}>(
+    `SELECT q.id,q.student_id,u.name,q.revision_id,r.version,q.score,q.maximum,q.needs_review,q.manual_marks,q.submitted_at,r.quiz,q.answers,r.show_answers,r.pass_percent,`+passedSQL+`
      FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id JOIN test_attempts q ON q.test_id=t.id
      JOIN test_revisions r ON r.id=q.revision_id JOIN "user" u ON u.id=q.student_id
      JOIN group_memberships m ON m.group_id=a.group_id AND m.user_id=u.id AND membership_includes_assignment(m,a.id)
@@ -205,6 +205,6 @@ export async function testResult(assignment: string,id: string,attempt: string,s
     [assignment,id,attempt,student ?? null],
   );
   if (!result) return null;
-  const {quiz,answers,show_answers,...summary} = result;
-  return {...summary, items:!student || show_answers ? quizReview(quiz,answers) : []};
+  const {quiz,answers,show_answers,manual_marks,...summary} = result;
+  return {...summary, items:quizReview(quiz,answers,manual_marks).filter(item=>!student || show_answers || item.manual)};
 }

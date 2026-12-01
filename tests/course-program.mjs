@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { db, transaction } from '../src/server/db.ts';
 import { passwordHash, setCredential } from '../src/server/auth.ts';
+import { appendQuiz } from '../src/server/quiz.ts';
+import { saveTest } from '../src/server/course-tests.ts';
 import { lessonForm, writeLesson } from '../src/server/lesson-editor.ts';
 import { defaultSurvey, createSurveysForLessons } from '../src/server/nps.ts';
 
@@ -126,6 +128,16 @@ try {
   await q.getByLabel('Вариант 1',{exact:true}).fill('Провести эксперимент');
   await q.getByLabel('Вариант 2',{exact:true}).fill('Выбрать случайно');
   await q.getByLabel('Правильный ответ').selectOption('0');
+  await admin.getByRole('button',{name:'Добавить вопрос',exact:true}).click();
+  const matching=admin.getByRole('group',{name:'Вопрос 2',exact:true});
+  await matching.getByLabel('Тип вопроса').selectOption('matching');
+  await matching.getByLabel('Формулировка').fill('Сопоставьте понятия');
+  await matching.getByLabel('Элемент 1',{exact:true}).fill('Гипотеза');
+  await matching.getByLabel('Соответствие 1',{exact:true}).fill('Предположение');
+  await matching.getByLabel('Элемент 2',{exact:true}).fill('Эксперимент');
+  await matching.getByLabel('Соответствие 2',{exact:true}).fill('Проверка');
+  await matching.getByRole('button',{name:'Добавить пару'}).click();
+  await matching.getByRole('button',{name:'Убрать пару 3'}).click();
   await admin.getByRole('button',{name:'Опубликовать тест'}).click();
   await section(first).getByRole('link',{name:'Проверка гипотез',exact:true}).waitFor();
   const {rows:[test]}=await db.query('SELECT id,lesson_id FROM course_tests WHERE assignment_id=$1',[assignment]);
@@ -181,6 +193,86 @@ try {
   await admin.getByRole('button',{name:'Удалить навсегда'}).click();
   assert.equal((await db.query('SELECT id FROM nps_surveys WHERE id=$1',[single.id])).rowCount,0);
   assert.equal(await rootSurvey.count(),1);
+  const workshopId=randomUUID();
+  await db.query("INSERT INTO course_meetings(id,assignment_id,title,starts_at,ends_at) VALUES ($1,$2,'Встреча из календаря',now()+interval '1 week',now()+interval '1 week 1 hour')",[workshopId,assignment]);
+  await section(second).getByRole('link',{name:'Запланировать воркшоп'}).click();
+  await admin.getByLabel('Запланированный воркшоп из календаря').selectOption(workshopId);
+  await admin.getByRole('button',{name:'Привязать к уроку'}).click();
+  await resource(second,'workshop:'+workshopId).getByRole('link',{name:'Встреча из календаря',exact:true}).waitFor();
+  assert.equal((await db.query('SELECT lesson_id FROM course_meetings WHERE id=$1',[workshopId])).rows[0].lesson_id,second);
+  assert.equal((await post(admin,base+'?add=lesson-workshop&lesson='+first,{action:'attach-workshop',meeting_id:workshopId})).status(),400);
+
+  const questions=[
+    {kind:'text',prompt:'Как называется величина?',points:2,options:[],correct:'',explanation:''},
+    {kind:'long',prompt:'Обоснуйте выбор',points:3,options:[],correct:'',explanation:''},
+    {kind:'matching',prompt:'Сопоставьте единицы',points:2,options:[],correct:'',explanation:'',pairs:[{left:'Длина',right:'Метр'},{left:'Время',right:'Секунда'}]},
+  ];
+  const lessonDraft=(title,quiz=[])=>({title,video:'',notes:'',notesFormat:'markdown',quiz});
+  const exam=await writeLesson(course,null,lessonForm(lessonDraft('Итоговый квиз',questions),''),false);
+  const incomplete=await writeLesson(course,null,lessonForm(lessonDraft(''),''),false);
+  await admin.goto(base);
+  const oldSnapshot=await admin.locator('[name=draft_snapshot]').inputValue();
+  await admin.getByRole('button',{name:'Опубликовать изменения',exact:true}).click();
+  await admin.getByRole('link',{name:'Исправить урок'}).waitFor();
+  assert.equal((await db.query('SELECT published_revision_id FROM lessons WHERE id=$1',[exam.id])).rows[0].published_revision_id,null);
+  await writeLesson(course,incomplete.id,lessonForm(lessonDraft('Заключение'),incomplete.editToken),false);
+  assert.equal((await post(admin,base,{action:'publish',draft_snapshot:oldSnapshot})).status(),409);
+  await admin.goto(base);
+  await admin.getByRole('button',{name:'Опубликовать изменения',exact:true}).click();
+  await admin.getByText(/Все сохраненные правки уроков доступны/).waitFor();
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM lessons WHERE id=ANY($1::uuid[]) AND published_revision_id IS NOT NULL',[[exam.id,incomplete.id]])).rows[0].count,2);
+
+  const testForm=new globalThis.FormData();
+  testForm.set('request_id',randomUUID());
+  testForm.set('title','Итоговый тест группы');
+  appendQuiz(testForm,questions);
+  const writtenTest=await saveTest({id:adminId,role:'admin'},assignment,null,testForm,true);
+  const [teacherId,foreignTeacher]=[randomUUID(),randomUUID()];
+  await transaction(async c=>{
+    const hash=await passwordHash(password);
+    for (const [id,assigned] of [[teacherId,assignment],[foreignTeacher,other]]) {
+      await c.query('INSERT INTO "user"(id,name,email,role,"emailVerified",activated_at) VALUES ($1,$2,$3,$2,true,now())',[id,'teacher',id+'@practico.test']);
+      await setCredential(c,id,hash);
+      await c.query('INSERT INTO teaching_assignments(teacher_id,assignment_id) VALUES ($1,$2)',[id,assigned]);
+    }
+  });
+  const teacher=await browser.newPage({baseURL:origin});
+  const outsider=await browser.newPage({baseURL:origin});
+  await Promise.all([login(teacher,teacherId+'@practico.test',password),login(outsider,foreignTeacher+'@practico.test',password)]);
+  for (const [kind,path,label,title] of [
+    ['quiz',studentBase+'/lessons/'+exam.id+'?view=quiz','Сдать квиз','Итоговый квиз'],
+    ['test',studentBase+'/tests/'+writtenTest,'Сдать тест','Итоговый тест группы'],
+  ]) {
+    assert.equal((await student.goto(path)).status(),200);
+    await student.getByRole('button',{name:label,exact:true}).waitFor();
+    await student.getByLabel('Ваш ответ',{exact:true}).fill('Скорость');
+    await student.getByLabel('Ваш развернутый ответ').fill('Скорость измеряется отношением пути ко времени.');
+    await student.getByLabel('Длина',{exact:true}).selectOption({label:'Метр'});
+    await student.getByLabel('Время',{exact:true}).selectOption({label:'Секунда'});
+    await student.getByRole('button',{name:label,exact:true}).click();
+    await student.getByText('На проверке у преподавателя',{exact:true}).waitFor();
+    assert.equal(await student.locator('.result-score').count(),0);
+    const attempt=new URL(student.url()).searchParams.get('result');
+    const review='/manage-tests/reviews?kind='+kind+'&attempt='+attempt;
+    await teacher.goto('/teacher');
+    await teacher.getByRole('link',{name:/Проверить письменные ответы/}).click();
+    await teacher.locator('main').getByRole('link',{name:new RegExp(title)}).click();
+    await teacher.getByText('Скорость',{exact:true}).waitFor();
+    assert.equal((await outsider.request.get(review)).status(),404);
+    assert.equal((await post(outsider,review,{})).status(),404);
+    assert.equal((await admin.request.get(review)).status(),200);
+    const points=teacher.locator('input[type=number]');
+    await points.nth(0).fill('2');
+    await points.nth(1).fill('2');
+    await teacher.getByLabel('Комментарий студенту (необязательно)').first().fill('Верное определение.');
+    await teacher.getByRole('button',{name:'Завершить проверку'}).click();
+    await teacher.getByText('Итог · 6 из 7',{exact:true}).waitFor();
+    assert.equal((await post(teacher,review,{})).status(),409);
+    await student.reload();
+    await student.locator('.result-score').filter({hasText:'6 из 7'}).waitFor();
+    await student.getByText('Верное определение.',{exact:false}).first().waitFor();
+  }
+  console.log('PASS written assessment: short and long answers, matching, assigned reviewers, replay, grades in both student histories');
   console.log('PASS course program: lesson and activity moves, stale tabs, scoped tests, three survey placements, independent forms, learner order, release, confirmed removal and mobile layout');
 } finally {
   await browser.close();

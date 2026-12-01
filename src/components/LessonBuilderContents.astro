@@ -16,7 +16,8 @@ const types={notes:content.notesFormat==='html'?'HTML':'Markdown',video:'YouTube
 const options=(Object.keys(lessonMaterialTypes) as LessonMaterialType[]).filter(kind=>kind==='homework' ? manage : !items.some(item=>item.kind===kind));
 ---
 <section class="panel stack builder-contents" aria-labelledby="lesson-contents-title">
-  <h2 id="lesson-contents-title">Содержание урока</h2>
+  <header class="program-heading"><h2 id="lesson-contents-title">Содержание урока</h2>
+    {manage && <a class="button quiet" href={coursePath+'?add=lesson-workshop&lesson='+lessonId+'#program-create'}><Video size={16}/>Запланировать воркшоп</a>}</header>
   {items.length>0 && <ul class="builder-material-list">{items.map(item=>{
     const Icon=icons[item.kind];
     const href=['notes','video','quiz'].includes(item.kind)?path+'?material='+item.kind:

@@ -4,12 +4,13 @@ import Shell from '@/layouts/Shell.astro';
 import { teachingCourses } from '@/server/homework.ts';
 import { managedCourses } from '@/server/course-settings.ts';
 const userId=Astro.locals.user!.id;
-const [courses,managed]=await Promise.all([teachingCourses(userId),managedCourses(userId)]);
+import { pendingWrittenCount } from '@/server/written-reviews.ts';
+const [courses,managed,pending]=await Promise.all([teachingCourses(userId),managedCourses(userId),pendingWrittenCount(Astro.locals.user!)]);
 Astro.locals.managedCourses=managed;
 ---
 <Shell title="Кабинет преподавателя"><div class="container page">
   <header class="page-heading"><h1>Мои группы</h1></header>
-  <div class="stack teacher-directory"><section class="panel reading">{courses.length ? <ul class="list teacher-group-list">{courses.map(c=><li>
+  <div class="stack teacher-directory">{pending>0 && <a class="button secondary" href="/manage-tests/reviews">Проверить письменные ответы · {pending}</a>}<section class="panel reading">{courses.length ? <ul class="list teacher-group-list">{courses.map(c=><li>
     <a class="course-choice" href={'/teacher/'+c.id}><BookOpen size={20} aria-hidden="true"/><span><strong>{c.group_name}</strong><small>{c.title}</small></span>
       {c.pending>0 && <span class="status">На проверке · {c.pending}</span>}<ChevronRight size={16} aria-hidden="true"/></a>
     </li>)}</ul> : <p class="muted">Пока нет назначенных групп. Когда администратор назначит вам группу и курс, здесь появятся задания и работы студентов.</p>}

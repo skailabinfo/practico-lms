@@ -4,31 +4,26 @@ import { assetUrl } from '@/lib/appearance.ts';
 import { appearanceSlots, type AssetSlot } from '@/server/appearance.ts';
 import type { FormIssue } from '@/server/http.ts';
 
-interface Props { slotName:AssetSlot; asset?:string; issue?:FormIssue; catalogId?:string; caption?:string; removeLabel?:string }
-const {slotName,asset,issue,catalogId,caption,removeLabel} = Astro.props;
+interface Props { slotName:AssetSlot; asset?:string; issue?:FormIssue }
+const {slotName,asset,issue} = Astro.props;
 const {label,limit} = appearanceSlots[slotName];
 const name = 'file_'+slotName;
-const id = catalogId ?? name;
+const id = name;
 const url = assetUrl(asset);
 const invalid = issue?.field === name;
-const choose = asset ? 'Выбрать другой файл' : 'Выбрать файл';
 ---
-<div class:list={['appearance-file field',{'catalog-cover-field':catalogId}]} data-image-field>
+<div class="appearance-file field" data-image-field>
   <div class="appearance-file-preview" aria-hidden="true" data-image-slot={slotName}>
     <img src={url} alt="" hidden={!url} loading="lazy" />
     <span data-image-empty hidden={Boolean(url)}><ImagePlus size={18} /></span>
   </div>
   <div class="appearance-file-field field">
-    <label for={id}>{caption ?? label}</label>
-    <div class:list={[{'catalog-file-choice':catalogId}]}>
-      {catalogId && <span aria-hidden="true" data-file-caption={choose}>{choose}</span>}
-      <input type="file" {id} {name} accept="image/png,image/jpeg,image/webp" aria-invalid={invalid || undefined}
+    <label for={id}>{label}</label>
+    <input type="file" {id} {name} accept="image/png,image/jpeg,image/webp" aria-invalid={invalid || undefined}
         aria-describedby={id+'-hint'+(invalid ? ' form-error' : '')} />
-    </div>
-    {catalogId && <small class="catalog-file-name hint" data-file-name hidden></small>}
     <small class="hint" id={id+'-hint'}>PNG, JPEG или WebP до {limit} МБ</small>
     {asset && <label class="appearance-toggle appearance-remove">
-      <input type="checkbox" name={'remove_'+slotName} /> {removeLabel ?? 'Убрать загруженное изображение'}
+      <input type="checkbox" name={'remove_'+slotName} /> Убрать загруженное изображение
     </label>}
   </div>
 </div>
@@ -37,8 +32,6 @@ const choose = asset ? 'Выбрать другой файл' : 'Выбрать 
     const file=field.querySelector<HTMLInputElement>('input[type=file]')!;
     const remove=field.querySelector<HTMLInputElement>('input[type=checkbox]');
     const image=field.querySelector<HTMLImageElement>('[data-image-slot] img')!;
-    const caption=field.querySelector<HTMLElement>('[data-file-caption]');
-    const fileName=field.querySelector<HTMLElement>('[data-file-name]');
     const original=image.getAttribute('src');
     let localUrl:string|undefined;
     const refresh=()=>{
@@ -50,11 +43,6 @@ const choose = asset ? 'Выбрать другой файл' : 'Выбрать 
       else image.removeAttribute('src');
       image.hidden=!url;
       field.querySelector('[data-image-empty]')?.toggleAttribute('hidden',Boolean(url));
-      if (caption) caption.textContent=selected ? 'Выбрать другой файл' : caption.dataset.fileCaption!;
-      if (fileName) {
-        fileName.textContent=selected?.name ?? '';
-        fileName.hidden=!selected;
-      }
       field.dispatchEvent(new Event('imagepreviewchange',{bubbles:true}));
     };
     file.addEventListener('change',()=>{

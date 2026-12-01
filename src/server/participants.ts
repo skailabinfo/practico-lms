@@ -68,8 +68,8 @@ export async function participantLearning(groupId:string,userId:string) {
        ) q ON true
        WHERE m.group_id=$1 AND m.user_id=$2 GROUP BY m.user_id,a.id,c.title ORDER BY a.created_at,a.id`, [groupId,userId],
     ),
-    db.query<{ user_id: string; title: string; course_title: string; version: number; score: number; maximum: number; submitted_at: Date }>(
-      `SELECT q.user_id,r.title,c.title AS course_title,r.version,q.score,q.maximum,q.submitted_at FROM quiz_attempts q
+    db.query<{ user_id: string; title: string; course_title: string; version: number; score: number; maximum: number; needs_review:boolean; submitted_at: Date }>(
+      `SELECT q.user_id,r.title,c.title AS course_title,r.version,q.score,q.maximum,q.needs_review,q.submitted_at FROM quiz_attempts q
         JOIN course_assignments a ON a.id=q.assignment_id JOIN lesson_revisions r ON r.id=q.revision_id
         JOIN courses c ON c.id=a.course_id WHERE a.group_id=$1 AND q.user_id=$2 ORDER BY q.submitted_at DESC,q.id`, [groupId,userId],
     ),

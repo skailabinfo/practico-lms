@@ -278,7 +278,7 @@ try {
   const submission=randomUUID();
   const published=await takeTest(assignment,testId,student,submission);
   const answers=Object.fromEntries(published.questions.map(question=>[
-    question.id,question.kind==='text' ? 'балл' : question.kind==='multiple' ? question.options.slice(0,2).map(option=>option.id) : question.options[0].id,
+    question.id,question.kind==='exact' ? 'балл' : question.kind==='multiple' ? question.options.slice(0,2).map(option=>option.id) : question.options[0].id,
   ]));
   const attemptId=await submitTest(student,assignment,testId,published.test.revision_id,submission,answers);
   assert.equal((await result('list_test_results',testKey)).items[0].score,6);
@@ -290,7 +290,29 @@ try {
   assert.equal(attempt.passed,true);
   assert.equal(attempt.passPercent,80);
   assert.equal(attempt.timeZone,'Europe/Moscow');
-  console.log('Teacher test preview, four question types, revisions and private results passed');
+  const written=await result('create_test',{...groupKey,requestId:randomUUID(),draft:{title:'Письменная работа',quiz:[{kind:'long',prompt:'Обоснуйте решение',points:3}]}});
+  const writtenKey={...groupKey,testId:written.testId};
+  const savedWritten=await result('get_test',writtenKey);
+  await result('publish_test',{...writtenKey,editToken:savedWritten.editToken});
+  const delivery=randomUUID();
+  const page=await takeTest(assignment,written.testId,student,delivery);
+  const secretAnswer='Мой личный ответ для преподавателя';
+  const question=page.questions[0];
+  const submitted=await submitTest(student,assignment,written.testId,page.test.revision_id,delivery,{[question.id]:secretAnswer});
+  const key={...groupKey,kind:'test',attemptId:submitted};
+  assert.ok((await result('list_written_reviews',groupKey)).items.some(row=>row.attemptId===submitted));
+  const info=await result('get_written_review',key);
+  assert.equal(info.questions[0].maximum,3);
+  assert.equal(info.score,null);
+  assert.ok(!JSON.stringify(info).includes(secretAnswer));
+  assert.ok(!JSON.stringify(info).includes(student));
+  await denied('get_written_review',{...key,assignmentId:otherAssignment});
+  const marks=[{id:question.id,points:2,comment:'Есть аргументы.'}];
+  await result('grade_written_review',{...key,marks});
+  assert.equal((await result('get_written_review',key)).score,2);
+  await denied('grade_written_review',{...key,marks});
+  assert.equal((await result('list_written_reviews',{...groupKey,status:'reviewed'})).items[0].attemptId,submitted);
+  console.log('Teacher test preview, legacy autograding and private written reviews passed');
 
   const date=dayKey(new Date(Date.now()+4*86400000));
   const schedule={...groupKey,durationMinutes:30,windows:[{date,from:'10:00',until:'11:00'}]};

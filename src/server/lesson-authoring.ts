@@ -41,5 +41,5 @@ export const authoringGuide = {
     },
   },
   video:'Используй предоставленную ссылку YouTube. Если видео не предоставлено, пропусти поле.',
-  quiz:`Составляй до ${quizLimits.questions} вопросов по материалу. Укажи kind. Для single нужны options и correctIndex с нуля. Для multiple нужны options и correctIndices со всеми правильными индексами. Для boolean передай correctIndex 0 для «Верно» или 1 для «Неверно». Для text передай accepted с допустимыми ответами. У вопроса может быть 1-${quizLimits.points} баллов в points и пояснение в explanation. Допустимо до ${quizLimits.choices} вариантов ответа. Передавай весь квиз при правке. Пустой список убирает квиз.`,
+  quiz:`Составляй до ${quizLimits.questions} вопросов по материалу. Укажи kind. Для single нужны options и correctIndex с нуля. Для multiple нужны options и correctIndices со всеми правильными индексами. Для boolean передай correctIndex 0 для «Верно» или 1 для «Неверно». Для text и long ответ оценивает преподаватель. Для matching передай pairs из объектов left и right. Для exact передай accepted с эталонами автопроверки. У вопроса может быть 1-${quizLimits.points} баллов в points и пояснение в explanation. Допустимо до ${quizLimits.choices} вариантов ответа. Передавай весь квиз при правке. Пустой список убирает квиз.`,
 };

@@ -12,7 +12,7 @@ import QuizQuestions from '@/components/QuizQuestions.astro';
 import WorkshopLink from '@/components/WorkshopLink.astro';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { lessonViews, visibleLessonSections } from '@/server/lesson-views.ts';
-import { courseMeetings, getLesson, getResult, program, submitQuiz, visitLesson } from '@/server/student.ts';
+import { courseMeetings, getLesson, getResult, lessonAttempts, program, submitQuiz, visitLesson } from '@/server/student.ts';
 import { homeworkList } from '@/server/homework.ts';
 import { inProgramOrder } from '@/lib/program-order.ts';
 import { learnerProgram, type LearnerLink } from '@/server/learner-program.ts';
@@ -83,6 +83,7 @@ const blocks=inProgramOrder([
   ...tests.map(test=>({kind:'test' as const,key:test.key,test})),
   ...surveys.map(survey=>({kind:'nps' as const,key:'nps:'+survey.id,survey})),
 ],current.program_order,b=>b.key);
+const attempts=selected==='quiz' && content.quiz.length ? await lessonAttempts(userId,assignmentId,lessonId) : [];
 const following = views.includes(selected) ? views[views.indexOf(selected)+1] : undefined;
 const viewPath = (id: string) => `${path}?view=${id}`;
 ---
@@ -114,9 +115,9 @@ const viewPath = (id: string) => `${path}?view=${id}`;
         <Fragment slot="quiz">
           {result && <section class="result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
             <div class="result-summary stack-small">
-              <span class="status good"><Check size={16} aria-hidden="true" /> Квиз сдан</span>
+              <span class:list={['status',result.needs_review?'pending':'good']}>{result.needs_review?'На проверке у преподавателя':'Квиз сдан'}</span>
               <h2 id="result-title">Результат квиза</h2>
-              <p class="result-score">{result.score} из {result.maximum}</p>
+              {result.needs_review ? <p>Преподаватель проверит письменные ответы. Здесь появятся баллы и комментарий.</p> : <p class="result-score">{result.score} из {result.maximum}</p>}
               <p class="hint">Редакция {result.version}</p>
             </div>
             <QuizReview items={result.items} />
@@ -125,6 +126,8 @@ const viewPath = (id: string) => `${path}?view=${id}`;
               {content.quiz.length > 0 && <a class="button quiet" href={viewPath('quiz')}>Пройти квиз еще раз</a>}
             </div>
           </section>}
+          {!result && attempts.length>0 && <details class="stack-small"><summary>Мои попытки · {attempts.length}</summary><ul class="list">
+            {attempts.map(a=><li><a href={path+'?result='+a.id+'#result'}>{a.submitted_at.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК · {a.needs_review?'На проверке':a.score+' из '+a.maximum}</a></li>)}</ul></details>}
           {content.quiz.length > 0 && !result && <section class="stack quiz" id="quiz">
             <div class="stack-small">
               <h2>Квиз урока</h2>

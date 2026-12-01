@@ -83,7 +83,7 @@ const heading = id ? (draft.title || 'Редактор теста') : 'Новы�
         <div class="stack-small"><h2>{reviewed.name}</h2><p class="meta">Редакция {reviewed.version} · {displayDate(reviewed.submitted_at)}</p></div>
         {canReviewStudent && <a class="button quiet" href={'/teacher/'+course.id+'/students/'+reviewed.student_id}>Дать обратную связь</a>}
       </div>
-      <p class="result-score">{reviewed.score} из {reviewed.maximum}</p>
+      {reviewed.needs_review ? <a class="button secondary" href={'/manage-tests/reviews?kind=test&attempt='+reviewed.id}>Проверить письменные ответы</a> : <p class="result-score">{reviewed.score} из {reviewed.maximum}</p>}
       <QuizReview items={reviewed.items} showStudentAnswer />
     </section>}
     {!showResults && <form class="form" method="post" action={formPath}>
@@ -125,7 +125,7 @@ const heading = id ? (draft.title || 'Редактор теста') : 'Новы�
       {attempts.length ? <ul class="list">
         {attempts.map(attempt => <li><a class="course-choice" href={path+'?attempt='+attempt.id+'#attempt-review'}>
           <span><strong>{attempt.name}</strong><small>{displayDate(attempt.submitted_at)} · Редакция {attempt.version}</small></span>
-          <span class:list={['status',attempt.passed ? 'good' : 'problem']}>{attempt.score} из {attempt.maximum} · {attempt.passed ? 'Зачет' : 'Без зачета'}</span>
+          <span class:list={['status',attempt.needs_review?'pending':attempt.passed ? 'good' : 'problem']}>{attempt.needs_review?'На проверке':attempt.score+' из '+attempt.maximum+' · '+(attempt.passed?'Зачет':'Без зачета')}</span>
           <ChevronRight size={16} aria-hidden="true"/>
         </a></li>)}
       </ul> : <p class="muted">Попыток пока нет.</p>}

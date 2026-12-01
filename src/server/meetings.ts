@@ -23,6 +23,24 @@ export async function courseSchedules(courseId: string) {
   )).rows;
 }
 
+export async function unlinkedWorkshops(courseId:string) {
+  return (await db.query<{id:string;title:string;starts_at:Date;group_name:string}>(`SELECT m.id,m.title,m.starts_at,g.name AS group_name FROM course_meetings m
+    JOIN course_assignments a ON a.id=m.assignment_id JOIN groups g ON g.id=a.group_id
+    WHERE a.course_id=$1 AND a.status<>'archived' AND g.status='active' AND m.lesson_id IS NULL AND m.cancelled_at IS NULL AND m.ends_at>now()
+    ORDER BY m.starts_at,g.name,m.id`,[courseId])).rows;
+}
+export async function attachWorkshop(actor:CourseActor,courseId:string,lesson:string,meeting:string) {
+  if (!isUuid(lesson) || !isUuid(meeting)) throw new FieldError('Выберите запланированный воркшоп.');
+  return transaction(async client=>{
+    await checkCourseManager(actor,courseId,client);
+    const result=await client.query(`UPDATE course_meetings m SET lesson_id=l.id,lesson_course_id=l.course_id
+      FROM lessons l JOIN courses c ON c.id=l.course_id JOIN course_assignments a ON a.course_id=c.id JOIN groups g ON g.id=a.group_id
+      WHERE l.course_id=$1 AND l.id=$2 AND m.id=$3 AND m.assignment_id=a.id AND a.status<>'archived' AND c.status<>'archived' AND g.status='active'
+        AND m.cancelled_at IS NULL AND m.ends_at>now() AND (m.lesson_id IS NULL OR m.lesson_id=l.id)`,[courseId,lesson,meeting]);
+    if (!result.rowCount) throw new FieldError('Воркшоп уже привязан к другому уроку или недоступен. Выберите актуальное занятие.');
+  });
+}
+
 export async function scheduledMeetings(assignmentId: string) {
   return (await db.query<ScheduledMeeting>(
     `SELECT m.id,m.title,m.starts_at,m.ends_at,m.zoom_url,m.cancelled_at,m.lesson_id,m.teacher_id,t.name AS teacher_name

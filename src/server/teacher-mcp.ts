@@ -16,11 +16,12 @@ import { toolResult } from './mcp-result.ts';
 import { registerCourseModules } from './course-modules-mcp.ts';
 import { registerNps } from './nps-mcp.ts';
 import { teacherMeetings } from './meetings.ts';
-import { appendQuiz, buildQuiz, publicQuiz, quizMaximum } from './quiz.ts';
+import { appendQuiz, buildQuiz, manualQuestion, publicQuiz, quizMaximum } from './quiz.ts';
+import { markWritten, writtenAttempt, writtenInbox } from './written-reviews.ts';
 import { activeCourseAssignment, teachingCourse } from './teaching.ts';
 import { FieldError } from './validation.ts';
 
-const instructions = 'Начни с list_my_groups. Для расписания занятий и Zoom используй list_my_classes. Для открытия уроков в своей группе используй get_lesson_release_settings и update_lesson_release_settings с ее assignmentId. Работай только с назначением assignmentId из этого списка и сверяй названия группы и курса перед записью. Даты и время указывай по Москве. Перед отменой записи укажи идентификатор бронирования и время и получи подтверждение преподавателя. Перед публикацией теста покажи вопросы и настройки из сохраненного черновика. Списки участников содержат только коды, действительные для вашей группы. Персональные данные, свободный текст участников и файлы доступны человеку внутри кабинета. Для обезличенных оценок и причин используй get_nps_results.';
+const instructions = 'Начни с list_my_groups. Для расписания занятий и Zoom используй list_my_classes. Для открытия уроков в своей группе используй get_lesson_release_settings и update_lesson_release_settings с ее assignmentId. Работай только с назначением assignmentId из этого списка и сверяй названия группы и курса перед записью. Даты и время указывай по Москве. Перед отменой записи укажи идентификатор бронирования и время и получи подтверждение преподавателя. Перед публикацией теста покажи вопросы и настройки из сохраненного черновика. Списки участников содержат только коды, действительные для вашей группы. Персональные данные, свободный текст участников и файлы доступны человеку внутри кабинета. Для письменных ответов используй list_written_reviews. Покажи ссылку из get_written_review преподавателю и сохраняй только выставленные им баллы. Для обезличенных оценок и причин используй get_nps_results.';
 type Actor = {id:string;role:'admin'|'teacher'};
 const _meta = {securitySchemes:[{type:'oauth2',scopes:[teachingScope]}]};
 const read = {_meta,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
@@ -155,11 +156,12 @@ function registerHomework(server:McpServer,actor:Actor) {
 
 const question = z.strictObject({
   prompt:z.string().max(quizLimits.prompt),
-  kind:z.enum(['single','multiple','boolean','text']).optional(),
+  kind:z.enum(['single','multiple','boolean','text','long','matching','exact']).optional(),
   options:z.array(z.string().max(quizLimits.answer)).max(quizLimits.choices).default([]),
   correct:z.string().regex(/^[0-7]?$/u).default('').describe('Индекс ответа с нуля строкой. Для boolean: 0 означает верно, 1 означает неверно.'),
   correctChoices:z.array(z.string().regex(/^[0-7]$/u)).max(quizLimits.choices).optional().describe('Для multiple передай индексы правильных вариантов строками.'),
-  accepted:z.array(z.string().max(quizLimits.answer)).max(quizLimits.choices).optional().describe('Для text укажи допустимые короткие ответы.'),
+  pairs:z.array(z.strictObject({left:z.string().max(quizLimits.answer),right:z.string().max(quizLimits.answer)})).min(2).max(quizLimits.choices).optional().describe('Пары для matching'),
+  accepted:z.array(z.string().max(quizLimits.answer)).max(quizLimits.choices).optional().describe('Для exact укажи эталоны. Для text и long ответ проверяет преподаватель.'),
   explanation:z.string().max(quizLimits.explanation).default(''),
   points:z.number().int().min(1).max(quizLimits.points).optional(),
 });
@@ -205,7 +207,7 @@ function registerTests(server:McpServer,actor:Actor) {
       timeZone:MOSCOW_TIME_ZONE,url:testsUrl(assignmentId)+'/'+testId};
   }));
   server.registerTool('preview_test',{
-    ...read,description:'Проверить предложенные вопросы и показать формат, который видит участник. Поддерживает один ответ, несколько ответов, верно/неверно и короткий ответ.',
+    ...read,description:'Проверить предложенные вопросы и показать формат, который видит участник. Поддерживает выбор, соответствие, письменные ответы на проверку и автопроверку по образцу.',
     inputSchema:z.strictObject({...groupKey,quiz}),
   },({assignmentId,quiz})=>toolResult(async()=>{
     await teachingGroup(actor,assignmentId);
@@ -240,6 +242,48 @@ function registerTests(server:McpServer,actor:Actor) {
     if (!id) throw new FieldError('Тест недоступен.');
     return {testId:id,published:true,url:testsUrl(assignmentId)+'/'+id};
   }));
+  const reviewKey={...groupKey,kind:z.enum(['quiz','test']),attemptId:z.uuid()};
+  const reviewUrl=(kind:string,id:string)=>origin+'/manage-tests/reviews?kind='+kind+'&attempt='+id;
+  async function scopedReview(assignment:string,kind:string,id:string) {
+    await teachingGroup(actor,assignment);
+    const attempt=await writtenAttempt(actor,kind,id);
+    if (!attempt || attempt.assignment_id!==assignment) throw new FieldError('Попытка недоступна.');
+    return attempt;
+  }
+  server.registerTool('list_written_reviews',{
+    ...read,description:'Письменные ответы квизов и тестов группы. Возвращает статус и ссылку на попытку в кабинете.',
+    inputSchema:z.strictObject({...groupKey,status:z.enum(['pending','reviewed']).default('pending'),offset}),
+  },({assignmentId,status,offset})=>toolResult(async()=>{
+    await teachingGroup(actor,assignmentId);
+    const rows=await writtenInbox(actor,status==='pending',assignmentId);
+    return pageOf(rows.map(row=>({kind:row.kind,attemptId:row.id,title:row.title,needsReview:row.needs_review,
+      submittedAt:dateInput(row.submitted_at),url:reviewUrl(row.kind,row.id)})),offset);
+  }));
+  server.registerTool('get_written_review',{
+    ...read,description:'Получить вопросы, максимальные баллы и личную ссылку для чтения ответов преподавателем в кабинете.',
+    inputSchema:z.strictObject(reviewKey),
+  },({assignmentId,kind,attemptId})=>toolResult(async()=>{
+    const attempt=await scopedReview(assignmentId,kind,attemptId);
+    return {title:attempt.title,needsReview:attempt.needs_review,maximum:attempt.maximum,score:attempt.needs_review?null:attempt.score,
+      questions:attempt.quiz.filter(manualQuestion).map(q=>({id:q.id,prompt:q.prompt,maximum:q.points ?? 1,awarded:attempt.manual_marks[q.id]?.points ?? null})),
+      url:reviewUrl(kind,attemptId)};
+  }));
+  server.registerTool('grade_written_review',{
+    ...write,description:'Сохранить баллы и комментарии, которые преподаватель выставил после чтения работы в кабинете. Требуются оценки всех письменных вопросов.',
+    inputSchema:z.strictObject({...reviewKey,marks:z.array(z.strictObject({id:z.uuid(),points:z.int().min(0).max(quizLimits.points),
+      comment:z.string().max(2000).optional()})).min(1).max(quizLimits.questions)}),
+  },({assignmentId,kind,attemptId,marks})=>toolResult(async()=>{
+    const attempt=await scopedReview(assignmentId,kind,attemptId);
+    const questions=attempt.quiz.filter(manualQuestion);
+    if (marks.length!==questions.length || questions.some(q=>!marks.some(mark=>mark.id===q.id))) throw new FieldError('Выставьте баллы за каждый письменный вопрос.');
+    const form=new FormData();
+    for (const mark of marks) {
+      form.set('points-'+mark.id,String(mark.points));
+      if (mark.comment) form.set('comment-'+mark.id,mark.comment);
+    }
+    if (!await markWritten(actor,kind,attemptId,form)) throw new FieldError('Попытка недоступна.');
+    return {attemptId,reviewed:true,url:reviewUrl(kind,attemptId)};
+  }));
   server.registerTool('list_test_results',{
     ...read,description:'Список попыток опубликованного теста группы с баллами, версией и результатом.',
     inputSchema:z.strictObject({...testKey,offset}),
@@ -247,7 +291,7 @@ function registerTests(server:McpServer,actor:Actor) {
     if (!(await entry(assignmentId,testId)).version) throw new FieldError('Тест еще не опубликован.');
     const attempts=await testAttempts(assignmentId,testId);
     return {...pageOf(attempts.map(item=>({attemptId:item.id,studentId:studentReference(actor.id,assignmentId,item.student_id),version:item.version,
-      score:item.score,maximum:item.maximum,passed:item.passed,submittedAt:dateInput(item.submitted_at)})),offset),timeZone:MOSCOW_TIME_ZONE,
+      score:item.needs_review?null:item.score,maximum:item.maximum,needsReview:item.needs_review,passed:item.needs_review?null:item.passed,submittedAt:dateInput(item.submitted_at)})),offset),timeZone:MOSCOW_TIME_ZONE,
       url:testsUrl(assignmentId)+'/'+testId+'?view=results'};
   }));
   server.registerTool('get_test_result',{
@@ -257,9 +301,9 @@ function registerTests(server:McpServer,actor:Actor) {
     await teachingGroup(actor,assignmentId);
     const result=await testResult(assignmentId,testId,attemptId);
     if (!result) throw new FieldError('Результат недоступен.');
-    return {attemptId,studentId:studentReference(actor.id,assignmentId,result.student_id),version:result.version,score:result.score,maximum:result.maximum,
-      passed:result.passed,passPercent:result.pass_percent,submittedAt:dateInput(result.submitted_at),timeZone:MOSCOW_TIME_ZONE,
-      questions:result.items.map(q=>({prompt:q.prompt,correct:q.correct,correctText:q.correctText,explanation:q.explanation})),url:testsUrl(assignmentId)+'/'+testId+'?attempt='+attemptId};
+    return {attemptId,studentId:studentReference(actor.id,assignmentId,result.student_id),version:result.version,score:result.needs_review?null:result.score,needsReview:result.needs_review,maximum:result.maximum,
+      passed:result.needs_review?null:result.passed,passPercent:result.pass_percent,submittedAt:dateInput(result.submitted_at),timeZone:MOSCOW_TIME_ZONE,
+      questions:result.items.map(q=>({prompt:q.prompt,correct:q.manual && !q.mark?null:q.correct,correctText:q.correctText,explanation:q.explanation})),url:testsUrl(assignmentId)+'/'+testId+'?attempt='+attemptId};
   }));
 }
 

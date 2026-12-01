@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import { db, transaction } from './db.ts';
 import { groupMaterialJoin, notesAccess as notesEnabled, quizAccess as quizzesEnabled, partialMaterials, completedForGroup, countsTowardsProgress } from './group-materials.ts';
 import { homeworkAccess } from './homework-access.ts';
-import { gradeQuiz, publicQuiz, quizMaximum, quizReview, type QuizAnswers, type QuizQuestion } from './quiz.ts';
+import { gradeQuiz, manualQuestion, type ManualMarks, publicQuiz, quizMaximum, quizReview, type QuizAnswers, type QuizQuestion } from './quiz.ts';
 import type { NotesFormat } from './notes.ts';
 import { consultationZoomUrl, type Meeting } from './meetings.ts';
 import type { LessonView } from './lesson-views.ts';
@@ -25,7 +25,7 @@ type Lesson = {
   revision_id: string; course_id: string; title: string; video_id: string | null; notes: string; notes_format: NotesFormat; quiz: QuizQuestion[]; partial_materials:boolean;
 };
 type Attempt = {
-  id: string; revision_id: string; version: number; answers: QuizAnswers; score: number; maximum: number;
+  id: string; revision_id: string; version: number; answers: QuizAnswers; score: number; maximum: number; needs_review:boolean; manual_marks:ManualMarks;
   quiz: QuizQuestion[];
 };
 
@@ -95,7 +95,7 @@ export async function courseLessons(userId: string, assignmentId: string) {
         array_remove(ARRAY[CASE WHEN r.video_id IS NOT NULL THEN 'video' END,
           CASE WHEN ${notesEnabled} AND btrim(r.notes)<>'' THEN 'notes' END, CASE WHEN ${quizzesEnabled} AND jsonb_array_length(r.quiz)>0 THEN 'quiz' END], NULL) AS materials,
         array_remove(ARRAY[CASE WHEN p.video_done THEN 'video' END, CASE WHEN ${notesEnabled} AND p.notes_done THEN 'notes' END,
-          CASE WHEN ${quizzesEnabled} AND EXISTS (SELECT 1 FROM quiz_attempts q WHERE q.user_id=$1 AND q.assignment_id=a.id AND q.lesson_id=l.id)
+          CASE WHEN ${quizzesEnabled} AND EXISTS (SELECT 1 FROM quiz_attempts q WHERE q.user_id=$1 AND q.assignment_id=a.id AND q.lesson_id=l.id AND NOT q.needs_review)
             THEN 'quiz' END], NULL) AS done_materials ${authorized}
      JOIN lessons l ON l.course_id=c.id JOIN lesson_revisions r ON r.id=l.published_revision_id ${groupMaterialJoin} ${releaseJoin}
      LEFT JOIN lesson_progress p ON p.assignment_id=a.id AND p.lesson_id=l.id AND p.user_id=$1
@@ -202,11 +202,12 @@ export async function submitQuiz(
     if (lesson.revision_id !== revision) throw new FieldError('Урок обновился. Ответьте на вопросы текущей редакции.', 'revision_id');
     const score = gradeQuiz(lesson.quiz,answers);
     const { rows: [attempt] } = await connection.query<{ id: string }>(
-      `INSERT INTO quiz_attempts (user_id,assignment_id,lesson_id,submission_id,course_id,revision_id,answers,score,maximum)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (user_id,assignment_id,lesson_id,submission_id)
-       DO NOTHING RETURNING id`, [...ids,lesson.course_id,revision,JSON.stringify(answers),score,quizMaximum(lesson.quiz)],
+      `INSERT INTO quiz_attempts (user_id,assignment_id,lesson_id,submission_id,course_id,revision_id,answers,score,maximum,needs_review)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (user_id,assignment_id,lesson_id,submission_id)
+       DO NOTHING RETURNING id`, [...ids,lesson.course_id,revision,JSON.stringify(answers),score,quizMaximum(lesson.quiz),lesson.quiz.some(manualQuestion)],
     );
     if (!attempt) return (await result()).rows[0].id;
+    if (lesson.quiz.some(manualQuestion)) return attempt.id;
     await connection.query(
       `INSERT INTO lesson_progress (user_id,assignment_id,lesson_id,course_id,completed_at)
        VALUES ($1,$2,$3,$4,now()) ON CONFLICT (user_id,assignment_id,lesson_id) DO UPDATE
@@ -217,10 +218,18 @@ export async function submitQuiz(
   });
 }
 
+export async function lessonAttempts(userId:string,assignment:string,lesson:string) {
+  return (await db.query<{id:string;score:number;maximum:number;needs_review:boolean;submitted_at:Date}>(
+    `SELECT q.id,q.score,q.maximum,q.needs_review,q.submitted_at ${authorized}
+     JOIN lessons l ON l.course_id=c.id ${groupMaterialJoin} ${releaseJoin}
+     JOIN quiz_attempts q ON q.assignment_id=a.id AND q.user_id=m.user_id AND q.lesson_id=l.id
+     WHERE ${active} AND release.is_open AND a.id=$2 AND l.id=$3 AND ${quizzesEnabled}
+     ORDER BY q.submitted_at DESC,q.id DESC`,[userId,assignment,lesson])).rows;
+}
 export async function getResult(userId: string, assignmentId: string, lessonId: string, attemptId: string) {
   if (!isUuid(attemptId)) return null;
   const { rows: [attempt] } = await db.query<Attempt>(
-    `SELECT q.id,q.score,q.maximum,q.answers,q.revision_id,r.version,r.quiz ${authorized}
+    `SELECT q.id,q.score,q.maximum,q.needs_review,q.manual_marks,q.answers,q.revision_id,r.version,r.quiz ${authorized}
      JOIN lessons l ON l.course_id=c.id AND l.published_revision_id IS NOT NULL ${groupMaterialJoin} ${releaseJoin}
      JOIN quiz_attempts q ON q.assignment_id=a.id AND q.user_id=m.user_id AND q.lesson_id=l.id
      JOIN lesson_revisions r ON r.id=q.revision_id
@@ -228,7 +237,7 @@ export async function getResult(userId: string, assignmentId: string, lessonId: 
     [userId,assignmentId,lessonId,attemptId],
   );
   if (!attempt) return null;
-  return {score:attempt.score,maximum:attempt.maximum,version:attempt.version,items:quizReview(attempt.quiz,attempt.answers)};
+  return {score:attempt.score,maximum:attempt.maximum,needs_review:attempt.needs_review,version:attempt.version,items:quizReview(attempt.quiz,attempt.answers,attempt.manual_marks)};
 }
 
 export async function searchPublishedLessons(userId:string, assignmentId:string, query:string) {

@@ -111,7 +111,7 @@ function buildStudentServer(userId:string) {
       const course=await studentAssignment(userId,assignmentId);
       if (!course?.tests_enabled || !(await testList(assignmentId,userId)).some(t=>t.id===testId)) throw new FieldError('Тест недоступен.');
       const url=courseUrl(assignmentId)+'/tests/'+testId;
-      return (await testAttempts(assignmentId,testId,userId)).map(a=>({score:a.score,maximum:a.maximum,passed:a.passed,
+      return (await testAttempts(assignmentId,testId,userId)).map(a=>({score:a.needs_review?null:a.score,maximum:a.maximum,passed:a.needs_review?null:a.passed,needsReview:a.needs_review,
         submittedAt:a.submitted_at.toISOString(),url:url+'?result='+a.id+'#result'}));
     }));
   server.registerTool('list_my_consultations',{...read,description:'Свободное время, остаток консультаций и собственные записи. Забронировать время можно по ссылке.',

@@ -280,7 +280,7 @@ try {
   await admin.getByRole('button',{ name:'Опубликовать урок',exact:true }).click();
   await shown(admin,secondLesson,{ exact:true });
   await admin.getByRole('button',{ name:'Опубликовать курс',exact:true }).click();
-  await shown(admin,'Курс опубликован.',{ exact:true });
+  await shown(admin,'Курс опубликован. Все сохраненные правки уроков доступны по правилам открытия групп.',{ exact:true });
 
   await open(admin,groupA);
   const assignmentA = await assign(admin,courseId);
