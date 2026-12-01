@@ -82,17 +82,23 @@ async function shot(target,name) {
 
 async function group(admin,name) {
   await open(admin,'/admin/groups');
+  await admin.getByRole('button',{name:'Создать группу',exact:true}).click();
   await admin.getByLabel('Название группы').fill(name);
-  await admin.getByRole('button',{ name:'Создать группу' }).click();
+  await admin.getByRole('button',{ name:'Создать',exact:true }).click();
   await admin.getByRole('heading',{ name,exact:true }).waitFor();
   return new URL(admin.url()).pathname;
 }
 
 async function addMember(admin,name,email,consultations=0) {
-  await admin.getByLabel('Доступно консультаций').fill(String(consultations));
+  await admin.getByRole('button',{ name:'Добавить участника',exact:true }).click();
+  assert.equal(await admin.getByLabel('Доступно консультаций').isVisible(),false);
+  if (consultations) {
+    await admin.getByRole('switch',{name:'Включить консультации'}).check();
+    await admin.getByLabel('Доступно консультаций').fill(String(consultations));
+  }
   await admin.getByLabel('Имя участника').fill(name);
   await admin.getByLabel('Email участника').fill(email);
-  await admin.getByRole('button',{ name:'Добавить участника',exact:true }).click();
+  await admin.getByRole('button',{ name:'Добавить в группу',exact:true }).click();
   await shown(admin,email,{ exact:true });
 }
 
@@ -104,14 +110,15 @@ async function openParticipant(admin,email) {
 }
 
 async function assign(admin,id) {
-  await admin.getByLabel('Опубликованный курс').selectOption(id);
   await admin.getByRole('button',{ name:'Назначить курс',exact:true }).click();
-  await shown(admin,'Ожидает активации',{ exact:true });
+  await admin.getByLabel('Опубликованный курс').selectOption(id);
+  await admin.getByRole('button',{ name:'Назначить',exact:true }).click();
+  await shown(admin,'Доступ закрыт',{ exact:true });
   return admin.locator('input[name=assignment_id]').first().getAttribute('value');
 }
 
 async function activateAssignment(admin) {
-  await admin.getByRole('button',{ name:'Активировать назначение',exact:true }).click();
+  await admin.getByRole('button',{ name:'Открыть доступ',exact:true }).click();
   await shown(admin,'Доступ открыт',{ exact:true });
 }
 
@@ -1080,6 +1087,15 @@ try {
   assert.equal(crossOrigin.status(),403);
 
   await open(admin,'/admin/participants');
+  assert.equal(new URL(admin.url()).pathname,'/admin/groups/participants');
+  await admin.getByRole('combobox',{name:'Фильтр по группе'}).selectOption(groupId);
+  await admin.waitForURL(url=>url.searchParams.get('group')===groupId);
+  assert.equal(await admin.locator('[data-participant]').filter({hasText:emailB}).count(),0);
+  await openParticipant(admin,emailA);
+  await admin.getByRole('link',{name:'К списку участников'}).click();
+  assert.equal(await admin.getByRole('combobox',{name:'Фильтр по группе'}).inputValue(),groupId);
+  await admin.getByRole('combobox',{name:'Фильтр по группе'}).selectOption('');
+  await admin.waitForURL(url=>!url.searchParams.get('group'));
   const rosterSearch=admin.getByRole('searchbox',{name:'Поиск участников по имени или email'});
   await rosterSearch.fill(emailB.toUpperCase());
   assert.equal(await admin.locator('[data-participant]:visible').count(),1);

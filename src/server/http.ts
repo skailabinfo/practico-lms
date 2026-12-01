@@ -8,7 +8,8 @@ export function safeTarget(target: string | null | undefined) {
   if (target===themePreferencePath) return target;
   const student = /^\/courses(?:\/[a-f0-9-]+(?:\/calendar|\/consultations|\/feedback(?:\/[a-f0-9-]{36})?|\/(?:homework|tests)(?:\/[a-f0-9-]+)?|\/(?:lessons|workshops)\/[a-f0-9-]+)?)?$/i;
   const review = /^\/admin\/courses\/[a-f0-9-]+\/lessons\/[a-f0-9-]+\/preview$/i;
-  const participant = /^\/admin\/participants(?:\/[a-f0-9-]{36}(?:\?(?:group|selected)=[a-f0-9-]{36})?)?$/i;
+  const participant = /^\/admin\/participants(?:\/[a-f0-9-]{36}(?:\?(?:(?:group|selected)=[a-f0-9-]{36}(?:&directory=(?:none|[a-f0-9-]{36}))?|directory=(?:none|[a-f0-9-]{36})))?)?$/i;
+  if (target && /^\/admin\/groups(?:\/(?:participants(?:\?group=(?:none|[a-f0-9-]{36}))?|[a-f0-9-]{36}))?$/i.test(target)) return target;
   const teaching = /^\/teacher(?:\/profile|\/schedule(?:\?view=archive)?|\/[a-f0-9-]+(?:\/consultations|\/[a-f0-9-]+|\/students(?:\/[a-f0-9-]+)?)?)?$/i;
   const tests = /^\/manage-tests\/[a-f0-9-]+(?:\/(?:[a-f0-9-]+|new))?$/i;
   const releases = /^\/manage-releases\/(?:course|group)\/[a-f0-9-]{36}$/i;

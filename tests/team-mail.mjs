@@ -151,7 +151,19 @@ try {
   assert.equal(participantUrl.searchParams.get('group'),group.id);
   assert.equal((await editor.request.get(participantUrl.href)).status(),404);
   assert.equal((await admin.request.get(participantUrl.pathname+'?group='+randomUUID())).status(),404);
-  await admin.getByText('Изменить лимит',{exact:true}).click();
+  const accessSwitch=admin.getByRole('switch',{name:'Включить консультации'});
+  assert.equal(await accessSwitch.isChecked(),false);
+  await accessSwitch.check();
+  await admin.getByLabel('Лимит консультаций',{exact:true}).fill('');
+  await admin.getByRole('button',{name:'Сохранить лимит'}).click();
+  await admin.getByText('Количество консультаций сохранено.',{exact:true}).waitFor();
+  assert.equal(await admin.getByLabel('Лимит консультаций',{exact:true}).inputValue(),'1');
+  await accessSwitch.uncheck();
+  await admin.getByRole('button',{name:'Сохранить лимит'}).click();
+  await admin.getByText('Количество консультаций сохранено.',{exact:true}).waitFor();
+  assert.equal(await accessSwitch.isChecked(),false);
+  assert.equal(await admin.getByLabel('Лимит консультаций',{exact:true}).isVisible(),false);
+  await accessSwitch.check();
   await admin.getByLabel('Лимит консультаций',{exact:true}).fill('3');
   await admin.getByRole('button',{name:'Сохранить лимит'}).click();
   await admin.getByText('Количество консультаций сохранено.',{exact:true}).waitFor();
@@ -224,14 +236,61 @@ try {
   assert.ok(!accessMail.Text.includes('Временный пароль'));
 
   const {rows:[person]}=await db.query('SELECT id FROM "user" WHERE email=$1',[studentEmail]);
-  const otherGroup=randomUUID(), otherUser=randomUUID(), skipped=randomUUID();
+  const otherGroup=randomUUID(), otherUser=randomUUID(), skipped=randomUUID(), withoutGroup=randomUUID();
   const otherEmail='second+'+uid+'@practico.test';
   await transaction(async conn=>{
     await conn.query("INSERT INTO groups(id,name,timezone) VALUES ($1,'Второй поток','Europe/Moscow')",[otherGroup]);
     await conn.query(`INSERT INTO "user"(id,name,email,role,"emailVerified",activated_at) VALUES
-      ($1,'Борис',$2,'student',true,now()),($3,'Вне выборки',$4,'student',true,now())`,[otherUser,otherEmail,skipped,skipped+'@practico.test']);
+      ($1,'Борис',$2,'student',true,now()),($3,'Вне выборки',$4,'student',true,now()),
+      ($5,'Без группы',$6,'student',true,now())`,[otherUser,otherEmail,skipped,skipped+'@practico.test',withoutGroup,withoutGroup+'@practico.test']);
     await conn.query('INSERT INTO group_memberships(group_id,user_id) VALUES ($1,$2),($1,$3),($1,$4)',[otherGroup,otherUser,person.id,skipped]);
   });
+  const directory=await browser.newPage({baseURL:base,storageState:await admin.context().storageState()});
+  await directory.goto('/admin/groups');
+  await capture(directory,'admin-groups');
+  await directory.getByRole('link',{name:'Все участники',exact:true}).click();
+  await directory.goto('/admin/groups/participants?group='+randomUUID());
+  assert.equal(new URL(directory.url()).searchParams.has('group'),false);
+  const shared=directory.locator('[data-participant]').filter({hasText:studentEmail});
+  assert.equal(await shared.count(),1);
+  assert.ok((await shared.locator('summary').innerText()).includes(group.name));
+  assert.ok((await shared.locator('summary').innerText()).includes('Второй поток'));
+  await capture(directory,'admin-group-directory');
+  await directory.getByLabel('Фильтр по группе').selectOption('none');
+  await directory.waitForURL(url=>url.searchParams.get('group')==='none');
+  assert.equal(await directory.locator('#member-'+withoutGroup).isVisible(),true);
+  assert.equal(await shared.count(),0);
+  await directory.getByLabel('Фильтр по группе').selectOption(otherGroup);
+  await directory.waitForURL(url=>url.searchParams.get('group')===otherGroup);
+  await directory.setViewportSize({width:320,height:800});
+  const add=directory.getByRole('button',{name:'Добавить участника',exact:true});
+  await add.click();
+  assert.equal(await directory.getByLabel('Группа участника').inputValue(),otherGroup);
+  await directory.getByLabel('Имя участника').fill('Черновик');
+  await directory.getByRole('switch',{name:'Включить консультации'}).check();
+  await directory.getByLabel('Имя участника').press('Escape');
+  assert.equal(await add.getAttribute('aria-expanded'),'false');
+  await add.click();
+  assert.equal(await directory.getByLabel('Имя участника').inputValue(),'');
+  assert.equal(await directory.getByLabel('Доступно консультаций').isEnabled(),false);
+  const newEmail='directory+'+uid+'@practico.test';
+  await directory.getByLabel('Имя участника').fill('Новый участник');
+  await directory.getByLabel('Email участника').fill(editorEmail);
+  await directory.getByRole('button',{name:'Добавить в группу'}).click();
+  await directory.getByRole('alert').getByText('Этот email используется сотрудником.').waitFor();
+  assert.equal(await directory.getByLabel('Имя участника').inputValue(),'Новый участник');
+  await directory.getByLabel('Email участника').fill(newEmail);
+  assert.equal(await directory.locator('html').evaluate(el=>el.scrollWidth),320);
+  await capture(directory,'admin-group-member-mobile');
+  await directory.getByRole('button',{name:'Добавить в группу'}).click();
+  await directory.getByText('Участник добавлен в группу.',{exact:true}).waitFor();
+  assert.equal((await db.query('SELECT m.consultation_limit FROM group_memberships m JOIN "user" u ON u.id=m.user_id WHERE m.group_id=$1 AND u.email=$2',[otherGroup,newEmail])).rows[0].consultation_limit,0);
+  await directory.goto('/admin/groups/'+group.id);
+  await directory.getByRole('button',{name:'Добавить участника',exact:true}).click();
+  assert.equal(await directory.locator('html').evaluate(el=>el.scrollWidth),320);
+  await directory.setViewportSize({width:1280,height:840});
+  await capture(directory,'admin-group-detail');
+  await directory.close();
   const {rows:[template]}=await db.query('SELECT id FROM mail_templates WHERE subject=$1',[customSubject]);
   const postAudience=(entries)=>admin.request.post('/admin/mail?view=send',{
     headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},

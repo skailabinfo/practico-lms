@@ -338,7 +338,12 @@ try {
   await secondQuestion.getByLabel('Допустимые ответы').fill('Москва\nГород Москва');
   await teacher.getByRole('button',{name:'Поднять вопрос 2'}).click();
   assert.equal(await editor(1).getByLabel('Формулировка').inputValue(),'Назовите столицу');
-  await teacher.getByRole('button',{name:'Дублировать вопрос 1'}).click();
+  const focusedCopy=await teacher.getByRole('button',{name:'Дублировать вопрос 1'}).evaluate(button=>{
+    button.click();
+    const questions=button.closest('.quiz-editor').querySelectorAll('fieldset');
+    return questions.length===3 && questions[1].querySelector('input[name=question]')===button.ownerDocument.activeElement;
+  });
+  assert.equal(focusedCopy,true,'The new prompt must have focus before the next edit starts.');
   await teacher.getByRole('button',{name:'Убрать вопрос 2'}).click();
   await teacher.getByRole('button',{name:'Предпросмотр вопросов'}).click();
   await teacher.locator('#test-preview').getByText('Выберите все подходящие варианты.').waitFor();

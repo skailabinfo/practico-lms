@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react';
 import { booleanChoices, questionKinds, quizLimits, type QuestionKind, type QuizDraft } from '../lib/quiz-format.ts';
 
@@ -22,12 +23,12 @@ export default function QuizEditor({initial, invalid, heading = 'Квиз'}: {in
 
   function insert(question: QuizDraft, after?: number) {
     const id = sequence.current++;
-    setQuestions(items => {
+    flushSync(() => setQuestions(items => {
       const next = [...items];
       next.splice(after === undefined ? items.length : after+1,0,editorQuestion(question,id));
       return next;
-    });
-    requestAnimationFrame(() => document.getElementById('question-'+id)?.focus());
+    }));
+    document.getElementById('question-'+id)?.focus();
   }
 
   function move(from: number, to: number) {

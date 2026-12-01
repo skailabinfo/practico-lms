@@ -10,7 +10,7 @@ import '@/styles/surfaces.css';
 import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
 import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
   themeArea, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
-import { BookOpen, CalendarDays, ContactRound, GraduationCap, Mail, MessageSquareText, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
+import { BookOpen, CalendarDays, GraduationCap, Mail, MessageSquareText, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
 import Workspace from './Workspace.astro';
 import { managedCourses } from '@/server/course-settings.ts';
 import { homeFor, isStaff } from '@/server/auth.ts';
@@ -54,7 +54,6 @@ const navigation = teacher ? [
   ...(admin ? [{href:'/admin/groups',label:'Группы',icon:Users}] : []),
   {href:'/admin/courses',label:'Курсы',icon:BookOpen},
   ...(admin ? [
-    {href:'/admin/participants',label:'Участники',icon:ContactRound},
     {href:'/admin/team',label:'Команда',icon:GraduationCap},
     {href:'/admin/mail',label:'Письма',icon:Mail},
     {href:'/admin/feedback',label:'Обратная связь',icon:MessageSquareText},
@@ -62,9 +61,10 @@ const navigation = teacher ? [
   {href:'/admin/profile',label:'Профиль',icon:CircleUserRound},
 ];
 const currentPath = pathname.replace(/\/$/u,'');
-const deletionParent:Record<string,string> = {lesson:'courses',course:'courses',group:'groups',participant:'participants'};
+const deletionParent:Record<string,string> = {lesson:'courses',course:'courses',group:'groups',participant:'groups'};
 const navPath = Astro.locals.managedCourseId ? managedPath : (currentPath.startsWith('/manage-tests/') || currentPath.startsWith('/manage-releases/')) ? (teacher ? '/teacher' : '/admin/courses')
   : currentPath.startsWith('/admin/delete/') ? '/admin/'+deletionParent[currentPath.split('/')[3]]
+  : currentPath.startsWith('/admin/participants/') ? '/admin/groups'
   : ['/admin/api-keys','/admin/appearance'].includes(currentPath) ? '/admin/profile' : currentPath;
 const current = navigation.findLast(item=>navPath===item.href || navPath.startsWith(item.href+'/')) ?? navigation[0];
 const profilePath = teacher ? '/teacher/profile' : '/admin/profile';

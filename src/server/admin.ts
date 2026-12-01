@@ -21,6 +21,15 @@ export async function listGroups(search: string) {
   )).rows;
 }
 
+export async function groupDirectory(search: string) {
+  return (await db.query<Group & { members: number; courses: number }>(
+    `SELECT g.id,g.name,g.status,
+       (SELECT count(*)::int FROM group_memberships m WHERE m.group_id=g.id AND m.revoked_at IS NULL) AS members,
+       (SELECT count(*)::int FROM course_assignments a WHERE a.group_id=g.id AND a.status<>'archived') AS courses
+     FROM groups g WHERE strpos(lower(g.name),lower($1))>0 ORDER BY g.created_at DESC,g.id`, [search],
+  )).rows;
+}
+
 export async function createGroup(form: FormData) {
   const name = readText(form, 'name', 'Название группы');
   return (await db.query<Group>('INSERT INTO groups (name,timezone) VALUES ($1,$2) RETURNING *', [name,MOSCOW_TIME_ZONE])).rows[0];
@@ -129,7 +138,12 @@ export async function activateAssignment(groupId: string, assignmentId: string) 
 }
 
 function consultationLimit(form: FormData) {
-  return readLimit(field(form,'consultation_limit'));
+  const value = field(form,'consultation_limit');
+  if (form.get('consultation_mode') !== 'optional') return readLimit(value);
+  if (!form.has('consultations_enabled')) return 0;
+  const limit = readLimit(value || '1');
+  if (limit < 1) throw new FieldError('При включенных консультациях укажите число от 1 до 999999.', 'consultation_limit');
+  return limit;
 }
 
 export async function changeConsultationLimit(groupId: string, userId: string, form: FormData) {

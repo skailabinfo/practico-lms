@@ -1,0 +1,8 @@
+---
+import { ContactRound, Users } from 'lucide-react';
+const { participants = false } = Astro.props as { participants?: boolean };
+---
+<nav class="group-directory-nav" aria-label="Разделы групп">
+  <a href="/admin/groups" aria-current={!participants ? 'page' : undefined}><Users size={17} aria-hidden="true" />Список групп</a>
+  <a href="/admin/groups/participants" aria-current={participants ? 'page' : undefined}><ContactRound size={17} aria-hidden="true" />Все участники</a>
+</nav>

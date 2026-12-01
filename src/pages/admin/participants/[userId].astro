@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, CalendarDays, CheckCheck, Mail, ShieldCheck } from
 import Shell from '@/layouts/Shell.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
 import Progress from '@/components/Progress.astro';
+import ConsultationAllowance from '@/components/ConsultationAllowance.astro';
 import Notice from '@/components/Notice.astro';
 import { changeConsultationLimit, resendInvite, revokeMember } from '@/server/admin.ts';
 import { accessLabel, deliveryLabels, getParticipant, groupMembers, participantLearning } from '@/server/participants.ts';
@@ -17,16 +18,21 @@ const profile=await getParticipant(userId);
 if (!profile) return inaccessible();
 const {person,groups}=profile;
 const fromGroup=Astro.url.searchParams.has('group');
+const directoryFilter=Astro.url.searchParams.get('directory') ?? '';
+if (directoryFilter && directoryFilter !== 'none' && !isUuid(directoryFilter)) return inaccessible();
 const key=fromGroup?'group':'selected';
-const selected=Astro.url.searchParams.get(key);
+const selected=Astro.url.searchParams.get(key) ?? (isUuid(directoryFilter) ? directoryFilter : null);
 const group=selected===null ? groups[0] : groups.find(item=>item.id===selected);
 if (selected!==null && !group) return inaccessible();
 const [member]=group ? await groupMembers(group.id,userId) : [];
 if (group && !member) return inaccessible();
 const editable=group?.status==='active' && member && !member.revoked_at;
 const base='/admin/participants/'+userId;
-const path=group ? base+'?'+key+'='+group.id : base;
-const back=(fromGroup && group ? '/admin/groups/'+group.id : '/admin/participants')+'?member='+userId+'#member-'+userId;
+const groupPath=(id:string)=>base+'?'+key+'='+id+(directoryFilter ? '&directory='+directoryFilter : '');
+const path=group ? groupPath(group.id) : base;
+const backParams = new URLSearchParams({member:userId});
+if (!fromGroup && directoryFilter) backParams.set('group',directoryFilter);
+const back=(fromGroup && group ? '/admin/groups/'+group.id : '/admin/groups/participants')+'?'+backParams+'#member-'+userId;
 const messages:Record<string,string>={allowance:'Количество консультаций сохранено.',resend:'Письмо с доступом поставлено в очередь.',revoke:'Доступ участника отозван.'};
 let issue:FormIssue|undefined;
 let form=new FormData();
@@ -63,7 +69,7 @@ const latest=attempts[0];
         <div class="participant-context">
           <span>Группа</span>
           {groups.length>1 ? <nav aria-label="Группы участника">{groups.map(item=>
-            <a href={base+'?'+key+'='+item.id} aria-current={item.id===group.id?'page':undefined}>{item.name}</a>)}</nav>
+            <a href={groupPath(item.id)} aria-current={item.id===group.id?'page':undefined}>{item.name}</a>)}</nav>
             : <a href={'/admin/groups/'+group.id}>{group.name}</a>}
           {group.status==='archived' && <span class="status">В архиве</span>}
         </div>
@@ -88,14 +94,11 @@ const latest=attempts[0];
           <aside class="stack" aria-label="Консультации и доступ">
             <section class="panel stack">
               <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2>Консультации</h2></div>
-              <div class="toolbar"><span>Лимит консультаций</span><strong>{member.consultation_limit}</strong></div>
-              {editable && <details class="settings-disclosure" open={issue && field(form,'action')==='allowance'}><summary>Изменить лимит</summary>
-                <form class="form" method="post" action={path}>
+              {editable ? <form class="form" method="post" action={path}>
                   <input type="hidden" name="action" value="allowance"/>
-                  <label class="field">Лимит консультаций <input name="consultation_limit" type="number" min="0" max="999999" required value={issue && field(form,'action')==='allowance' ? field(form,'consultation_limit') : member.consultation_limit}/></label>
+                  <ConsultationAllowance {form} {issue} current={member.consultation_limit} label="Лимит консультаций" />
                   <button class="button quiet" type="submit">Сохранить лимит</button>
-                </form>
-              </details>}
+                </form> : <p class="muted">{member.consultation_limit ? 'Лимит консультаций · '+member.consultation_limit : 'Консультации выключены.'}</p>}
               {visits.length ? <details class="settings-disclosure"><summary>История консультаций</summary>
                 <ul class="list">{visits.map(visit=><li>{displayDate(visit.starts_at)} · {bookingStatus(visit)}</li>)}</ul>
               </details> : <p class="hint">Записей на консультации пока нет.</p>}

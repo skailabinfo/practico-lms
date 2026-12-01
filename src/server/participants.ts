@@ -27,11 +27,12 @@ export async function groupMembers(groupId:string,userId:string|null=null) {
 }
 
 export async function participantDirectory() {
-  return (await db.query<Participant & {groups:string[]}>(
+  return (await db.query<Participant & {groups:{id:string;name:string}[]}>(
     `SELECT u.id,u.name,u.email,u.activated_at,
-       ARRAY(SELECT g.name FROM group_memberships m JOIN groups g ON g.id=m.group_id
-             WHERE m.user_id=u.id AND m.revoked_at IS NULL AND g.status='active' ORDER BY lower(g.name),g.id) AS groups
-     FROM "user" u WHERE u.role='student' ORDER BY lower(u.name),u.email`,
+       COALESCE((SELECT json_agg(json_build_object('id',g.id,'name',g.name) ORDER BY lower(g.name),g.id)
+         FROM group_memberships m JOIN groups g ON g.id=m.group_id
+         WHERE m.user_id=u.id AND m.revoked_at IS NULL AND g.status='active'),'[]'::json) AS groups
+     FROM "user" u WHERE u.role='student' ORDER BY lower(u.name),u.email,u.id`,
   )).rows;
 }
 

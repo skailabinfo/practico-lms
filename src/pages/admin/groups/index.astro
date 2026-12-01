@@ -1,10 +1,12 @@
 ---
-import { Plus, Search, Users } from 'lucide-react';
+import { Search } from 'lucide-react';
 import DirectoryRow from '@/components/DirectoryRow.astro';
+import GroupActionPanel from '@/components/GroupActionPanel.astro';
+import GroupDirectoryNav from '@/components/GroupDirectoryNav.astro';
 import Shell from '@/layouts/Shell.astro';
 import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
-import { createGroup, listGroups } from '@/server/admin.ts';
+import { createGroup, groupDirectory } from '@/server/admin.ts';
 import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { field } from '@/server/validation.ts';
 
@@ -20,39 +22,35 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 400;
 }
 const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
-const groups = await listGroups(search);
+const groups = await groupDirectory(search);
+const plural = new Intl.PluralRules('ru');
+function quantity(count: number, one: string, few: string, many: string) {
+  const form = plural.select(count);
+  return count+' '+(form === 'one' ? one : form === 'few' ? few : many);
+}
 ---
 <Shell title="Группы">
-  <div class="container page">
-    <header class="page-heading directory-heading">
-      <h1>Группы</h1>
-      <p>Участники, назначенные курсы и расписание занятий.</p>
-      <a class="button quiet directory-create" href="#create-group"><Plus size={16} aria-hidden="true" /> Новая группа</a>
-    </header>
+  <div class="container page group-workspace">
+    <GroupDirectoryNav />
     <Notice message={Astro.url.searchParams.get('deleted') === 'group' ? 'Группа удалена.' : undefined} />
-    <div class="grid-main">
-      <section class="panel stack">
-        <div class="panel-header"><Users size={21} aria-hidden="true" /><h2>Список групп</h2></div>
-        <form method="get" class="search" role="search">
-          <Field name="q" label="Поиск по названию" value={search} max={160} />
-          <button class="button quiet" type="submit"><Search size={16} aria-hidden="true" /> Найти</button>
-        </form>
-        {search && <a class="crumb" href="/admin/groups">Сбросить поиск</a>}
-        {groups.length ? <ul class="directory-list">
-          {groups.map(group => <DirectoryRow kind="group" id={group.id} href={`/admin/groups/${group.id}`}
-            title={group.name} active={group.status === 'active'}
-            status={group.status === 'active' ? 'Активная' : 'В архиве'} />)}
-        </ul> : <p class="empty">{search ? 'По этому запросу ничего не найдено.' : 'Групп пока нет. Создайте первую группу.'}</p>}
-      </section>
-      <section class="panel stack create-panel" id="create-group" tabindex="-1">
-        <h2>Новая группа</h2>
-        <form method="post" class="form">
-          <Notice message={issue?.message} error />
-          <Field name="name" label="Название группы" value={field(form,'name')} required max={160} issue={issue} />
-          <p class="hint">Расписание всех групп ведется по московскому времени.</p>
-          <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Создать группу</button>
-        </form>
-      </section>
-    </div>
+    <GroupActionPanel id="create-group" title="Группы" pageHeading count={groups.length}
+      actionLabel="Создать группу" submitLabel="Создать" {issue}>
+      <Fragment slot="fields">
+        <Field name="name" label="Название группы" value={field(form,'name')} required max={160} {issue} />
+      </Fragment>
+      <form method="get" action="/admin/groups" class="group-directory-search" role="search">
+        <label class="roster-search"><Search size={17} aria-hidden="true" />
+          <span class="sr-only">Поиск по названию</span>
+          <input type="search" name="q" value={search} maxlength="160" placeholder="Найти группу по названию" />
+        </label>
+        <button class="button quiet" type="submit">Найти</button>
+        {search && <a class="crumb" href="/admin/groups">Сбросить</a>}
+      </form>
+      {groups.length ? <ul class="directory-list" aria-label="Список групп">
+        {groups.map(group => <DirectoryRow kind="group" id={group.id} href={'/admin/groups/'+group.id}
+          title={group.name} description={quantity(group.members,'участник','участника','участников')+' · '+quantity(group.courses,'курс','курса','курсов')}
+          active={group.status === 'active'} status={group.status === 'active' ? 'Активная' : 'В архиве'} />)}
+      </ul> : <p class="empty">{search ? 'Групп с таким названием не найдено.' : 'Групп пока нет.'}</p>}
+    </GroupActionPanel>
   </div>
 </Shell>

@@ -58,7 +58,7 @@ const targets = {
       (SELECT count(*) FROM nps_responses WHERE student_id=u.id) AS survey_responses,
       (SELECT count(*) FROM quiz_attempts WHERE user_id=u.id) AS attempts FROM "user" u WHERE u.id=$1 AND u.role='student'`,
     consequence: 'Участник потеряет вход в кабинет и доступ во всех группах. Его прогресс, результаты квизов и тестов, обратная связь, ответы на домашние задания с файлами, приглашения и записи на консультации будут удалены.',
-    list: '/admin/participants',
+    list: '/admin/groups/participants',
   },
 } as const;
 

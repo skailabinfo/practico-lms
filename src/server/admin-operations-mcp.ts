@@ -61,7 +61,7 @@ export function registerAdminOperations(server:McpServer,adminId:string,authoriz
   server.registerTool('get_admin_capabilities',{...read,description:'Получить список разделов, разрешения администратора и личные ссылки для ввода данных в кабинете. Для расширения подключения подтвердите platform:manage.',
     inputSchema:z.strictObject({})},()=>authorized ? toolResult(async()=>({
       sections:['courses','lessons','groups','participants','team','homework','tests','schedule','consultations','integrations','integration_keys'],mail,
-      privateForms:{participants:origin+'/admin/participants',newStaff:origin+'/admin/team',issueSecretKey:origin+'/admin/api-keys',
+      privateForms:{participants:origin+'/admin/groups/participants',newStaff:origin+'/admin/team',issueSecretKey:origin+'/admin/api-keys',
         googleCalendar:origin+'/admin/profile?tab=integrations#google-calendar',password:origin+'/admin/profile'},
     })) : {isError:true,content:[{type:'text',text:'Подтвердите разрешение platform:manage для администрирования.'}],
       _meta:{'mcp/www_authenticate':[`Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${access.join(' ')}", error="insufficient_scope"`]}});

@@ -66,7 +66,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
       if (url.pathname.startsWith('/admin/participants/')) {
         const key=url.searchParams.has('group')?'group':'selected';
         const groupId=url.searchParams.get(key);
-        if (groupId && /^[a-f0-9-]{36}$/i.test(groupId)) destination=url.pathname+'?'+key+'='+groupId;
+        const params=new URLSearchParams();
+        if (groupId && /^[a-f0-9-]{36}$/i.test(groupId)) params.set(key,groupId);
+        const directory=url.searchParams.get('directory');
+        if (directory && /^(?:none|[a-f0-9-]{36})$/i.test(directory)) params.set('directory',directory);
+        if (params.size) destination=url.pathname+'?'+params;
+      } else if (url.pathname==='/admin/groups/participants') {
+        const group=url.searchParams.get('group');
+        if (group && /^(?:none|[a-f0-9-]{36})$/i.test(group)) destination+='?group='+group;
       }
       response = context.redirect(`/login?next=${encodeURIComponent(destination)}`);
     } else if ((admin && !locals.managedCourseId && (!isStaff(locals.user) || (locals.user?.role === 'editor' && !editorRoute))) || (student && locals.user?.role !== 'student') || (teacher && locals.user?.role !== 'teacher') ||

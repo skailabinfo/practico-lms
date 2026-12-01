@@ -1,17 +1,21 @@
 ---
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown, Users } from 'lucide-react';
 import { accessLabel, type Participant } from '@/server/participants.ts';
 
-interface Props { person:Participant; groupId?:string; revoked?:Date|null }
-const {person, groupId, revoked=null}=Astro.props;
+interface Props { person:Participant; groupId?:string; revoked?:Date|null; groups?:{id:string;name:string}[]; filter?:string }
+const {person, groupId, groups, filter, revoked=null}=Astro.props;
 const initials=person.name.trim().split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('').toLocaleUpperCase('ru');
-const href='/admin/participants/'+person.id+(groupId?'?group='+groupId:'');
+const href='/admin/participants/'+person.id+(groupId ? '?group='+groupId : filter ? '?directory='+filter : '');
+const searchText = person.name+' '+person.email;
+const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160).toLocaleLowerCase('ru');
 ---
-<li tabindex="-1" id={'member-'+person.id} data-participant={person.name+' '+person.email}>
+<li tabindex="-1" id={'member-'+person.id} data-participant={searchText} hidden={!!query && !searchText.toLocaleLowerCase('ru').includes(query)}>
   <details class="participant-row" name="participants" open={Astro.url.searchParams.get('member')===person.id}>
     <summary>
       <span class="roster-avatar" aria-hidden="true">{initials}</span>
-      <span class="directory-copy"><strong>{person.name}</strong><small>{person.email}</small></span>
+      <span class="directory-copy"><strong>{person.name}</strong><small>{person.email}</small>
+        {groups && <span class="roster-memberships"><Users size={14} aria-hidden="true" />{groups.map(g=>g.name).join(' · ') || 'Без активной группы'}</span>}
+      </span>
       <span class:list={['status',{good:person.activated_at && !revoked}]}>{accessLabel(person.activated_at,revoked)}</span>
       <ChevronDown className="roster-chevron" size={17} aria-hidden="true" />
     </summary>
