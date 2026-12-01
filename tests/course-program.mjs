@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -62,6 +63,23 @@ try {
   await admin.getByLabel('Конспект (Markdown)',{exact:true}).fill('Обновленные заметки занятия');
   await admin.getByRole('button',{name:'Сохранить материал',exact:true}).click();
   await section(first).getByText('Есть неопубликованные правки',{exact:true}).waitFor();
+  const rename=section(first).locator('.lesson-rename');
+  const toggle=rename.locator('summary');
+  await toggle.click();
+  const originalToken=await rename.locator('[name=edit_token]').inputValue();
+  await rename.getByLabel('Название урока').fill('Несохраненная правка');
+  await rename.getByRole('link',{name:'Отмена',exact:true}).click();
+  assert.equal(await rename.getByLabel('Название урока').isVisible(),false);
+  await toggle.focus();
+  await toggle.press('Enter');
+  assert.equal(await rename.getByLabel('Название урока').inputValue(),'Исследование задачи');
+  await rename.getByLabel('Название урока').fill('Воркшоп 1');
+  await rename.getByRole('button',{name:'Сохранить название'}).click();
+  await section(first).getByRole('heading',{name:'Воркшоп 1',exact:true}).waitFor();
+  assert.equal(new URL(admin.url()).pathname,base);
+  assert.equal((await post(admin,base,{action:'rename-lesson',lesson_id:first,edit_token:originalToken,title:'Устаревшая правка'})).status(),409);
+  const {rows:[renamed]}=await db.query('SELECT d.title,d.notes,r.title AS published FROM lessons l JOIN lesson_drafts d ON d.lesson_id=l.id JOIN lesson_revisions r ON r.id=l.published_revision_id WHERE l.id=$1',[first]);
+  assert.deepEqual(renamed,{title:'Воркшоп 1',notes:'Обновленные заметки занятия',published:'Исследование задачи'});
   await student.goto(studentBase+'/lessons/'+first+'?view=notes');
   await student.locator('main').getByText('Заметки занятия',{exact:true}).waitFor();
   assert.equal(await student.locator('main').getByText('Обновленные заметки занятия',{exact:true}).count(),0);
@@ -202,6 +220,13 @@ try {
   assert.equal((await db.query('SELECT lesson_id FROM course_meetings WHERE id=$1',[workshopId])).rows[0].lesson_id,second);
   assert.equal((await post(admin,base+'?add=lesson-workshop&lesson='+first,{action:'attach-workshop',meeting_id:workshopId})).status(),400);
 
+  const workshopRow=resource(second,'workshop:'+workshopId);
+  await workshopRow.locator('.lesson-rename > summary').click();
+  await workshopRow.getByLabel('Название воркшопа').fill('Открытый воркшоп');
+  await workshopRow.getByRole('button',{name:'Сохранить название'}).click();
+  await workshopRow.getByRole('link',{name:'Открытый воркшоп',exact:true}).waitFor();
+  assert.equal((await post(admin,base,{action:'rename-workshop',meeting_id:workshopId,title:'Запоздалая правка',edit_token:'Встреча из календаря'})).status(),409);
+
   const questions=[
     {kind:'text',prompt:'Как называется величина?',points:2,options:[],correct:'',explanation:''},
     {kind:'long',prompt:'Обоснуйте выбор',points:3,options:[],correct:'',explanation:''},
@@ -272,6 +297,63 @@ try {
     await student.locator('.result-score').filter({hasText:'6 из 7'}).waitFor();
     await student.getByText('Верное определение.',{exact:false}).first().waitFor();
   }
+  const timetable=base+'/calendar?assignment='+assignment;
+  const beforeWorkshop=(await db.query('SELECT starts_at FROM course_meetings WHERE id=$1',[workshopId])).rows[0].starts_at;
+  await admin.goto(timetable);
+  await admin.getByRole('link',{name:'Часовой пояс · Москва'}).click();
+  await admin.getByLabel('Часовой пояс группы Поток А на этом курсе').selectOption('America/New_York');
+  await admin.getByRole('button',{name:'Сохранить часовой пояс'}).click();
+  await admin.getByRole('link',{name:'Часовой пояс · Нью-Йорк'}).waitFor();
+  assert.deepEqual((await db.query('SELECT starts_at FROM course_meetings WHERE id=$1',[workshopId])).rows[0].starts_at,beforeWorkshop);
+  assert.equal((await db.query('SELECT calendar_timezone FROM course_assignments WHERE id=$1',[other])).rows[0].calendar_timezone,'Europe/Moscow');
+  const csv='Название занятия;Дата;Время;Ссылка;Окончание\r\nВечерний разбор;31.12.2031;23:40;https://meet.google.com/abc-defg-hij;\r\nПрактика;01.01.2032;10:00;;10:45';
+  const importing={action:'import-meetings',assignment_id:assignment,calendar_timezone:'America/New_York',csv_source:csv};
+  const imported=()=>db.query('SELECT id,title,starts_at,ends_at FROM course_meetings WHERE assignment_id=$1 AND title=$2',[assignment,'Вечерний разбор']);
+  assert.equal((await post(admin,timetable,{...importing,csv_source:csv.replace('10:45','09:30')})).status(),400);
+  assert.equal((await post(admin,timetable,{...importing,calendar_timezone:'Europe/Moscow'})).status(),400);
+  assert.equal((await post(student,timetable,importing)).status(),404);
+  await admin.getByRole('link',{name:'Импорт из CSV'}).click();
+  const template=await admin.request.get(await admin.getByRole('link',{name:'Скачать образец CSV'}).getAttribute('href'));
+  assert.match(template.headers()['content-disposition'],/attachment/);
+  assert.match(await template.text(),/Название занятия;Дата;Время;Ссылка;Окончание/);
+  await admin.getByLabel('Файл с расписанием').setInputFiles({name:'calendar.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+  await admin.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+  const preview=admin.getByRole('region',{name:'Предпросмотр файла'});
+  await preview.getByRole('rowheader',{name:'Вечерний разбор'}).waitFor();
+  assert.equal((await imported()).rowCount,0);
+  await admin.setViewportSize({width:375,height:820});
+  assert.equal(await admin.locator('html').evaluate(el=>el.scrollWidth),375);
+  await admin.getByRole('button',{name:/Добавить в расписание/}).click();
+  await admin.getByText('Добавлено занятий: 2. Пропущено повторов: 0.').waitFor();
+  const repeated=await Promise.all([post(admin,timetable,importing),post(admin,timetable,importing)]);
+  assert.ok(repeated.every(response=>response.headers().location.includes('added=0&skipped=2')));
+  const {rows:[session],rowCount}=await imported();
+  assert.equal(rowCount,1);
+  assert.equal(session.starts_at.toISOString(),'2032-01-01T04:40:00.000Z');
+  assert.equal(+session.ends_at-+session.starts_at,3600000);
+  await student.goto(studentBase);
+  await student.getByRole('main').getByRole('link',{name:'Вечерний разбор',exact:true}).click();
+  assert.equal(new URL(student.url()).searchParams.get('month'),'2031-12');
+  await student.locator('#event-details').getByText(/23:40.*UTC-5/).waitFor();
+  assert.equal(await student.getByRole('link',{name:'Подключиться к занятию'}).getAttribute('href'),'https://meet.google.com/abc-defg-hij');
+  await admin.goto(timetable+'&edit='+session.id);
+  assert.equal(await admin.getByLabel('Начало (Нью-Йорк)',{exact:true}).inputValue(),'2031-12-31T23:40');
+  await admin.getByLabel('Преподаватель',{exact:true}).selectOption(teacherId);
+  await admin.getByRole('button',{name:'Сохранить изменения'}).click();
+  await teacher.goto('/teacher/schedule');
+  await teacher.locator('#meeting-'+session.id).getByText(/23:40.*UTC-5/).waitFor();
+  await db.query('UPDATE group_memberships SET consultation_limit=1 WHERE group_id=$1 AND user_id=$2',[group,studentId]);
+  await admin.goto(timetable+'&view=consultations&new=availability');
+  await admin.getByLabel('Дата',{exact:true}).fill('2031-12-30');
+  await admin.getByLabel('С',{exact:true}).fill('10:00');
+  await admin.getByLabel('До',{exact:true}).fill('10:30');
+  await admin.getByText('Слотов для записи: 1',{exact:true}).waitFor();
+  await admin.getByRole('button',{name:'Открыть запись'}).click();
+  await admin.getByText('10:00 – 10:30 UTC-5',{exact:true}).waitFor();
+  await student.goto(studentBase+'/consultations?choose=1');
+  await student.getByRole('radio',{name:'10:00 – 10:30 UTC-5',exact:true}).waitFor();
+  assert.equal((await db.query('SELECT starts_at FROM consultation_slots WHERE group_id=$1',[group])).rows[0].starts_at.toISOString(),'2031-12-30T15:00:00.000Z');
+  console.log('PASS scheduling and titles: inline rename, cancel, stale draft, publication, independent calendar zones, CSV preview, atomic import, retries and student join link');
   console.log('PASS written assessment: short and long answers, matching, assigned reviewers, replay, grades in both student histories');
   console.log('PASS course program: lesson and activity moves, stale tabs, scoped tests, three survey placements, independent forms, learner order, release, confirmed removal and mobile layout');
 } finally {

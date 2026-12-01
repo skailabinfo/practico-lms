@@ -16,8 +16,8 @@ export async function learnerProgram(user:string, course:{id:string;tests_enable
   const base='/courses/'+course.id;
   const links:LearnerLink[]=[
     ...meetings.filter(m=>!m.personal).map(m=>({kind:'workshop' as const,id:m.id,key:'workshop:'+m.id,title:m.title,lessonId:m.lesson_id,
-      href:m.lesson_id?workshopPath(course.id,m.id):courseCalendarPath(course.id,dayKey(m.starts_at).slice(0,7),{event:m.id}),
-      detail:calendarDay(m.starts_at)+' · '+meetingTime(m.starts_at,m.ends_at)})),
+      href:m.lesson_id?workshopPath(course.id,m.id):courseCalendarPath(course.id,dayKey(m.starts_at,m.calendar_timezone).slice(0,7),{event:'meeting-'+m.id}),
+      detail:calendarDay(m.starts_at,m.calendar_timezone)+' · '+meetingTime(m.starts_at,m.ends_at,m.calendar_timezone)})),
     ...homework.map(h=>({kind:'homework' as const,id:h.id,key:'homework:'+h.id,title:h.title,lessonId:h.lesson_id,
       href:base+'/homework/'+h.id,detail:h.status?homeworkStatus[h.status]:'К сдаче'})),
     ...surveys.map(s=>({kind:'nps' as const,id:s.id,key:'nps:'+s.id,title:s.title,lessonId:s.lesson_id ?? s.meeting_lesson_id,

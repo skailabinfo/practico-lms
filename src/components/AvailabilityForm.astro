@@ -4,17 +4,18 @@ import Field from './Field.astro';
 import Notice from './Notice.astro';
 import type { FormIssue } from '@/server/http.ts';
 import { field } from '@/server/validation.ts';
-import { dateInput } from '@/server/display.ts';
-interface Props { path:string; assignment:string; back:string; form?:FormData; issue?:FormIssue; withZoom?:boolean }
-const {path,assignment,back,form,issue,withZoom} = Astro.props;
+import { dateInput, zoneLabel } from '@/server/display.ts';
+interface Props { path:string; assignment:string; back:string; form?:FormData; issue?:FormIssue; withZoom?:boolean; timeZone:string }
+const {path,assignment,back,form,issue,withZoom,timeZone} = Astro.props;
 const postedDates = form?.getAll('window_date') ?? [];
-const dates = postedDates.length ? postedDates : [dateInput(new Date()).slice(0,10)];
+const dates = postedDates.length ? postedDates : [dateInput(new Date(),timeZone).slice(0,10)];
 const starts = form?.getAll('window_from') ?? [];
 const ends = form?.getAll('window_until') ?? [];
 ---
 <section id="availability" class="panel availability-editor stack">
-  <header class="stack-small"><h2>Открыть время для записи</h2><p class="hint">Выберите длительность одной встречи и укажите, когда вы свободны по Москве.</p></header>
-  <form method="post" action={path} class="form" data-availability>
+  <header class="stack-small"><h2>Открыть время для записи</h2><p class="hint">Выберите длительность одной встречи и укажите, когда вы свободны. Часовой пояс · {zoneLabel(timeZone)}.</p></header>
+  <form method="post" action={path} class="form" data-availability data-zone={timeZone}>
+    <input type="hidden" name="calendar_timezone" value={timeZone}/>
     <input type="hidden" name="assignment_id" value={assignment} />
     <Notice message={issue?.message} error />
     <div class="availability-fields">
@@ -41,7 +42,7 @@ const ends = form?.getAll('window_until') ?? [];
       <h3>Предпросмотр интервалов</h3>
       <p class="hint">При подключенном Google Календаре запись откроется только на свободное время.</p>
       <p class="hint" data-summary aria-live="polite"></p>
-      <ul data-times aria-label="Время начала и окончания по Москве"></ul>
+      <ul data-times aria-label={'Время начала и окончания · '+zoneLabel(timeZone)}></ul>
       <small class="hint" data-remainder></small>
     </div>
     <div class="actions"><button class="button" type="submit" name="action" value="add-availability">Открыть запись</button><a class="button quiet" href={back}>Отмена</a></div>
@@ -51,6 +52,7 @@ const ends = form?.getAll('window_until') ?? [];
   import { calendarTime, dayKey } from '@/server/calendar.ts';
   const form = document.querySelector<HTMLFormElement>('[data-availability]');
   if (form) {
+    const zone=form.dataset.zone!;
     const windows = form.querySelector<HTMLElement>('[data-windows]')!;
     const add = form.querySelector<HTMLButtonElement>('[data-add]')!;
     const preview = form.querySelector<HTMLElement>('[data-preview]')!;
@@ -85,11 +87,11 @@ const ends = form?.getAll('window_until') ?? [];
           }
           const slots = (plan.slots as {start:string;end:string}[]).map(slot=>({start:new Date(slot.start),end:new Date(slot.end)}));
           summary.textContent = 'Слотов для записи: ' + slots.length;
-          const multipleDays = new Set(slots.map(slot => dayKey(slot.start))).size > 1;
+          const multipleDays = new Set(slots.map(slot => dayKey(slot.start,zone))).size > 1;
           for (const slot of slots) {
             const li = document.createElement('li');
-            const date = multipleDays ? slot.start.toLocaleDateString('ru', { timeZone:'Europe/Moscow',day:'numeric',month:'short' }) + ' · ' : '';
-            li.textContent = date + calendarTime(slot.start) + ' – ' + calendarTime(slot.end);
+            const date = multipleDays ? slot.start.toLocaleDateString('ru', { timeZone:zone,day:'numeric',month:'short' }) + ' · ' : '';
+            li.textContent = date + calendarTime(slot.start,zone) + ' – ' + calendarTime(slot.end,zone);
             times.append(li);
           }
           if (plan.remainder) remainder.textContent = 'Вне записи останется ' + plan.remainder + ' мин.';

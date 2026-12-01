@@ -21,7 +21,7 @@ import { markWritten, writtenAttempt, writtenInbox } from './written-reviews.ts'
 import { activeCourseAssignment, teachingCourse } from './teaching.ts';
 import { FieldError } from './validation.ts';
 
-const instructions = 'Начни с list_my_groups. Для расписания занятий и Zoom используй list_my_classes. Для открытия уроков в своей группе используй get_lesson_release_settings и update_lesson_release_settings с ее assignmentId. Работай только с назначением assignmentId из этого списка и сверяй названия группы и курса перед записью. Даты и время указывай по Москве. Перед отменой записи укажи идентификатор бронирования и время и получи подтверждение преподавателя. Перед публикацией теста покажи вопросы и настройки из сохраненного черновика. Списки участников содержат только коды, действительные для вашей группы. Персональные данные, свободный текст участников и файлы доступны человеку внутри кабинета. Для письменных ответов используй list_written_reviews. Покажи ссылку из get_written_review преподавателю и сохраняй только выставленные им баллы. Для обезличенных оценок и причин используй get_nps_results.';
+const instructions = 'Начни с list_my_groups. Для расписания занятий и Zoom используй list_my_classes. Для открытия уроков в своей группе используй get_lesson_release_settings и update_lesson_release_settings с ее assignmentId. Работай только с назначением assignmentId из этого списка и сверяй названия группы и курса перед записью. Для занятий указывай часовой пояс из list_my_classes. Для остальных действий используй время по Москве. Перед отменой записи укажи идентификатор бронирования и время и получи подтверждение преподавателя. Перед публикацией теста покажи вопросы и настройки из сохраненного черновика. Списки участников содержат только коды, действительные для вашей группы. Персональные данные, свободный текст участников и файлы доступны человеку внутри кабинета. Для письменных ответов используй list_written_reviews. Покажи ссылку из get_written_review преподавателю и сохраняй только выставленные им баллы. Для обезличенных оценок и причин используй get_nps_results.';
 type Actor = {id:string;role:'admin'|'teacher'};
 const _meta = {securitySchemes:[{type:'oauth2',scopes:[teachingScope]}]};
 const read = {_meta,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
@@ -408,17 +408,18 @@ function buildTeacherServer(teacherId:string,courseManagement:boolean) {
         tests:testsUrl(assignmentId),consultations:groupUrl(assignmentId)+'/consultations'}};
   }));
   server.registerTool('list_my_classes',{
-    ...read,description:'Личное расписание преподавателя по всем его группам или по одному назначению. Время московское. Для прошедших и отмененных занятий выбери archive.',
+    ...read,description:'Личное расписание преподавателя по всем его группам или по одному назначению. Время каждого занятия в его timeZone. Для прошедших и отмененных занятий выбери archive.',
     inputSchema:z.strictObject({assignmentId:assignmentId.optional(),period:z.enum(['upcoming','archive','all']).default('upcoming'),offset}),
   },({assignmentId,period,offset})=>toolResult(async filter=>{
     if (assignmentId) await groupFor(teacherId,assignmentId);
     const meetings=await teacherMeetings(teacherId,period,assignmentId);
+    const zones=new Set(meetings.map(m=>m.calendar_timezone));
     return {...pageOf(meetings.map(meeting=>({
       meetingId:meeting.id,assignmentId:meeting.assignment_id,title:meeting.title,course:meeting.course_title,group:meeting.group_name,
-      lesson:meeting.lesson_title,startsAt:dateInput(meeting.starts_at),endsAt:dateInput(meeting.ends_at),state:meeting.state,
+      lesson:meeting.lesson_title,timeZone:meeting.calendar_timezone,startsAt:dateInput(meeting.starts_at,meeting.calendar_timezone),endsAt:dateInput(meeting.ends_at,meeting.calendar_timezone),state:meeting.state,
       zoomUrl:meeting.zoom_url && filter(meeting.zoom_url)===meeting.zoom_url ? meeting.zoom_url : null,
       url:origin+'/teacher/schedule'+(meeting.state==='ended' || meeting.state==='cancelled' ? '?view=archive' : '')+'#meeting-'+meeting.id,
-    })),offset),timeZone:MOSCOW_TIME_ZONE};
+    })),offset),timeZone:zones.size>1?null:meetings[0]?.calendar_timezone ?? null};
   }));
   server.registerTool('list_group_students',{
     ...read,description:'Коды участников назначенной группы и число комментариев. Поиск по коду из этого списка.',

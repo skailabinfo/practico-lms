@@ -27,7 +27,7 @@ if (Astro.request.method==='POST') {
   fromMeeting=field(input,'from')==='meeting' && Boolean(survey.meeting_id && survey.meeting_starts_at);
   if (fromLesson) back=base+'/lessons/'+survey.lesson_id;
   else if (fromMeeting) back=survey.meeting_lesson_id ? base+'/workshops/'+survey.meeting_id :
-    courseCalendarPath(assignmentId,dayKey(survey.meeting_starts_at!).slice(0,7),{event:'meeting-'+survey.meeting_id}).split('#')[0];
+    courseCalendarPath(assignmentId,dayKey(survey.meeting_starts_at!,course.calendar_timezone).slice(0,7),{event:'meeting-'+survey.meeting_id}).split('#')[0];
   const result=await runForm(async()=>{
     if (!await answerSurvey(student,assignmentId,surveyId,input!)) return inaccessible();
     return seeOther(back+'#nps-'+surveyId);

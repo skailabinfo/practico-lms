@@ -1,3 +1,4 @@
+import { MOSCOW_TIME_ZONE } from '../server/display.ts';
 import { FieldError, localDate } from '../server/validation.ts';
 
 export interface AvailabilityWindow {
@@ -14,17 +15,18 @@ export function availabilityWindows(form: FormData): AvailabilityWindow[] {
   return dates.map((date, index) => ({ date: String(date), from: String(starts[index]), until: String(ends[index]) }));
 }
 
-export function splitAvailability(windows: AvailabilityWindow[], minutes: string, now = Date.now()) {
+export function splitAvailability(windows: AvailabilityWindow[], minutes: string, now = Date.now(), timeZone=MOSCOW_TIME_ZONE) {
   const duration = Number(minutes);
   if (!/^\d+$/.test(minutes) || !Number.isSafeInteger(duration) || duration < 1) {
     throw new FieldError('Введите длительность в целых минутах.', 'duration');
   }
   if (!windows.length) throw new FieldError('Добавьте хотя бы один интервал.');
   const ranges = windows.map(({date, from, until}, index) => {
-    const start = localDate(date + 'T' + from);
-    let end = localDate(date + 'T' + until);
+    const start = localDate(date + 'T' + from,'window_from-'+index,timeZone);
+    const nextDay=until==='00:00' && from!=='00:00';
+    const endDate=nextDay ? new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10) : date;
+    const end = localDate(endDate + 'T' + until,'window_until-'+index,timeZone);
     if (!start || !end) throw new FieldError('Заполните дату и время каждого интервала.');
-    if (until === '00:00' && from !== '00:00') end = new Date(end.getTime() + 86400000);
     if (start.getTime() <= now) throw new FieldError('Укажите будущее время начала.', 'window_from-' + index);
     if (end <= start) throw new FieldError('Конец интервала должен быть позже начала.', 'window_until-' + index);
     const total = (end.getTime() - start.getTime()) / 60000;

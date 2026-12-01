@@ -4,19 +4,20 @@ import { ArrowLeft, CalendarDays, Eye, Ellipsis, Palette, Video, Plus, Settings2
 import Shell from '@/layouts/Shell.astro';
 import Notice from '@/components/Notice.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
+import ProgramRename from '@/components/ProgramRename.astro';
 import ProgramActions from '@/components/ProgramActions.astro';
 import ProgramMaterialRow from '@/components/ProgramMaterialRow.astro';
 import ProgramAdd from '@/components/ProgramAdd.astro';
 import HomeworkTaskFields from '@/components/HomeworkTaskFields.astro';
-import { draftSnapshot, publishCourseProgram } from '@/server/lesson-editor.ts';
+import { draftSnapshot, getLessonEditor, lessonForm, publishCourseProgram, writeLesson } from '@/server/lesson-editor.ts';
 import { displayDate } from '@/server/display.ts';
 import { courseProgram, moveProgramItem } from '@/server/course-program.ts';
-import { attachWorkshop, courseSchedules, unlinkedWorkshops, writeMeeting } from '@/server/meetings.ts';
+import { attachWorkshop, courseSchedules, renameWorkshop, unlinkedWorkshops, writeMeeting } from '@/server/meetings.ts';
 import { saveCourseHomework } from '@/server/homework.ts';
 import { assetUrl } from '@/lib/appearance.ts';
 import { getCourseAppearances } from '@/server/appearance.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { field, isUuid } from '@/server/validation.ts';
+import { field, isUuid, readText } from '@/server/validation.ts';
 
 const id=Astro.params.courseId;
 if (!isUuid(id)) return inaccessible();
@@ -31,9 +32,25 @@ let issue:FormIssue|undefined;
 let form=new FormData();
 if (Astro.request.method==='POST') {
   const response=await runForm(async()=>{
-    if (!manage) return inaccessible();
     form=await Astro.request.formData();
     const action=field(form,'action');
+    if (action==='rename-lesson') {
+      const lessonId=field(form,'lesson_id');
+      if (!isUuid(lessonId)) return inaccessible();
+      const editor=await getLessonEditor(id,lessonId);
+      if (!editor) return inaccessible();
+      const title=readText(form,'title','Название урока');
+      if (editor.content.title===title && field(form,'edit_token')===editor.editToken) return seeOther(base+'#lesson-'+lessonId);
+      await writeLesson(id,lessonId,lessonForm({...editor.content,title},field(form,'edit_token')),false,actor);
+      return seeOther(base+'?saved=renamed&target='+lessonId+'#lesson-'+lessonId);
+    }
+    if (!manage) return inaccessible();
+    if (action==='rename-workshop') {
+      const meetingId=field(form,'meeting_id');
+      if (!isUuid(meetingId)) return inaccessible();
+      await renameWorkshop(id,meetingId,actor,readText(form,'title','Название воркшопа'),field(form,'edit_token'));
+      return seeOther(base+'?saved=renamed&target='+meetingId+'#item-workshop-'+meetingId);
+    }
     if (action==='move') {
       const section=await moveProgramItem(id,actor,form);
       if (!section) return inaccessible();
@@ -89,6 +106,9 @@ if (cancelId && !meeting) return inaccessible();
 const look=appearances.get(id);
 const cover=look?.theme.cover?.mode==='image'?assetUrl(look.image):undefined;
 const saved=query.get('saved');
+const failedAction=field(form,'action');
+const inlineRenameIssue=issue?.field && (failedAction==='rename-lesson' && lessons.has(field(form,'lesson_id'))
+  || failedAction==='rename-workshop' && [root,...sections.values()].some(section=>section.items.some(item=>item.kind==='workshop' && item.id===field(form,'meeting_id'))));
 const messages:Record<string,string>={order:'Порядок в программе сохранен.',homework:'Задание сохранено.',survey:'Опрос сохранен.',surveys:'Для каждого урока создан отдельный опрос.',cancelled:'Воркшоп отменен.',material:'Материал сохранен в черновике.',removed:'Материал удален из черновика.',created:'Урок создан.',workshop:'Воркшоп сохранен.',test:'Тест сохранен.'};
 const deleted:Record<string,string>={lesson:'Урок удален.',homework:'Домашнее задание удалено.',nps:'NPS-опрос удален.',test:'Тест удален.'};
 const published=query.get('published');
@@ -119,7 +139,7 @@ const published=query.get('published');
         </div></details>
     </div>}
   </header>
-  <Notice message={issue?.message} error/>
+  <Notice message={inlineRenameIssue ? undefined : issue?.message} error/>
   <Notice message={!issue ? published==='lesson'?'Урок опубликован.':published==='course'?'Курс опубликован. Все сохраненные правки уроков доступны по правилам открытия групп.':messages[saved ?? ''] ?? deleted[query.get('deleted') ?? ''] : undefined}/>
   {meeting && <section class="panel form" id="meeting-confirm"><h2>Отменить воркшоп «{meeting.title}»?</h2>
     <p>{meeting.detail}. Занятие исчезнет из программы и расписания участников.</p>
@@ -130,7 +150,7 @@ const published=query.get('published');
     <h2>Воркшоп · {lessons.get(requestedLesson)?.editor_title}</h2>
     {scheduled.length>0 && <form method="post" class="form reading">
       <label class="field"><span>Запланированный воркшоп из календаря</span><select name="meeting_id" required><option value="">Выберите занятие</option>
-        {scheduled.map(m=><option value={m.id}>{m.title} · {m.group_name} · {displayDate(m.starts_at)}</option>)}</select></label>
+        {scheduled.map(m=><option value={m.id}>{m.title} · {m.group_name} · {displayDate(m.starts_at,m.calendar_timezone)}</option>)}</select></label>
       <button class="button" name="action" value="attach-workshop">Привязать к уроку</button></form>}
     {schedules.length ? <div class="actions"><a class:list={['button',scheduled.length?'secondary':'']} href={base+'?add=workshop&lesson='+requestedLesson+'#program-create'}>Запланировать новое занятие</a>
       <a class="crumb" href={base+'#lesson-'+requestedLesson}>К уроку</a></div> : <p>Чтобы запланировать занятие, назначьте курс группе. {admin && <a href="/admin/groups">Открыть группы</a>}</p>}
@@ -150,11 +170,14 @@ const published=query.get('published');
     </header>
     {root.items.length ? <ol class="program-sections">{root.items.map(item=>{
       const lesson=item.kind==='lesson' ? lessons.get(item.id) : undefined;
-      if (!lesson) return <ProgramMaterialRow {item} section={root} {manage} {archived}/>;
+      if (!lesson) return <ProgramMaterialRow {item} section={root} {manage} {archived} {form} {issue}/>;
       const section=sections.get(lesson.id)!;
       return <li class="program-lesson" id={'lesson-'+lesson.id} data-program-row data-key={item.key} data-parent="course">
         <header class="program-lesson-heading"><div class="program-item-copy">
-          <small>Урок {lesson.position}</small><h3>{archived?item.title:<a href={item.href}>{item.title}</a>}</h3>
+          <small>Урок {lesson.position}</small>
+          <div class="program-title-line"><h3>{archived?item.title:<a href={item.href}>{item.title}</a>}</h3>
+            {!archived && <ProgramRename kind="lesson" id={lesson.id} title={lesson.title_value} token={lesson.edit_token} label={'урок '+lesson.position} {form} {issue}/>}</div>
+
         </div><ProgramActions {item} section={root} manage={manage && !archived} remove={admin?'/admin/delete/lesson/'+lesson.id:undefined}/></header>
         <div class="program-lesson-meta">
           {lesson.version && <span class="status good">Редакция {lesson.version}</span>}
@@ -163,7 +186,7 @@ const published=query.get('published');
           {!archived && lesson.has_draft && <a class="program-preview" href={item.href+'/preview'}><Eye size={15}/>Предпросмотр</a>}
         </div>
         {section.items.length>0 && <ul class="program-resources" aria-label={'Материалы урока '+lesson.position}>
-          {section.items.map(activity=><ProgramMaterialRow item={activity} {section} {manage} {archived}/>)}
+          {section.items.map(activity=><ProgramMaterialRow item={activity} {section} {manage} {archived} {form} {issue}/>)}
         </ul>}
         {!archived && <div class="program-lesson-tools"><ProgramAdd {base} {section} {manage} {admin}/>
           {manage && <a class="program-preview" href={base+'?add=lesson-workshop&lesson='+lesson.id+'#program-create'}><Video size={16}/>Запланировать воркшоп</a>}</div>}

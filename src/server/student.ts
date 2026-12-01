@@ -9,6 +9,7 @@ import type { LessonView } from './lesson-views.ts';
 import { FieldError, isUuid } from './validation.ts';
 
 export type Assignment = {
+  calendar_timezone:string;
   program_order:string[];
   id: string; course_id: string; title: string; description: string; group_id: string; group_name: string; consultation_limit: number; has_consultation_access: boolean; homework_enabled: boolean; tests_enabled: boolean;
 };
@@ -35,21 +36,21 @@ const releaseJoin = 'JOIN lesson_release_access release ON release.assignment_id
 const active = `m.user_id=$1 AND m.revoked_at IS NULL AND membership_includes_assignment(m,a.id) AND a.status='active'
   AND g.status='active' AND c.status='published'`;
 const consultationAccess = 'c.consultations_enabled AND a.consultations_enabled AND m.consultation_limit > 0';
-const heading = `a.id,a.course_id,c.title,c.description,c.program_order,g.id AS group_id,g.name AS group_name,m.consultation_limit,c.tests_enabled,
+const heading = `a.calendar_timezone,a.id,a.course_id,c.title,c.description,c.program_order,g.id AS group_id,g.name AS group_name,m.consultation_limit,c.tests_enabled,
   (${consultationAccess}) AS has_consultation_access, ${homeworkAccess} AS homework_enabled`;
 
 // A personal booking belongs to the group and is visible only to the person who booked it.
 const meetingSource = `SELECT e.id,e.title,e.starts_at,e.ends_at,e.zoom_url,e.lesson_id,e.cancelled_at,
-    a.id AS assignment_id,c.title AS course_title,false AS personal,NULL::text AS host_name
+    a.calendar_timezone,a.id AS assignment_id,c.title AS course_title,false AS personal,NULL::text AS host_name
     ${authorized} JOIN course_meetings e ON e.assignment_id=a.id WHERE ${active} AND e.cancelled_at IS NULL
   UNION ALL
   SELECT b.id,'Индивидуальная консультация',s.starts_at,s.ends_at,${consultationZoomUrl},NULL,NULL,
-    a.id,c.title,true,h.name
+    a.calendar_timezone,a.id,c.title,true,h.name
     ${authorized} JOIN consultation_bookings b ON b.group_id=g.id AND b.user_id=m.user_id
     JOIN consultation_slots s ON s.id=b.slot_id JOIN "user" h ON h.id=s.host_id
     WHERE ${active} AND ${consultationAccess} AND b.cancelled_at IS NULL AND s.closed_at IS NULL`;
 
-export type StudentMeeting = Meeting & { in_progress:boolean; has_ended:boolean; assignment_id:string; personal:boolean; host_name:string|null };
+export type StudentMeeting = Meeting & { calendar_timezone:string; in_progress:boolean; has_ended:boolean; assignment_id:string; personal:boolean; host_name:string|null };
 
 export async function courseMeetings(userId: string, assignmentId: string, options: { lessonId?: string } = {}) {
   return (await db.query<StudentMeeting>(

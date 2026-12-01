@@ -1,6 +1,7 @@
 ---
-import { ArrowLeft, CalendarDays, CalendarClock, ChevronDown, Clock3, Plus, Video } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CalendarClock, ChevronDown, Clock3, Plus, Upload, Video } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
+import MeetingCsvImport from '@/components/MeetingCsvImport.astro';
 import AvailabilityForm from '@/components/AvailabilityForm.astro';
 import ConsultationSchedule from '@/components/ConsultationSchedule.astro';
 import DateTile from '@/components/DateTile.astro';
@@ -8,11 +9,12 @@ import Field from '@/components/Field.astro';
 import Notice from '@/components/Notice.astro';
 import { availabilityPreview, managedSlots, setConsultationRoom, slotNotice, writeSlot } from '@/server/consultations.ts';
 import { getCourse } from '@/server/admin.ts';
-import { calendarDay, meetingTime } from '@/server/calendar.ts';
-import { dateInput } from '@/server/display.ts';
+import { calendarDay, dayKey, meetingTime } from '@/server/calendar.ts';
+import { calendarZones, dateInput, zoneLabel } from '@/server/display.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { courseSchedules, meetingTeachers, scheduledMeetings, writeMeeting } from '@/server/meetings.ts';
-import { field, isUuid } from '@/server/validation.ts';
+import { checkScheduleZone, courseSchedules, importSchedule, meetingTeachers, scheduledMeetings, setScheduleZone, writeMeeting } from '@/server/meetings.ts';
+import { maxMeetingCsvBytes, meetingCsvTemplate } from '@/server/meeting-csv.ts';
+import { field, FieldError, isUuid } from '@/server/validation.ts';
 
 const id = Astro.params.courseId;
 if (!isUuid(id)) return inaccessible();
@@ -26,22 +28,38 @@ const platformAdmin = Astro.locals.user?.role==='admin';
 const consultationActions = ['add-availability','add-slot','close-slot','cancel-slot-booking','save-room'];
 let issue: FormIssue | undefined;
 let form: FormData | undefined;
+let source='';
+let preview:Awaited<ReturnType<typeof importSchedule>>|undefined;
 if (Astro.request.method === 'POST') {
   const input = await Astro.request.formData();
   form = input;
   const result = await runForm(async () => {
     const action = field(input,'action');
+    const target=schedules.find(item=>item.id===field(input,'assignment_id'));
+    if (!target) return inaccessible();
+    if (action==='set-timezone') {
+      await setScheduleZone(id,target.id,Astro.locals.user!,field(input,'time_zone'),field(input,'calendar_timezone'));
+      return seeOther(path+'?assignment='+target.id+(field(input,'view')==='consultations'?'&view=consultations':'')+'&saved=timezone');
+    }
+    if (action==='preview-meetings' || action==='import-meetings') {
+      if (action==='preview-meetings') {
+        const file=input.get('meeting_file');
+        if (!(file instanceof File) || !file.size || file.size>maxMeetingCsvBytes) throw new FieldError('Выберите CSV-файл до 500 КБ.');
+        source=await file.text();
+      } else source=field(input,'csv_source');
+      preview=await importSchedule(id,target.id,Astro.locals.user!,source,field(input,'calendar_timezone'),action==='import-meetings');
+      if (action==='preview-meetings') return null;
+      return seeOther(path+'?assignment='+target.id+'&saved=import&added='+preview.added+'&skipped='+preview.skipped);
+    }
     if (!platformAdmin && (action==='preview-availability' || consultationActions.includes(action))) return inaccessible();
     if (action==='preview-availability') {
-      if (!schedules.some(item=>item.id===field(input,'assignment_id'))) return inaccessible();
-      return availabilityPreview(Astro.locals.user!.id,input);
+      return availabilityPreview(Astro.locals.user!.id,input,target.calendar_timezone);
     }
     if (consultationActions.includes(action)) {
-      const target = schedules.find(item => item.id === field(input,'assignment_id'));
-      if (!target) return inaccessible();
+      if (input.has('calendar_timezone')) checkScheduleZone(field(input,'calendar_timezone'),target.calendar_timezone);
       const count = action === 'save-room'
         ? await setConsultationRoom(target.group_id,input)
-        : await writeSlot(Astro.locals.user!.id,target.group_id,input);
+        : await writeSlot(Astro.locals.user!.id,target.group_id,input,undefined,target.calendar_timezone);
       return seeOther(`${path}?assignment=${target.id}&view=consultations&saved=${action}${count ? '&count='+count : ''}`);
     }
     const assignmentId = await writeMeeting(id,input,Astro.locals.user!);
@@ -52,13 +70,18 @@ if (Astro.request.method === 'POST') {
     return seeOther(`${path}?assignment=${assignmentId}&saved=${action}`);
   }, error => { issue = error; });
   if (result) return result;
-  Astro.response.status = 400;
+  if (issue) Astro.response.status = 400;
 }
 const selected = form ? field(form,'assignment_id') : Astro.url.searchParams.get('assignment');
 const schedule = schedules.find(item => item.id === selected) ?? schedules[0];
+if (schedule && Astro.request.method==='GET' && Astro.url.searchParams.get('template')==='meetings') {
+  return new Response(meetingCsvTemplate(dayKey(new Date(Date.now()+7*86400000),schedule.calendar_timezone)),{
+    headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="schedule.csv"'},
+  });
+}
 const lessons = new Map(data.lessons.map(lesson => [lesson.id,lesson]));
 const action = form ? field(form,'action') : '';
-const onConsultations = platformAdmin && (form ? consultationActions.includes(action)
+const onConsultations = platformAdmin && (form ? consultationActions.includes(action) || action==='set-timezone' && field(form,'view')==='consultations'
   : Astro.url.searchParams.get('view') === 'consultations' || Astro.url.searchParams.has('cancel_slot'));
 const [meetings,teachers,slots] = await Promise.all([
   schedule && !onConsultations ? scheduledMeetings(schedule.id) : [],
@@ -80,6 +103,10 @@ const base = `${path}?assignment=${schedule?.id ?? ''}`;
 const consultations = base+'&view=consultations';
 const editingMeeting = !!meeting || !!preselectedLesson || Astro.url.searchParams.get('new') === 'meeting' || action === 'save';
 const editingTime = Astro.url.searchParams.get('new') === 'availability' || action === 'add-availability';
+const importing=Astro.url.searchParams.get('import')==='meetings' || ['preview-meetings','import-meetings'].includes(action);
+const zone=schedule?.calendar_timezone ?? 'Europe/Moscow';
+const inputZone=zone==='Europe/Moscow'?'МСК':zoneLabel(zone);
+const added=Number(Astro.url.searchParams.get('added')),skipped=Number(Astro.url.searchParams.get('skipped'));
 const now = Date.now();
 const futureMeetings = meetings.filter(item => !item.cancelled_at && item.ends_at.getTime() > now);
 const pastMeetings = meetings.filter(item => item.cancelled_at || item.ends_at.getTime() <= now).reverse();
@@ -105,18 +132,32 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
           <a href={base} aria-current={!onConsultations ? 'page' : undefined}><CalendarDays size={17} aria-hidden="true" />Занятия</a>
           {platformAdmin && <a href={consultations} aria-current={onConsultations ? 'page' : undefined}><CalendarClock size={17} aria-hidden="true" />Консультации</a>}
         </nav>
-        <span class="hint schedule-zone"><Clock3 size={15} aria-hidden="true" />Московское время</span>
+        <a class="meeting-shortcut" href={(onConsultations?consultations:base)+'&settings=timezone#schedule-timezone'}><Clock3 size={16} aria-hidden="true"/>Часовой пояс · {zoneLabel(zone)}</a>
       </div>}
+      {(Astro.url.searchParams.get('settings')==='timezone' || action==='set-timezone') && <section class="panel stack schedule-editor" id="schedule-timezone">
+        <h2>Часовой пояс расписания</h2>
+        <form method="post" action={path+'#schedule-timezone'} class="form">
+          <input type="hidden" name="assignment_id" value={schedule.id}/><input type="hidden" name="calendar_timezone" value={zone}/>
+          <input type="hidden" name="view" value={onConsultations?'consultations':'classes'}/>
+          <label class="field"><span>Часовой пояс группы {schedule.name} на этом курсе</span>
+            <select name="time_zone">{calendarZones().map(tz=><option value={tz} selected={zone===tz}>{zoneLabel(tz)}{zoneLabel(tz)!==tz?' · '+tz:''}</option>)}</select>
+          </label>
+          <p class="hint">Занятия и консультации в этом календаре показываются в выбранном поясе. Уже назначенные встречи состоятся в прежний момент.</p>
+          <div class="actions"><button class="button" name="action" value="set-timezone">Сохранить часовой пояс</button>
+            <a class="button quiet" href={onConsultations?consultations:base}>Отмена</a></div>
+        </form>
+      </section>}
+      {saved==='timezone' && <Notice message="Часовой пояс расписания сохранен."/>}
       {schedule.status === 'draft' && <p class="hint schedule-draft">Расписание станет видно участникам после активации курса для группы.</p>}
       {!onConsultations ? <div class="stack">
-        <Notice message={saved === 'save' ? 'Встреча сохранена.' : saved === 'cancel' ? 'Встреча отменена.' : undefined} />
+        <Notice message={saved === 'save' ? 'Встреча сохранена.' : saved === 'cancel' ? 'Встреча отменена.' : saved==='import' ? 'Добавлено занятий: '+added+'. Пропущено повторов: '+skipped+'.' : undefined} />
         <Notice message={issue?.message} error />
-        {editingMeeting ? <section class="panel stack schedule-editor" id="meeting-form">
+        {importing ? <MeetingCsvImport {path} {base} {schedule} {source} {preview}/> : editingMeeting ? <section class="panel stack schedule-editor" id="meeting-form">
           <h2>{meeting ? 'Изменить занятие' : 'Назначить занятие'}</h2>
           <form method="post" class="form">
 
-            <input type="hidden" name="assignment_id" value={schedule.id} />
-            {meeting && <input type="hidden" name="meeting_id" value={meeting.id} />}
+            <input type="hidden" name="assignment_id" value={schedule.id} /><input type="hidden" name="calendar_timezone" value={zone}/>
+            {meeting && <><input type="hidden" name="meeting_id" value={meeting.id} /><input type="hidden" name="previous_title" value={meeting.title}/></>}
             <div class="field">
               <label for="meeting-lesson">Связанный урок</label>
               <select id="meeting-lesson" name="lesson_id" aria-invalid={issue?.field === 'lesson_id' || undefined}
@@ -141,9 +182,9 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
                 : platformAdmin ? <>Сначала назначьте преподавателю эту группу на курсе. <a href="/admin/team">Открыть «Команду»</a></> : "Администратор платформы может назначить преподавателя в разделе «Команда»."}</p>
             </div>
             <Field name="title" label="Название встречи" value={values('title',meeting?.title ?? preselectedLesson?.title ?? '')} required max={160} issue={issue} />
-            <Field name="starts_at" label="Начало (МСК)" type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null))} required issue={issue} />
-            <Field name="ends_at" label="Окончание (МСК)" type="datetime-local" value={values('ends_at',dateInput(meeting?.ends_at ?? null))} required issue={issue} />
-            <Field name="zoom_url" label="Ссылка Zoom" type="url" value={values('zoom_url',meeting?.zoom_url ?? '')} hint="Вставьте ссылку для участника из приглашения." max={1000} issue={issue} />
+            <Field name="starts_at" label={`Начало (${inputZone})`} type="datetime-local" value={values('starts_at',dateInput(meeting?.starts_at ?? null,zone))} required issue={issue} />
+            <Field name="ends_at" label={`Окончание (${inputZone})`} type="datetime-local" value={values('ends_at',dateInput(meeting?.ends_at ?? null,zone))} required issue={issue} />
+            <Field name="zoom_url" label="Ссылка для подключения" type="url" value={values('zoom_url',meeting?.zoom_url ?? '')} hint="Подойдет HTTPS-ссылка для участников из Zoom, Google Meet или другой платформы." max={1000} issue={issue} />
             <button class="button" type="submit" name="action" value="save">
               {!meeting && <Plus size={16} aria-hidden="true" />} {meeting ? 'Сохранить изменения' : 'Добавить встречу'}
             </button>
@@ -151,11 +192,11 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
           </form>
         </section> : <>
           <section class="panel stack">
-            <div class="toolbar"><h2>Предстоящие занятия</h2><a class="button" href={base+'&new=meeting'}><Plus size={16} aria-hidden="true" />Назначить занятие</a></div>
+            <div class="toolbar"><h2>Предстоящие занятия</h2><div class="actions"><a class="button quiet" href={base+'&import=meetings#meeting-import'}><Upload size={16} aria-hidden="true"/>Импорт из CSV</a><a class="button" href={base+'&new=meeting'}><Plus size={16} aria-hidden="true" />Назначить занятие</a></div></div>
             {futureMeetings.length ? <ul class="list">{futureMeetings.map(item => <li class="schedule-row">
-              <DateTile date={item.starts_at} />
-              <div class="schedule-copy"><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p><h3>{item.title}</h3>
-                <p class="hint">{item.lesson_id ? 'Урок · '+lessons.get(item.lesson_id)?.title : 'Весь курс'}{item.zoom_url && ' · Zoom'}</p>
+              <DateTile date={item.starts_at} timeZone={zone} />
+              <div class="schedule-copy"><p class="hint">{calendarDay(item.starts_at,zone)} · {meetingTime(item.starts_at,item.ends_at,zone)}</p><h3>{item.title}</h3>
+                <p class="hint">{item.lesson_id ? 'Урок · '+lessons.get(item.lesson_id)?.title : 'Весь курс'}{item.zoom_url && ' · '+new URL(item.zoom_url).hostname}</p>
                 <p class="hint">{teacherLabel(item)}</p></div>
               <div class="actions"><a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>
                 {platformAdmin && <a class="button quiet" href={'/admin/feedback/surveys/new?course='+id+'&meeting='+item.id}>NPS-опрос</a>}
@@ -171,7 +212,7 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
             </li>)}</ul> : <p class="empty">У курса пока нет уроков.</p>}
           </details>
           {pastMeetings.length > 0 && <details class="panel schedule-disclosure"><summary><span>Архив занятий</span><ChevronDown size={18} aria-hidden="true" /></summary><ul class="list">
-            {pastMeetings.map(item => <li class="toolbar"><div class="schedule-copy"><strong>{item.title}</strong><p class="hint">{calendarDay(item.starts_at)} · {meetingTime(item.starts_at,item.ends_at)}</p><p class="hint">{teacherLabel(item)}</p></div>
+            {pastMeetings.map(item => <li class="toolbar"><div class="schedule-copy"><strong>{item.title}</strong><p class="hint">{calendarDay(item.starts_at,zone)} · {meetingTime(item.starts_at,item.ends_at,zone)}</p><p class="hint">{teacherLabel(item)}</p></div>
               {item.cancelled_at ? <span class="status">Отменена</span> : <div class="actions"><a class="button quiet" href={base+'&edit='+item.id}>Изменить</a>
                 {platformAdmin && <a class="button quiet" href={'/admin/feedback/surveys/new?course='+id+'&meeting='+item.id}>NPS-опрос</a>}</div>}</li>)}
           </ul></details>}
@@ -180,8 +221,8 @@ const slotMessage = slotNotice(saved,Number(Astro.url.searchParams.get('count'))
         <Notice message={saved === 'save-room' ? 'Настройки Zoom сохранены.' : slotMessage} />
         {action !== 'add-availability' && <Notice message={issue?.message} error />}
         <a class="crumb" href="/admin/profile#google-calendar"><CalendarDays size={16} aria-hidden="true" />Мой Google Календарь</a>
-        {editingTime ? <AvailabilityForm path={path} assignment={schedule.id} back={consultations} form={form} issue={issue} /> :
-          <ConsultationSchedule {path} scheduleUrl={consultations} assignment={schedule.id} {slots} showHosts>
+        {editingTime ? <AvailabilityForm timeZone={zone} path={path} assignment={schedule.id} back={consultations} form={form} issue={issue} /> :
+          <ConsultationSchedule timeZone={zone} {path} scheduleUrl={consultations} assignment={schedule.id} {slots} showHosts>
           <details slot="settings" class="panel schedule-disclosure" open={action === 'save-room'}><summary>
             <span><Video size={17} aria-hidden="true" />Комната Zoom</span><span class="room-state">{schedule.consultation_zoom_url ? 'Ссылка добавлена' : 'Добавить ссылку'}<ChevronDown size={18} aria-hidden="true" /></span></summary>
             <form method="post" class="form schedule-editor" action={path}><input type="hidden" name="assignment_id" value={schedule.id} />

@@ -1,4 +1,4 @@
-import { dateInput } from './display.ts';
+import { dateInput, MOSCOW_TIME_ZONE } from './display.ts';
 
 export class FieldError extends Error {
   field?: string;
@@ -54,7 +54,7 @@ export function youtubeId(value: string) {
   throw new FieldError('Вставьте ссылку на видео YouTube.', 'video');
 }
 
-export function localDate(value: string, fieldName = 'opens_at') {
+export function localDate(value: string, fieldName = 'opens_at', timeZone=MOSCOW_TIME_ZONE) {
   if (!value) return null;
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
     throw new FieldError('Укажите дату и время.', fieldName);
@@ -65,13 +65,13 @@ export function localDate(value: string, fieldName = 'opens_at') {
   }
   const offsets = [-86400000, 0, 86400000].map(shift => {
     const probe = new Date(utc.getTime() + shift);
-    const local = dateInput(probe);
+    const local = dateInput(probe,timeZone);
     return new Date(`${local}Z`).getTime() - probe.getTime();
   });
   const matches = [...new Set(offsets)].map(offset => new Date(utc.getTime() - offset))
-    .filter(date => dateInput(date) === value);
+    .filter(date => dateInput(date,timeZone) === value);
   if (matches.length !== 1) {
-    throw new FieldError('В московском часовом поясе это время пропущено или повторяется. Выберите другое время.', fieldName);
+    throw new FieldError('В выбранном часовом поясе это время пропущено или повторяется. Выберите другое время.', fieldName);
   }
   return matches[0];
 }

@@ -71,7 +71,12 @@ export async function checkPlatformMcp({admin,teacher,student,groupId,courseId,a
   await run('set_course_manager',{...fresh,teacherId,enabled:true,confirmed:true});
   const meeting={...fresh,assignmentId:assignment,lessonId:lesson.lessonId,teacherId,title:'Встреча Smoke',startsAt:'2033-06-01T12:00',endsAt:'2033-06-01T13:00',zoomUrl:'https://zoom.us/j/12345678909'};
   await run('save_meeting',meeting);
-  const {meetings}=await run('get_group_schedule',{assignmentId:assignment});
+  const {meetings,timeZone}=await run('get_group_schedule',{assignmentId:assignment});
+  assert.equal(timeZone,'Europe/Moscow');
+  await run('set_group_schedule_timezone',{...fresh,assignmentId:assignment,previousTimeZone:timeZone,timeZone:'Asia/Jerusalem'});
+  await unavailable(admin,'save_meeting',{...meeting,meetingId:meetings[0].id,timeZone});
+  await run('save_meeting',{...meeting,meetingId:meetings[0].id,timeZone:'Asia/Jerusalem'});
+  assert.equal((await run('get_group_schedule',{assignmentId:assignment})).timeZone,'Asia/Jerusalem');
   assert.equal(meetings[0].teacher_id,teacherId);
   await run('cancel_meeting',{...fresh,assignmentId:assignment,meetingId:meetings[0].id,confirmed:true});
   const homework={...fresh,taskId:randomUUID(),revision:0,assignmentId:null,lessonId:lesson.lessonId,title:'Условие',instructions:'Составьте план.'};

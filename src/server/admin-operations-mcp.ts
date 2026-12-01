@@ -15,7 +15,7 @@ import { setAssignmentHomework } from './homework-access.ts';
 import { getLessonEditor, lessonForm, writeLesson } from './lesson-editor.ts';
 import { dispatch, mailHistory, prepareDispatch, type MailAudience } from './mail-dispatch.ts';
 import { deleteTemplate } from './mail-templates.ts';
-import { meetingTeachers, scheduledMeetings, writeMeeting } from './meetings.ts';
+import { meetingTeachers, scheduledMeetings, setScheduleZone, writeMeeting } from './meetings.ts';
 import { groupMembers, participantLearning } from './participants.ts';
 import { toolResult } from './mcp-result.ts';
 import { studentReference } from './mcp-students.ts';
@@ -157,15 +157,22 @@ export function registerAdminOperations(server:McpServer,adminId:string,authoriz
       if (!await setAssignmentHomework('course',courseId,formOf({assignment_id:assignmentId,homework:mode}),actor)) throw new FieldError('Назначение недоступно.');
       return {assignmentId,mode};
     }));
-  server.registerTool('get_group_schedule',{...read,description:'Встречи, Zoom и доступные для назначения преподаватели группы курса.',
+  server.registerTool('get_group_schedule',{...read,description:'Часовой пояс, встречи, ссылки подключения и доступные для назначения преподаватели группы курса.',
     inputSchema:z.strictObject({assignmentId:id})},({assignmentId})=>toolResult(async filter=>{
-      const [meetings,teachers]=await Promise.all([scheduledMeetings(assignmentId),meetingTeachers(assignmentId)]);
-      return {meetings:meetings.map(m=>({...m,zoom_url:m.zoom_url && filter(m.zoom_url)===m.zoom_url ? m.zoom_url : null})),teachers:teachers.map(({id,name})=>({id,name}))};
+      const [meetings,teachers,assignment]=await Promise.all([scheduledMeetings(assignmentId),meetingTeachers(assignmentId),
+        db.query<{calendar_timezone:string}>('SELECT calendar_timezone FROM course_assignments WHERE id=$1',[assignmentId])]);
+      return {timeZone:assignment.rows[0]?.calendar_timezone ?? null,meetings:meetings.map(m=>({...m,zoom_url:m.zoom_url && filter(m.zoom_url)===m.zoom_url ? m.zoom_url : null})),teachers:teachers.map(({id,name})=>({id,name}))};
     }));
-  server.registerTool('save_meeting',{...replace,description:'Добавить или изменить встречу группы. Время по Москве YYYY-MM-DDTHH:mm. Для изменения передайте meetingId.',
-    inputSchema:z.strictObject({...course,assignmentId:id,meetingId:id.optional(),lessonId:id.nullable(),teacherId:staffId.nullable(),title,startsAt:z.string().max(16),endsAt:z.string().max(16),zoomUrl:z.string().max(1000)})},
-    ({courseId,assignmentId,meetingId,lessonId,teacherId,title,startsAt,endsAt,zoomUrl})=>toolResult(async()=>{
-      await writeMeeting(courseId,formOf({action:'save',assignment_id:assignmentId,meeting_id:meetingId,lesson_id:lessonId,teacher_id:teacherId,title,starts_at:startsAt,ends_at:endsAt,zoom_url:zoomUrl}),actor);
+  server.registerTool('set_group_schedule_timezone',{...replace,description:'Сменить часовой пояс календаря курса для одной группы. Время уже запланированных встреч сохраняется.',
+    inputSchema:z.strictObject({...course,assignmentId:id,timeZone:z.string().max(80),previousTimeZone:z.string().max(80)})},
+    ({courseId,assignmentId,timeZone,previousTimeZone})=>toolResult(async()=>{
+      await setScheduleZone(courseId,assignmentId,actor,timeZone,previousTimeZone);
+      return {assignmentId,timeZone};
+    }));
+  server.registerTool('save_meeting',{...replace,description:'Добавить или изменить встречу группы. Время YYYY-MM-DDTHH:mm. Передайте timeZone из get_group_schedule. При пропуске используется московское время. Для изменения передайте meetingId.',
+    inputSchema:z.strictObject({...course,assignmentId:id,meetingId:id.optional(),lessonId:id.nullable(),teacherId:staffId.nullable(),title,startsAt:z.string().max(16),endsAt:z.string().max(16),zoomUrl:z.string().max(1000),timeZone:z.string().max(80).optional()})},
+    ({courseId,assignmentId,meetingId,lessonId,teacherId,title,startsAt,endsAt,zoomUrl,timeZone})=>toolResult(async()=>{
+      await writeMeeting(courseId,formOf({action:'save',assignment_id:assignmentId,meeting_id:meetingId,lesson_id:lessonId,teacher_id:teacherId,...(timeZone?{calendar_timezone:timeZone}:{}),title,starts_at:startsAt,ends_at:endsAt,zoom_url:zoomUrl}),actor);
       return {assignmentId,url:origin+'/admin/courses/'+courseId+'/calendar?assignment='+assignmentId};
     }));
   server.registerTool('cancel_meeting',{...replace,description:'Отменить выбранную встречу в расписании группы.',

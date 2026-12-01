@@ -1,5 +1,6 @@
 ---
-import { Archive, CalendarDays, Clock3, Video } from 'lucide-react';
+import { Archive, CalendarDays, Video } from 'lucide-react';
+import { meetingLinkLabel } from '@/server/meeting-link.ts';
 import DateTile from '@/components/DateTile.astro';
 import Shell from '@/layouts/Shell.astro';
 import { calendarDay, meetingTime } from '@/server/calendar.ts';
@@ -21,27 +22,26 @@ const path = '/teacher/schedule';
           <a href={path} aria-current={archive ? undefined : 'page'}><CalendarDays size={17} aria-hidden="true" />Предстоящие</a>
           <a href={path+'?view=archive'} aria-current={archive ? 'page' : undefined}><Archive size={17} aria-hidden="true" />Архив</a>
         </nav>
-        <span class="hint schedule-zone"><Clock3 size={15} aria-hidden="true" />Московское время</span>
       </div>
     </header>
     <section class="panel stack" aria-labelledby="teacher-schedule-title">
       <h2 id="teacher-schedule-title">{archive ? 'Архив занятий' : 'Предстоящие занятия'}</h2>
       {meetings.length ? <ul class="list">{meetings.map(meeting=><li class="schedule-row" id={'meeting-'+meeting.id}>
-        <DateTile date={meeting.starts_at} />
+        <DateTile date={meeting.starts_at} timeZone={meeting.calendar_timezone} />
         <div class="schedule-copy">
           <h3>{meeting.title}</h3>
-          <p class="meta"><time datetime={meeting.starts_at.toISOString()}>{calendarDay(meeting.starts_at)}</time>
-            <span>{meetingTime(meeting.starts_at,meeting.ends_at)}</span></p>
+          <p class="meta"><time datetime={meeting.starts_at.toISOString()}>{calendarDay(meeting.starts_at,meeting.calendar_timezone)}</time>
+            <span>{meetingTime(meeting.starts_at,meeting.ends_at,meeting.calendar_timezone)}</span></p>
           <p class="hint">{meeting.group_name} · {meeting.course_title}</p>
           {meeting.lesson_title && meeting.lesson_title!==meeting.title && <p class="hint">Урок · {meeting.lesson_title}</p>}
-          {!archive && !meeting.zoom_url && <p class="hint">Ссылка Zoom пока не добавлена.</p>}
+          {!archive && !meeting.zoom_url && <p class="hint">Ссылка для подключения пока не добавлена.</p>}
         </div>
         {(meeting.state!=='upcoming' || meeting.zoom_url) && <div class="actions">
           {meeting.state==='cancelled' && <span class="status problem">Отменено</span>}
           {meeting.state==='ended' && <span class="status">Завершено</span>}
           {meeting.state==='in_progress' && <span class="status pending">Идет</span>}
           {meeting.zoom_url && <a class="button" href={meeting.zoom_url} target="_blank" rel="noopener noreferrer">
-            <Video size={16} aria-hidden="true" />Открыть Zoom
+            <Video size={16} aria-hidden="true" />{meetingLinkLabel(meeting.zoom_url)}
           </a>}
         </div>}
       </li>)}</ul> : <p class="empty">{archive ? 'В архиве пока нет занятий.' : 'Здесь появятся занятия, на которые вас назначит администратор.'}</p>}

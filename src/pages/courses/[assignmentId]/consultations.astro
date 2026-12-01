@@ -6,6 +6,7 @@ import DateTile from '@/components/DateTile.astro';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import Notice from '@/components/Notice.astro';
 import { calendarDay, calendarTime, dayKey, meetingTime } from '@/server/calendar.ts';
+import { zoneLabel } from '@/server/display.ts';
 import { bookingStatus, changeBooking, consultationCalendar } from '@/server/consultations.ts';
 import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
 import { studentAssignment } from '@/server/student.ts';
@@ -34,13 +35,14 @@ if (Astro.request.method === 'POST') {
   Astro.response.status=400;
 }
 const {available,history,remaining,calendarUnavailable} = await consultationCalendar(userId,assignment);
+const zone=assignment.calendar_timezone;
 const hosts = Array.from(Map.groupBy(available,slot=>slot.host_id), ([hostId,slots]) => ({
   id:hostId,
   name:slots[0].host_name,
-  days:Array.from(Map.groupBy(slots,slot=>dayKey(slot.starts_at)), ([key,daySlots]) => ({
-    key, label:calendarDay(daySlots[0].starts_at),
+  days:Array.from(Map.groupBy(slots,slot=>dayKey(slot.starts_at,zone)), ([key,daySlots]) => ({
+    key, label:calendarDay(daySlots[0].starts_at,zone),
     slots:daySlots.map(slot=>({
-      id:slot.id, start:calendarTime(slot.starts_at), range:meetingTime(slot.starts_at,slot.ends_at).replace(/ МСК$/, ''),
+      id:slot.id, start:calendarTime(slot.starts_at,zone), range:meetingTime(slot.starts_at,slot.ends_at,zone),
       minutes:(+slot.ends_at - +slot.starts_at)/60000,
     })),
   })),
@@ -48,7 +50,7 @@ const hosts = Array.from(Map.groupBy(available,slot=>slot.host_id), ([hostId,slo
 const now = Date.now();
 const bookedId = Astro.url.searchParams.get('booked');
 const cancelId = Astro.url.searchParams.get('cancel');
-const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(start,end);
+const date = (start:Date,end:Date) => calendarDay(start,zone)+' · '+meetingTime(start,end,zone);
 ---
 <StudentLayout course={assignment} section="Консультации" title="Консультации">
   <div class="container page">
@@ -64,7 +66,7 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
           const anchor = `booking-${item.booking_id}`;
           return <li id={anchor} tabindex="-1" class:list={['booking-entry',{'just-booked':booked}]}>
             {booked && <p class="booking-success" role="status"><Check size={18} aria-hidden="true" />Вы записаны на консультацию</p>}
-            <div class="toolbar booking-date-row"><DateTile date={item.starts_at} />
+            <div class="toolbar booking-date-row"><DateTile date={item.starts_at} timeZone={zone} />
               <div class="booking-identity">
                 <strong><time datetime={item.starts_at.toISOString()}>{date(item.starts_at,item.ends_at)}</time></strong>
                 <p class="booking-host"><UserRound size={15} aria-hidden="true" />{item.host_name}</p>
@@ -95,7 +97,7 @@ const date = (start:Date,end:Date) => calendarDay(start)+' · '+meetingTime(star
         <h2>Запись на консультацию</h2>
         {calendarUnavailable && <p class="hint" role="status">Часть расписания временно недоступна. <a href={path+'?choose=1#choose-time'}>Проверить еще раз</a></p>}
         {remaining > 0 && available.length > 0 ? choosing ? <ConsultationPicker client:load
-          path={path} requestId={randomUUID()} requestedDay={Astro.url.searchParams.get('day')} today={dayKey(new Date(now))}
+          path={path} requestId={randomUUID()} requestedDay={Astro.url.searchParams.get('day')} today={dayKey(new Date(now),zone)} zoneLabel={zoneLabel(zone)}
           requestedHost={Astro.url.searchParams.get('host')} {hosts}
         /> : <div class="actions"><a class="button" href={`${path}?choose=1#choose-time`}>Записаться</a></div>
         : !calendarUnavailable && <p class="muted">{remaining ? 'Свободного времени для записи пока нет.' : 'Доступных консультаций для новой записи нет.'}</p>}

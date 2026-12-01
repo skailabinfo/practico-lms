@@ -1,7 +1,7 @@
-import { MOSCOW_TIME_ZONE } from './display.ts';
+import { MOSCOW_TIME_ZONE, zoneShort } from './display.ts';
 
-export function dayKey(date: Date) {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone:MOSCOW_TIME_ZONE,dateStyle:'short' }).format(date);
+export function dayKey(date: Date, timeZone=MOSCOW_TIME_ZONE) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone,dateStyle:'short' }).format(date);
 }
 
 export function calendarMonth(value: string | null, today: string) {
@@ -19,16 +19,17 @@ export function calendarMonth(value: string | null, today: string) {
   };
 }
 
-export const calendarDay = (date: Date) => {
-  const sameYear = dayKey(date).slice(0,4) === dayKey(new Date()).slice(0,4);
-  return new Intl.DateTimeFormat('ru',{ timeZone:MOSCOW_TIME_ZONE,weekday:'long',day:'numeric',month:'long',year:sameYear ? undefined : 'numeric' }).format(date);
+export const calendarDay = (date: Date, timeZone=MOSCOW_TIME_ZONE) => {
+  const sameYear = dayKey(date,timeZone).slice(0,4) === dayKey(new Date(),timeZone).slice(0,4);
+  return new Intl.DateTimeFormat('ru',{ timeZone,weekday:'long',day:'numeric',month:'long',year:sameYear ? undefined : 'numeric' }).format(date);
 };
-export const calendarTime = (date: Date) =>
-  new Intl.DateTimeFormat('ru',{ timeZone:MOSCOW_TIME_ZONE,hour:'2-digit',minute:'2-digit',hourCycle:'h23' }).format(date);
-export function meetingTime(start: Date, end: Date) {
-  const finish = dayKey(start) === dayKey(end)
-    ? calendarTime(end) : `${calendarDay(end)}, ${calendarTime(end)}`;
-  return `${calendarTime(start)} – ${finish} МСК`;
+export const calendarTime = (date: Date, timeZone=MOSCOW_TIME_ZONE) =>
+  new Intl.DateTimeFormat('ru',{ timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23' }).format(date);
+export function meetingTime(start: Date, end: Date, timeZone=MOSCOW_TIME_ZONE) {
+  const firstZone=zoneShort(timeZone,start), lastZone=zoneShort(timeZone,end);
+  const finish = dayKey(start,timeZone) === dayKey(end,timeZone)
+    ? calendarTime(end,timeZone) : calendarDay(end,timeZone)+', '+calendarTime(end,timeZone);
+  return calendarTime(start,timeZone)+(firstZone===lastZone?'':' '+firstZone)+' – '+finish+' '+lastZone;
 }
 
 export type CalendarView = 'calendar' | 'list';

@@ -19,13 +19,14 @@ interface Props {
   requestedHost: string | null;
   requestedDay: string | null;
   today: string;
+  zoneLabel:string;
   path: string;
   requestId: string;
 }
 
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
-export default function ConsultationPicker({ hosts, requestedHost, requestedDay, today, path, requestId }: Props) {
+export default function ConsultationPicker({ hosts, requestedHost, requestedDay, today, zoneLabel, path, requestId }: Props) {
   const [selection, setSelection] = useState(() => ({
     hostId: hosts.find(host => host.id === requestedHost)?.id
       ?? hosts.find(host => host.days.some(day => day.key === requestedDay))?.id ?? hosts[0].id,
@@ -40,6 +41,7 @@ export default function ConsultationPicker({ hosts, requestedHost, requestedDay,
   const next = days.find(day => day.key.slice(0, 7) > month.month);
   const previous = days.findLast(day => day.key.slice(0, 7) < month.month);
   const selectedSlot = selectedDay.slots.find(slot => slot.id === slotId);
+  const startCounts=Map.groupBy(selectedDay.slots,slot=>slot.start);
   const duration = selectedDay.slots[0].minutes;
   const uniformDuration = selectedDay.slots.every(slot => slot.minutes === duration);
   const dayUrl = (day: BookingDay, host = selectedHost) =>
@@ -98,19 +100,19 @@ export default function ConsultationPicker({ hosts, requestedHost, requestedDay,
         <legend className="sr-only">Свободное время на {selectedDay.label}</legend>
         <h3 className="picker-date" aria-live="polite">{selectedDay.label}</h3>
         <p className="picker-zone"><Clock3 size={15} aria-hidden="true" />
-          {uniformDuration && duration + ' мин · '}Московское время</p>
+          {uniformDuration && duration + ' мин · '}{zoneLabel}</p>
         <div className="slot-options" key={selectedHost.id+'/'+selectedDay.key}>
           {selectedDay.slots.map(slot => <label key={slot.id} className="slot-option">
-            <input type="radio" name="slot_id" value={slot.id} aria-label={slot.range + ' МСК'}
+            <input type="radio" name="slot_id" value={slot.id} aria-label={slot.range}
               required checked={slot.id === slotId} onChange={() => setSlotId(slot.id)} />
-            <span>{uniformDuration ? slot.start : slot.range}</span>
+            <span>{uniformDuration && startCounts.get(slot.start)?.length===1 ? slot.start : slot.range}</span>
           </label>)}
         </div>
       </fieldset>
     </div>
     <div className="picker-footer">
       <p role="status" className="picker-summary"><CalendarDays size={18} aria-hidden="true" />
-        <span>{selectedSlot ? selectedHost.name + ' · ' + selectedDay.label + ' · ' + selectedSlot.range + ' МСК' : 'Выберите время для записи'}</span>
+        <span>{selectedSlot ? selectedHost.name + ' · ' + selectedDay.label + ' · ' + selectedSlot.range : 'Выберите время для записи'}</span>
       </p>
       <div className="actions"><button type="submit" className="button">Подтвердить запись</button>
         <a className="button quiet" href={path}>Отмена</a></div>

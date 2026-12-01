@@ -2,7 +2,9 @@ import type { PoolClient } from 'pg';
 import { availabilityWindows, splitAvailability } from '../lib/availability.ts';
 import { calendarBlocks, requireCalendarCheck } from './google-calendar.ts';
 import { db, transaction } from './db.ts';
-import { consultationZoomUrl, zoomJoinLink } from './meetings.ts';
+import { MOSCOW_TIME_ZONE } from './display.ts';
+import { checkScheduleZone, consultationZoomUrl } from './meetings.ts';
+import { zoomJoinLink } from './meeting-link.ts';
 import { studentAssignment, type Assignment } from './student.ts';
 import { teachingCourse } from './teaching.ts';
 import { FieldError, field, isUuid, localDate, readText } from './validation.ts';
@@ -129,7 +131,7 @@ export async function managedSlots(groupId:string, hostId?:string) {
   return slots.map(slot=>({...slot,calendarBlock:blocked.get(slot)}));
 }
 
-export async function writeSlot(hostId:string, groupId:string, form:FormData, teacherAssignment?:string) {
+export async function writeSlot(hostId:string, groupId:string, form:FormData, teacherAssignment?:string,timeZone=MOSCOW_TIME_ZONE) {
   return transaction(async connection => {
     if (teacherAssignment && (await teachingCourse(hostId,teacherAssignment,connection))?.group_id !== groupId) return false;
     const action = field(form,'action');
@@ -151,7 +153,14 @@ export async function writeSlot(hostId:string, groupId:string, form:FormData, te
       return;
     }
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,2))',[hostId]);
-    const {slots} = await availableIntervals(hostId,form,connection);
+    if (form.has('calendar_timezone')) {
+      const assignment=field(form,'assignment_id');
+      const {rows:[schedule]}=await connection.query<{calendar_timezone:string}>('SELECT calendar_timezone FROM course_assignments WHERE id=$1 AND group_id=$2 FOR SHARE',[assignment,groupId]);
+      if (!schedule) throw new FieldError('Расписание группы недоступно.');
+      checkScheduleZone(field(form,'calendar_timezone'),schedule.calendar_timezone);
+      timeZone=schedule.calendar_timezone;
+    }
+    const {slots} = await availableIntervals(hostId,form,connection,timeZone);
     if (!slots.length) throw new FieldError('В выбранное время календарь занят. Укажите другой интервал.');
     const zoom = zoomJoinLink(readText(form,'slot_zoom','Ссылка Zoom',1000,false),'slot_zoom');
     const starts = slots.map(slot => slot.starts_at);
@@ -164,9 +173,10 @@ export async function writeSlot(hostId:string, groupId:string, form:FormData, te
   });
 }
 
-export async function availabilityPreview(hostId:string, form:FormData) {
+export async function availabilityPreview(hostId:string, form:FormData,timeZone=MOSCOW_TIME_ZONE) {
   try {
-    const plan = await availableIntervals(hostId,form);
+    if (form.has('calendar_timezone')) checkScheduleZone(field(form,'calendar_timezone'),timeZone);
+    const plan = await availableIntervals(hostId,form,db,timeZone);
     return Response.json({slots:plan.slots.map(slot=>({start:slot.starts_at,end:slot.ends_at})),remainder:plan.remainder});
   } catch (error) {
     if (error instanceof FieldError) return Response.json({error:error.message},{status:400});
@@ -180,10 +190,10 @@ export function slotNotice(saved:string|null, count:number) {
   if (saved === 'close-slot' || saved === 'cancel-slot-booking') return 'Время закрыто.';
 }
 
-export async function availableIntervals(hostId:string,form:FormData,connection:typeof db | PoolClient=db) {
+export async function availableIntervals(hostId:string,form:FormData,connection:typeof db | PoolClient=db,timeZone=MOSCOW_TIME_ZONE) {
   const plan = field(form,'action')==='add-slot'
-    ? {slots:[singleSlot(form)],remainder:0}
-    : splitAvailability(availabilityWindows(form),field(form,'duration'));
+    ? {slots:[singleSlot(form,timeZone)],remainder:0}
+    : splitAvailability(availabilityWindows(form),field(form,'duration'),Date.now(),timeZone);
   const proposed = plan.slots.map(slot=>({host_id:hostId,starts_at:slot.start,ends_at:slot.end}));
   const blocks = await calendarBlocks(proposed,connection);
   if ([...blocks.values()].includes('unavailable')) requireCalendarCheck('unavailable');
@@ -201,9 +211,9 @@ export async function availableIntervals(hostId:string,form:FormData,connection:
 }
 
 // Also accept the original single-slot form from an already open calendar.
-function singleSlot(form:FormData) {
-  const start = localDate(field(form,'slot_start'),'slot_start');
-  const end = localDate(field(form,'slot_end'),'slot_end');
+function singleSlot(form:FormData,timeZone:string) {
+  const start = localDate(field(form,'slot_start'),'slot_start',timeZone);
+  const end = localDate(field(form,'slot_end'),'slot_end',timeZone);
   if (!start || start <= new Date()) throw new FieldError('Укажите будущее время начала.', 'slot_start');
   if (!end || end <= start) throw new FieldError('Окончание должно быть позже начала.', 'slot_end');
   return {start,end};

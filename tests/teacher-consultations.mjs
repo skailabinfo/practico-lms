@@ -112,7 +112,7 @@ try {
   await admin.getByLabel('Название встречи',{exact:true}).fill(scheduledTitle);
   await admin.getByLabel('Начало (МСК)',{exact:true}).fill(day+'T16:00');
   await admin.getByLabel('Окончание (МСК)',{exact:true}).fill(day+'T17:00');
-  await admin.getByLabel('Ссылка Zoom',{exact:true}).fill(lessonZoom);
+  await admin.getByLabel('Ссылка для подключения',{exact:true}).fill(lessonZoom);
   await admin.getByRole('button',{name:'Добавить встречу',exact:true}).click();
   await admin.getByText('Встреча сохранена.',{exact:true}).waitFor();
   const row=(target,title)=>target.locator('li').filter({has:target.getByRole('heading',{name:title,exact:true})});

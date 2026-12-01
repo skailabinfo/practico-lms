@@ -109,6 +109,15 @@
 .schedule-disclosure[open] { padding-bottom: 20px; }
 .schedule-disclosure summary:hover { color: var(--color-action); }
 .room-state { color: var(--color-muted); font-size: .8125rem; }
+.meeting-import { min-width:0; scroll-margin-top:5.5rem; }
+.meeting-import .form { max-width:44rem; }
+.meeting-import-scroll { max-width:100%; overflow:auto; max-height:32rem; }
+.meeting-import table { width:100%; border-collapse:collapse; text-align:start; font-size:.9rem; }
+.meeting-import :is(td,th) { text-align:start; padding:.7rem .8rem; border-bottom:1px solid var(--surface-edge); }
+.meeting-import td a { overflow-wrap:anywhere; }
+.meeting-import th[scope=row] { overflow-wrap:anywhere; min-width:10rem; }
+.meeting-import thead th { position:sticky; top:0; background:var(--color-canvas); }
+#schedule-timezone { margin-bottom:1rem; scroll-margin-top:5.5rem; }
 .schedule-editor { width: 100%; max-width: 780px; }
 .availability-fields { display: grid; gap: 16px; min-width: 0; }
 .duration-field { width: min(100%,18rem); }
@@ -528,6 +537,16 @@
 .program-sections { display:grid; gap:1rem; }
 .program-lesson { min-width:0; padding:clamp(.75rem,2vw,1.3rem); border:1px solid var(--surface-edge); border-radius:var(--radius-input); }
 .program-lesson-heading { flex-wrap:nowrap; }
+.program-lesson-heading > .program-item-copy { flex:1; }
+.program-title-line { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .65rem; }
+.lesson-rename > summary { display:inline-flex; align-items:center; gap:.35rem; min-height:36px; cursor:pointer; color:var(--color-action); font-size:.82rem; font-weight:650; list-style:none; }
+.lesson-rename > summary::-webkit-details-marker { display:none; }
+.lesson-rename > summary:hover { text-decoration:underline; text-underline-offset:3px; }
+.program-title-line:has(> .lesson-rename[open]) > :is(h3,a), .lesson-rename[open] > summary { display:none; }
+.lesson-rename[open] { flex-basis:100%; min-width:0; }
+.lesson-rename-form { display:grid; gap:.5rem; max-width:38rem; padding-bottom:.65rem; }
+.lesson-rename-form input[type=text] { min-width:0; width:100%; }
+.lesson-rename-form label { font-size:.9rem; font-weight:650; }
 .program-lesson-heading h3 { font-size:clamp(1rem,2vw,1.22rem); line-height:1.35; }
 .program-lesson-meta { margin:.4rem 0 .75rem; }
 .program-lesson-meta .status { font-size:.74rem; }

@@ -360,13 +360,13 @@ try {
   await admin.getByLabel('Название встречи').fill(roundtable);
   await admin.getByLabel('Начало (МСК)',{ exact:true }).fill(`${meetingDay}T18:00`);
   await admin.getByLabel('Окончание (МСК)',{ exact:true }).fill(`${meetingDay}T17:00`);
-  await admin.getByLabel('Ссылка Zoom',{exact:true}).fill('https://zoom.us.example.test/j/12345678901');
+  await admin.getByLabel('Ссылка для подключения',{exact:true}).fill('https://zoom.us.example.test/j/12345678901');
   await admin.getByRole('button',{ name:'Добавить встречу' }).click();
   await shown(admin,'Окончание должно быть позже начала.',{ exact:true });
   await admin.getByLabel('Окончание (МСК)',{ exact:true }).fill(`${meetingDay}T19:00`);
   await admin.getByRole('button',{ name:'Добавить встречу' }).click();
   await shown(admin,'Вставьте ссылку для участника из приглашения Zoom.',{ exact:true });
-  await admin.getByLabel('Ссылка Zoom',{exact:true}).fill(zoom);
+  await admin.getByLabel('Ссылка для подключения',{exact:true}).fill(zoom);
   await admin.getByRole('button',{ name:'Добавить встречу' }).click();
   await shown(admin,'Встреча сохранена.',{ exact:true });
   assert.equal((await replay(admin,calendarAdminPath,{

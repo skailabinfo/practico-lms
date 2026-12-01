@@ -9,8 +9,9 @@ interface Props {
   assignment: string;
   slots: Awaited<ReturnType<typeof managedSlots>>;
   showHosts?: boolean;
+  timeZone:string;
 }
-const {path,scheduleUrl,assignment,slots,showHosts=false} = Astro.props;
+const {path,scheduleUrl,assignment,slots,timeZone,showHosts=false} = Astro.props;
 const now = Date.now();
 const future = slots.filter(slot=>!slot.closed_at && +slot.ends_at>now);
 const past = slots.filter(slot=>slot.closed_at || +slot.ends_at<=now).reverse();
@@ -32,8 +33,8 @@ const scheduleLink = (key:string, value:string, anchor='') => {
       const confirming = slot.booking_id !== null && closingBooking === slot.booking_id;
       return <li class="toolbar" id={anchor}>
         <div class="schedule-copy">
-          <strong>{meetingTime(slot.starts_at,slot.ends_at)}</strong>
-          <p class="hint">{calendarDay(slot.starts_at)}{showHosts && ' · '+slot.host_name}</p>
+          <strong>{meetingTime(slot.starts_at,slot.ends_at,timeZone)}</strong>
+          <p class="hint">{calendarDay(slot.starts_at,timeZone)}{showHosts && ' · '+slot.host_name}</p>
         </div>
         <div class="actions">
           <span class:list={['status',slot.booking_id && 'pending']}>
@@ -59,7 +60,7 @@ const scheduleLink = (key:string, value:string, anchor='') => {
   <summary><span>История консультаций</span><ChevronDown size={18} aria-hidden="true" /></summary>
   <ul class="list">{past.map(slot => <li class="toolbar">
     <div class="schedule-copy">
-      <strong>{calendarDay(slot.starts_at)} · {meetingTime(slot.starts_at,slot.ends_at)}</strong>
+      <strong>{calendarDay(slot.starts_at,timeZone)} · {meetingTime(slot.starts_at,slot.ends_at,timeZone)}</strong>
       {showHosts && <p class="hint">{slot.host_name}</p>}
     </div>
     <span class="hint">{slot.closed_at ? 'Закрыто' : slot.participant ?? 'Записей нет'}</span>

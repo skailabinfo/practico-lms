@@ -109,6 +109,7 @@
     { "idx": 26, "version": "7", "when": 1795737600026, "tag": "0026_nps_response_reason", "breakpoints": true },
     { "idx": 27, "version": "7", "when": 1795737600027, "tag": "0027_api_key_destinations", "breakpoints": true },
     { "idx": 28, "version": "7", "when": 1795737600028, "tag": "0028_course_program", "breakpoints": true },
-    { "idx": 29, "version": "7", "when": 1795737600029, "tag": "0029_written_reviews", "breakpoints": true }
+    { "idx": 29, "version": "7", "when": 1795737600029, "tag": "0029_written_reviews", "breakpoints": true },
+    { "idx": 30, "version": "7", "when": 1795737600030, "tag": "0030_course_calendar_timezone", "breakpoints": true }
   ]
 }

@@ -11,7 +11,7 @@ export type ActivityKind = 'lesson'|'video'|'notes'|'quiz'|'workshop'|'homework'
 export type ProgramItem = {key:string;kind:ActivityKind;id:string;title:string;detail:string;href:string;remove?:string};
 export type ProgramSection = {id:string;items:ProgramItem[];stamp:string};
 type Resource = {kind:'workshop'|'homework'|'test'|'nps';id:string;lesson_id:string|null;title:string;group_name:string|null;
-  assignment_id:string|null;detail:string|null;starts_at:Date|null};
+  assignment_id:string|null;detail:string|null;starts_at:Date|null;calendar_timezone:string|null};
 const materialTitles={video:'Видео',notes:'Конспект',quiz:'Квиз урока'} as const;
 
 function section(id:string,items:ProgramItem[],order:string[]):ProgramSection {
@@ -27,18 +27,18 @@ export async function courseProgram(courseId:string,actor:CourseActor,connection
   const manager=admin || actor.role==='teacher';
   const resources=manager ? (await connection.query<Resource>(`
     SELECT 'workshop' AS kind,m.id,m.lesson_id,m.title,g.name AS group_name,a.id AS assignment_id,
-      NULL::text AS detail,m.starts_at
+      NULL::text AS detail,m.starts_at,a.calendar_timezone
       FROM course_meetings m JOIN course_assignments a ON a.id=m.assignment_id JOIN groups g ON g.id=a.group_id
       WHERE a.course_id=$1 AND a.status<>'archived' AND g.status='active' AND m.cancelled_at IS NULL
     UNION ALL
-    SELECT 'homework',h.id,h.lesson_id,h.title,g.name,h.assignment_id,NULL,NULL
+    SELECT 'homework',h.id,h.lesson_id,h.title,g.name,h.assignment_id,NULL,NULL,NULL
       FROM homework_tasks h LEFT JOIN course_assignments a ON a.id=h.assignment_id LEFT JOIN groups g ON g.id=a.group_id WHERE h.course_id=$1
     UNION ALL
-    SELECT 'test',t.id,t.lesson_id,t.draft->>'title',g.name,a.id,CASE WHEN t.published_revision_id IS NULL THEN 'Черновик' WHEN t.edit_token<>t.published_revision_id THEN 'Есть неопубликованные правки' ELSE 'Опубликован' END,NULL
+    SELECT 'test',t.id,t.lesson_id,t.draft->>'title',g.name,a.id,CASE WHEN t.published_revision_id IS NULL THEN 'Черновик' WHEN t.edit_token<>t.published_revision_id THEN 'Есть неопубликованные правки' ELSE 'Опубликован' END,NULL,NULL
       FROM course_tests t JOIN course_assignments a ON a.id=t.assignment_id JOIN groups g ON g.id=a.group_id WHERE a.course_id=$1
     UNION ALL
     SELECT 'nps',s.id,COALESCE(s.lesson_id,m.lesson_id),s.title,g.name,s.assignment_id,
-      concat_ws(' · ',m.title,CASE WHEN s.is_open THEN 'Прием открыт' ELSE 'Прием закрыт' END),NULL
+      concat_ws(' · ',m.title,CASE WHEN s.is_open THEN 'Прием открыт' ELSE 'Прием закрыт' END),NULL,NULL
       FROM nps_surveys s LEFT JOIN course_meetings m ON m.id=s.meeting_id LEFT JOIN course_assignments a ON a.id=s.assignment_id
       LEFT JOIN groups g ON g.id=a.group_id WHERE $2 AND s.course_id=$1 AND (m.id IS NULL OR m.cancelled_at IS NULL)
     ORDER BY starts_at NULLS LAST,kind,title,id`,[courseId,admin])).rows : [];
@@ -63,7 +63,7 @@ export async function courseProgram(courseId:string,actor:CourseActor,connection
     const remove=r.kind==='workshop' ? base+'?cancelMeeting='+r.id+'#meeting-confirm' : admin ? '/admin/delete/'+r.kind+'/'+r.id : undefined;
     const list=r.lesson_id ? children.get(r.lesson_id) : root;
     list?.push({key,id:r.id,kind:r.kind,title:r.title,href,remove,
-      detail:[r.group_name ?? 'Все группы',r.starts_at ? displayDate(r.starts_at) : r.detail].filter(Boolean).join(' · ')});
+      detail:[r.group_name ?? 'Все группы',r.starts_at ? displayDate(r.starts_at,r.calendar_timezone ?? undefined) : r.detail].filter(Boolean).join(' · ')});
   }
   return {...data,root:section('course',root,data.course.program_order),sections:new Map(data.lessons.map(l=>[l.id,section(l.id,children.get(l.id)!,l.program_order)]))};
 }

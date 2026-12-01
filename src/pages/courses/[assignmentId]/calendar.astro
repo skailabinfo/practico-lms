@@ -4,6 +4,8 @@ import MeetingFeedback from '@/components/MeetingFeedback.astro';
 import CalendarMonthNav from '@/components/CalendarMonthNav.astro';
 import StudentLayout from '@/layouts/StudentLayout.astro';
 import { calendarDay, calendarMonth, courseCalendarPath, dayKey, meetingTime, workshopPath, type CalendarView } from '@/server/calendar.ts';
+import { zoneLabel } from '@/server/display.ts';
+import { meetingLinkLabel } from '@/server/meeting-link.ts';
 import { inaccessible } from '@/server/http.ts';
 import { courseMeetings, program } from '@/server/student.ts';
 import { isUuid } from '@/server/validation.ts';
@@ -14,17 +16,18 @@ const userId = Astro.locals.user!.id;
 const [data, meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
 if (!data) return inaccessible();
 const { assignment, lessons } = data;
-const today = dayKey(new Date());
+const zone=assignment.calendar_timezone;
+const today = dayKey(new Date(),zone);
 const month = calendarMonth(Astro.url.searchParams.get('month'),today);
 const view: CalendarView = Astro.url.searchParams.get('view') === 'list' ? 'list' : 'calendar';
 const monthNav = {assignmentId:id, month, currentMonth:today.slice(0,7), view};
 const lessonById = new Map(lessons.map(lesson => [lesson.id,lesson]));
 const allEvents = meetings.map(meeting => ({
   ...meeting,
-  day:dayKey(meeting.starts_at),
+  day:dayKey(meeting.starts_at,zone),
   key:'meeting-'+meeting.id,
   lesson:lessonById.get(meeting.lesson_id ?? ''),
-  time:meetingTime(meeting.starts_at,meeting.ends_at),
+  time:meetingTime(meeting.starts_at,meeting.ends_at,zone),
   label:meeting.has_ended ? 'Встреча прошла' : meeting.in_progress ? 'Встреча идет' : 'Онлайн-встреча',
 }));
 const events = allEvents.filter(event => event.day.startsWith(month.month));
@@ -43,7 +46,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
   <div class="container page calendar-page">
     <a class="crumb" href={`/courses/${id}`}><ArrowLeft size={16} aria-hidden="true" /> {assignment.title}</a>
     <header class="page-heading">
-      <h1>Календарь курса</h1>
+      <h1>Календарь курса</h1><p class="hint">Часовой пояс · {zoneLabel(zone)}</p>
       <div class="toolbar calendar-controls">
         <nav class="calendar-view-switch" aria-label="Вид расписания">
           <a href={viewUrl('calendar')} aria-current={view === 'calendar' ? 'page' : undefined}><CalendarDays size={17} aria-hidden="true" />Календарь</a>
@@ -68,7 +71,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
             const first = events[0];
             const multiple = events.length > 1;
             const dateTarget = multiple ? `#day-${day}` : eventUrl(first);
-            const dateLabel = calendarDay(first.starts_at) + ' · ' + (multiple ? `Занятий: ${events.length}` : first.title);
+            const dateLabel = calendarDay(first.starts_at,zone) + ' · ' + (multiple ? `Занятий: ${events.length}` : first.title);
             return <div class:list={['month-day',status,{'selected-day':selected?.day === day}]}>
               <a class="month-date-link" href={dateTarget} aria-label={dateLabel} aria-current={day === today ? 'date' : undefined}>
                 {date}<span class="calendar-dot" aria-hidden="true"></span>
@@ -76,7 +79,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
               <div class="month-preview">
                 {events.slice(0,2).map(event => <a class="month-chip is-meeting"
                   href={eventUrl(event)} title={event.title}>{event.title}</a>)}
-                {events.length > 2 && <a href={`#day-${day}`} aria-label={`Все занятия за ${calendarDay(first.starts_at)}`}>+{events.length-2}</a>}
+                {events.length > 2 && <a href={`#day-${day}`} aria-label={`Все занятия за ${calendarDay(first.starts_at,zone)}`}>+{events.length-2}</a>}
               </div>
             </div>;
           })}
@@ -88,11 +91,11 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
           <div class="toolbar"><p class="meeting-label">{selected.label}</p>
             <a class="crumb" href={`${courseCalendarPath(id,month.month,{view})}#day-${selected.day}`}>К программе</a></div>
           <h2 id="event-title">{selected.title}</h2>
-          <p class="event-when">{calendarDay(selected.starts_at)} · {selected.time}</p>
+          <p class="event-when">{calendarDay(selected.starts_at,zone)} · {selected.time}</p>
           {selected.host_name && <p class="hint">{selected.host_name}</p>}
           {selected.lesson && <p class="hint">Урок · <a href={`/courses/${id}/lessons/${selected.lesson.id}`}>{selected.lesson.title}</a></p>}
           {!selected.has_ended && (selected.zoom_url ? <div class="actions"><a class="button" href={selected.zoom_url} target="_blank" rel="noopener noreferrer">
-              Открыть Zoom <ArrowUpRight size={16} aria-hidden="true" /></a></div>
+              {meetingLinkLabel(selected.zoom_url)} <ArrowUpRight size={16} aria-hidden="true" /></a></div>
             : <p class="hint">Ссылка на встречу пока не добавлена.</p>)}
         </section>{!selected.personal && <MeetingFeedback assignment={id} meeting={selected.id}/>}</>}
         <section class="panel agenda-panel stack" aria-labelledby={view === 'list' ? 'month-title' : 'agenda-title'}>
@@ -100,7 +103,7 @@ const trailingDays = (7 - (month.offset + month.days.length) % 7) % 7;
             <div class="panel-header"><CalendarDays size={21} aria-hidden="true" /><h2 id="agenda-title">Программа</h2></div>}
           {days.size ? <div class="stack agenda-days">
             {[...days].map(([day,entries]) => <section class="agenda-day stack-small" id={`day-${day}`} tabindex="-1">
-              <h3 class="agenda-date">{calendarDay(entries[0].starts_at)}</h3>
+              <h3 class="agenda-date">{calendarDay(entries[0].starts_at,zone)}</h3>
               <ul class="list">
                 {entries.map(event => <li class="agenda-item">
                   <span class="event-icon is-meeting" aria-hidden="true"><Video size={19} /></span>
