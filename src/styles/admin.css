@@ -446,6 +446,14 @@
 .group-inline { padding:clamp(14px,2vw,24px); border:1px solid var(--surface-edge); border-radius:var(--radius-input); background:var(--color-canvas); }
 .group-inline > .form { max-width:44rem; }
 .group-member-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; }
+.enrollment-picker { min-width:0; padding:0; margin:0; border:0; }
+.enrollment-picker legend { margin-bottom:8px; font-size:.875rem; font-weight:650; }
+.enrollment-options { display:grid; gap:6px; max-height:16rem; overflow:auto; padding:4px; }
+.enrollment-options .option { align-items:center; background:var(--color-surface); }
+.enrollment-options input[type=checkbox] { width:18px; height:18px; min-height:0; padding:0; margin:0; }
+.enrollment-options .option span { min-width:0; overflow-wrap:anywhere; }
+.enrollment-options small { display:block; font-size:.78rem; color:var(--color-muted); }
+.enrollment-options .option:has(:checked) { background:var(--color-blue-soft); }
 .group-page-heading { display:grid; gap:6px; }
 .group-page-heading .crumb, .group-directory-search .crumb { margin:0; }
 .group-section .list, .group-inline, .group-section-heading h2 { scroll-margin-top:80px; }

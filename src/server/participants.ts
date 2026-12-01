@@ -41,13 +41,15 @@ export async function getParticipant(userId:string) {
     `SELECT id,name,email,activated_at FROM "user" WHERE role='student' AND id=$1`,[userId],
   );
   if (!person) return null;
-  const {rows:groups}=await db.query<{id:string;name:string;status:string;has_active:boolean}>(
-    `SELECT g.id,g.name,g.status,EXISTS(SELECT FROM course_assignments a JOIN courses c ON c.id=a.course_id
+  const {rows}=await db.query<{id:string;name:string;status:string;enrolled:boolean;revoked_at:Date|null;has_active:boolean}>(
+    `SELECT g.id,g.name,g.status,m.user_id IS NOT NULL AS enrolled,m.revoked_at,
+      m.user_id IS NOT NULL AND EXISTS(SELECT FROM course_assignments a JOIN courses c ON c.id=a.course_id
       WHERE a.group_id=g.id AND a.status='active' AND c.status='published') AS has_active
-     FROM groups g JOIN group_memberships m ON m.group_id=g.id WHERE m.user_id=$1
-     ORDER BY (m.revoked_at IS NULL AND g.status='active') DESC,lower(g.name),g.id`,[userId],
+     FROM groups g LEFT JOIN group_memberships m ON m.group_id=g.id AND m.user_id=$1
+     WHERE g.status='active' OR m.user_id IS NOT NULL
+     ORDER BY (m.user_id IS NOT NULL AND m.revoked_at IS NULL AND g.status='active') DESC,lower(g.name),g.id`,[userId],
   );
-  return {person,groups};
+  return {person,groups:rows.filter(g=>g.enrolled),availableGroups:rows.filter(g=>g.status==='active' && (!g.enrolled || g.revoked_at))};
 }
 
 export async function participantLearning(groupId:string,userId:string) {

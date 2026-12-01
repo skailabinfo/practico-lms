@@ -236,16 +236,71 @@ try {
   assert.ok(!accessMail.Text.includes('Временный пароль'));
 
   const {rows:[person]}=await db.query('SELECT id FROM "user" WHERE email=$1',[studentEmail]);
-  const otherGroup=randomUUID(), otherUser=randomUUID(), skipped=randomUUID(), withoutGroup=randomUUID();
+  const otherGroup=randomUUID(), thirdGroup=randomUUID(), archivedGroup=randomUUID();
+  const otherUser=randomUUID(), skipped=randomUUID(), withoutGroup=randomUUID();
   const otherEmail='second+'+uid+'@practico.test';
   await transaction(async conn=>{
-    await conn.query("INSERT INTO groups(id,name,timezone) VALUES ($1,'Второй поток','Europe/Moscow')",[otherGroup]);
+    await conn.query(`INSERT INTO groups(id,name,timezone,status) VALUES
+      ($1,'Второй поток','Europe/Moscow','active'),($2,'Практикум','Europe/Moscow','active'),
+      ($3,'Завершенный поток','Europe/Moscow','archived')`,[otherGroup,thirdGroup,archivedGroup]);
     await conn.query(`INSERT INTO "user"(id,name,email,role,"emailVerified",activated_at) VALUES
       ($1,'Борис',$2,'student',true,now()),($3,'Вне выборки',$4,'student',true,now()),
       ($5,'Без группы',$6,'student',true,now())`,[otherUser,otherEmail,skipped,skipped+'@practico.test',withoutGroup,withoutGroup+'@practico.test']);
-    await conn.query('INSERT INTO group_memberships(group_id,user_id) VALUES ($1,$2),($1,$3),($1,$4)',[otherGroup,otherUser,person.id,skipped]);
+    await conn.query('INSERT INTO group_memberships(group_id,user_id) VALUES ($1,$2),($1,$3)',[otherGroup,otherUser,skipped]);
+    await conn.query(`INSERT INTO lesson_progress(user_id,assignment_id,lesson_id,course_id,completed_at)
+      SELECT $1,$2,id,course_id,now() FROM lessons WHERE course_id=$3 ON CONFLICT DO NOTHING`,[person.id,assignment.id,course.id]);
   });
+  const secondAssignment=await assignCourse(otherGroup,course.id);
+  await activateAssignment(otherGroup,secondAssignment.id);
   const directory=await browser.newPage({baseURL:base,storageState:await admin.context().storageState()});
+  const profileUrl=participantUrl.pathname+'?selected='+group.id;
+  const postGroups=(client,ids)=>client.post(profileUrl,{
+    headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},maxRedirects:0,
+    data:new globalThis.URLSearchParams([['action','add-groups'],...ids.map(id=>['group_id',id])]).toString(),
+  });
+  const originalMembership=async()=> (await db.query(`SELECT m.grant_id,m.consultation_limit,p.completed_at
+    FROM group_memberships m JOIN lesson_progress p ON p.user_id=m.user_id AND p.assignment_id=$3
+    WHERE m.group_id=$1 AND m.user_id=$2`,[group.id,person.id,assignment.id])).rows[0];
+  const before=await originalMembership();
+  assert.ok(before.completed_at && before.consultation_limit===3);
+  assert.equal((await postGroups(editor.request,[otherGroup])).status(),404);
+  assert.equal((await postGroups(directory.request,[otherGroup,archivedGroup])).status(),400);
+  assert.equal((await db.query('SELECT FROM group_memberships WHERE user_id=$1 AND group_id=$2',[person.id,otherGroup])).rowCount,0);
+  await directory.goto(profileUrl);
+  await directory.getByRole('button',{name:'Добавить в группы'}).click();
+  const picker=directory.getByRole('group',{name:'Выберите одну или несколько групп'});
+  assert.equal(await picker.locator('input[value="'+group.id+'"]').count(),0);
+  assert.equal(await picker.locator('input[value="'+archivedGroup+'"]').count(),0);
+  await directory.getByRole('button',{name:'Зачислить'}).click();
+  await directory.getByRole('alert').getByText('Выберите хотя бы одну доступную группу.').waitFor();
+  await picker.locator('input[value="'+otherGroup+'"]').check();
+  await picker.locator('input[value="'+thirdGroup+'"]').check();
+  await capture(directory,'participant-add-groups');
+  await directory.getByRole('button',{name:'Зачислить'}).click();
+  await directory.getByText('Участник добавлен в выбранные группы.',{exact:true}).waitFor();
+  const membershipNav=directory.getByRole('navigation',{name:'Группы участника'});
+  assert.equal(await membershipNav.getByRole('link').count(),3);
+  await membershipNav.getByRole('link',{name:'Второй поток',exact:true}).click();
+  assert.equal(await directory.getByRole('switch',{name:'Включить консультации'}).isChecked(),false);
+  assert.equal((await participant.request.get('/courses/'+secondAssignment.id)).status(),200);
+  for (const replay of await Promise.all([postGroups(directory.request,[otherGroup,thirdGroup,group.id]),postGroups(directory.request,[thirdGroup,otherGroup,otherGroup])])) {
+    assert.equal(replay.status(),303);
+    assert.match(replay.headers().location,/saved=existing/);
+  }
+  assert.deepEqual(await originalMembership(),before);
+  assert.equal((await db.query('SELECT FROM email_outbox WHERE assignment_id=$1 AND user_id=$2',[secondAssignment.id,person.id])).rowCount,1);
+  const revokeThird=await directory.request.post(participantUrl.pathname+'?selected='+thirdGroup,{
+    headers:{origin:base},maxRedirects:0,form:{action:'revoke'},
+  });
+  assert.equal(revokeThird.status(),303);
+  await directory.goto(profileUrl);
+  await directory.getByRole('button',{name:'Добавить в группы'}).click();
+  await picker.getByRole('checkbox',{name:/Практикум.*Доступ был отозван/}).check();
+  await directory.getByRole('button',{name:'Зачислить'}).click();
+  await directory.getByText('Участник добавлен в выбранные группы.',{exact:true}).waitFor();
+  assert.equal((await db.query('SELECT FROM group_memberships WHERE group_id=$1 AND user_id=$2 AND revoked_at IS NULL',[thirdGroup,person.id])).rowCount,1);
+  assert.deepEqual(await originalMembership(),before);
+  console.log('Participant card grants multiple groups, retains progress and allowance, and handles stale groups and repeated submissions');
   await directory.goto('/admin/groups');
   await capture(directory,'admin-groups');
   await directory.getByRole('link',{name:'Все участники',exact:true}).click();
@@ -260,12 +315,20 @@ try {
   await directory.waitForURL(url=>url.searchParams.get('group')==='none');
   assert.equal(await directory.locator('#member-'+withoutGroup).isVisible(),true);
   assert.equal(await shared.count(),0);
+  await directory.locator('#member-'+withoutGroup+' summary').click();
+  await directory.locator('#member-'+withoutGroup).getByRole('link',{name:/Открыть карточку/}).click();
+  await directory.getByRole('button',{name:'Добавить в группы'}).click();
+  await picker.locator('input[value="'+thirdGroup+'"]').check();
+  await directory.getByRole('button',{name:'Зачислить'}).click();
+  await directory.getByText('Участник добавлен в выбранные группы.',{exact:true}).waitFor();
+  assert.equal(new URL(directory.url()).searchParams.get('selected'),thirdGroup);
+  await directory.getByRole('link',{name:'К списку участников'}).click();
   await directory.getByLabel('Фильтр по группе').selectOption(otherGroup);
   await directory.waitForURL(url=>url.searchParams.get('group')===otherGroup);
   await directory.setViewportSize({width:320,height:800});
   const add=directory.getByRole('button',{name:'Добавить участника',exact:true});
   await add.click();
-  assert.equal(await directory.getByLabel('Группа участника').inputValue(),otherGroup);
+  assert.equal(await picker.locator('input[value="'+otherGroup+'"]').isChecked(),true);
   await directory.getByLabel('Имя участника').fill('Черновик');
   await directory.getByRole('switch',{name:'Включить консультации'}).check();
   await directory.getByLabel('Имя участника').press('Escape');
@@ -276,15 +339,19 @@ try {
   const newEmail='directory+'+uid+'@practico.test';
   await directory.getByLabel('Имя участника').fill('Новый участник');
   await directory.getByLabel('Email участника').fill(editorEmail);
-  await directory.getByRole('button',{name:'Добавить в группу'}).click();
+  await picker.locator('input[value="'+thirdGroup+'"]').check();
+  await directory.getByRole('button',{name:'Зачислить'}).click();
   await directory.getByRole('alert').getByText('Этот email используется сотрудником.').waitFor();
   assert.equal(await directory.getByLabel('Имя участника').inputValue(),'Новый участник');
+  assert.equal(await picker.getByRole('checkbox',{checked:true}).count(),2);
   await directory.getByLabel('Email участника').fill(newEmail);
   assert.equal(await directory.locator('html').evaluate(el=>el.scrollWidth),320);
   await capture(directory,'admin-group-member-mobile');
-  await directory.getByRole('button',{name:'Добавить в группу'}).click();
-  await directory.getByText('Участник добавлен в группу.',{exact:true}).waitFor();
-  assert.equal((await db.query('SELECT m.consultation_limit FROM group_memberships m JOIN "user" u ON u.id=m.user_id WHERE m.group_id=$1 AND u.email=$2',[otherGroup,newEmail])).rows[0].consultation_limit,0);
+  await directory.getByRole('button',{name:'Зачислить'}).click();
+  await directory.getByText('Участник добавлен в выбранные группы.',{exact:true}).waitFor();
+  const enrolled=await db.query('SELECT m.group_id,m.consultation_limit,u.id FROM group_memberships m JOIN "user" u ON u.id=m.user_id WHERE u.email=$1',[newEmail]);
+  assert.deepEqual(enrolled.rows.map(m=>m.group_id).sort(),[otherGroup,thirdGroup].sort());
+  assert.ok(enrolled.rows.every(m=>m.id===enrolled.rows[0].id && m.consultation_limit===0));
   await directory.goto('/admin/groups/'+group.id);
   await directory.getByRole('button',{name:'Добавить участника',exact:true}).click();
   assert.equal(await directory.locator('html').evaluate(el=>el.scrollWidth),320);

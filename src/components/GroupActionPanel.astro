@@ -10,7 +10,7 @@ interface Props {
 const { id, title, actionLabel, submitLabel, count, pageHeading, secondary, issue } = Astro.props;
 const Heading = pageHeading ? 'h1' : 'h2';
 const { pathname, searchParams } = Astro.url;
-const filters = [...searchParams].filter(([key]) => ['q','group'].includes(key));
+const filters = [...searchParams].filter(([key]) => ['q','group','selected','directory'].includes(key));
 const cancel = new URLSearchParams(filters).toString();
 const open = Boolean(issue) || searchParams.get('form') === id;
 ---

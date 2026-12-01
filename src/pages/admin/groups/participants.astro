@@ -3,13 +3,13 @@ import Shell from '@/layouts/Shell.astro';
 import GroupActionPanel from '@/components/GroupActionPanel.astro';
 import GroupDirectoryNav from '@/components/GroupDirectoryNav.astro';
 import GroupMemberFields from '@/components/GroupMemberFields.astro';
+import EnrollmentGroupPicker from '@/components/EnrollmentGroupPicker.astro';
 import Notice from '@/components/Notice.astro';
 import ParticipantRoster from '@/components/ParticipantRoster.astro';
 import ParticipantRow from '@/components/ParticipantRow.astro';
-import { addMember, listGroups } from '@/server/admin.ts';
+import { addParticipantToGroups, listGroups } from '@/server/admin.ts';
 import { participantDirectory } from '@/server/participants.ts';
 import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
-import { field, FieldError, isUuid } from '@/server/validation.ts';
 
 const path = '/admin/groups/participants';
 const params = Astro.url.searchParams;
@@ -20,10 +20,11 @@ let form = new FormData();
 if (Astro.request.method === 'POST') {
   form = await Astro.request.formData();
   const result = await runForm(async () => {
-    const id = field(form,'group_id');
-    if (!isUuid(id)) throw new FieldError('Выберите группу участника.', 'group_id');
-    const added = await addMember(id,form);
-    return seeOther(path+'?group='+id+'&saved='+(added ? 'add' : 'existing'));
+    const {studentId,groupIds,added} = await addParticipantToGroups(form);
+    const single = groupIds.length === 1;
+    const next = new URLSearchParams({saved:added ? (single ? 'add' : 'groups') : 'existing', member:studentId});
+    if (single) next.set('group',groupIds[0]);
+    return seeOther(path+'?'+next+'#member-'+studentId);
   }, error => { issue = error; });
   if (result) return result;
   Astro.response.status = 400;
@@ -37,26 +38,20 @@ if (Astro.request.method === 'GET' && selectedGroup && selectedGroup !== 'none' 
 }
 const rows = selectedGroup === 'none' ? people.filter(person=>!person.groups.length)
   : selectedGroup ? people.filter(person=>person.groups.some(g=>g.id === selectedGroup)) : people;
-const groupForNew = issue ? field(form,'group_id') : selectedGroup;
+const checked = issue ? form.getAll('group_id') : [selectedGroup];
 const saved = params.get('saved');
 ---
 <Shell title="Все участники">
   <div class="container page group-workspace">
     <GroupDirectoryNav participants />
     <Notice message={params.get('deleted') === 'participant' ? 'Аккаунт участника удален.'
-      : saved === 'add' ? 'Участник добавлен в группу.' : saved === 'existing' ? 'Этот участник уже состоит в группе.' : undefined} />
+      : saved === 'add' ? 'Участник добавлен в группу.' : saved === 'groups' ? 'Участник добавлен в выбранные группы.'
+      : saved === 'existing' ? 'Участник уже состоит во всех выбранных группах.' : undefined} />
     <GroupActionPanel id="add-member" title="Все участники" pageHeading count={rows.length}
-      actionLabel={groups.length ? 'Добавить участника' : undefined} submitLabel="Добавить в группу" {issue}>
-      <Fragment slot="fields">
-        <div class="field"><label for="group_id">Группа участника</label>
-          <select id="group_id" name="group_id" required aria-invalid={issue?.field === 'group_id' || undefined}
-            aria-describedby={issue?.field === 'group_id' ? 'form-error' : undefined}>
-            <option value="">Выберите группу</option>
-            {groups.map(g=><option value={g.id} selected={g.id === groupForNew}>{g.name}</option>)}
-          </select>
-        </div>
-        <GroupMemberFields {form} {issue} />
-      </Fragment>
+      actionLabel={groups.length ? 'Добавить участника' : undefined} submitLabel="Зачислить" {issue}>
+      <GroupMemberFields slot="fields" {form} {issue}>
+        <EnrollmentGroupPicker {groups} {checked} {issue} />
+      </GroupMemberFields>
       {!groups.length && <p class="hint">Чтобы добавить участника, <a href="/admin/groups?form=create-group">создайте группу</a>.</p>}
       <ParticipantRoster count={rows.length} {groups} {selectedGroup} {query}>
         {rows.map(p=><ParticipantRow person={p} groups={p.groups} filter={selectedGroup}>

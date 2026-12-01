@@ -173,25 +173,62 @@ export async function addMembers(groupId:string, members:MemberInput[]) {
 }
 
 export async function addToGroup(connection:PoolClient, groupId:string, {name,email,limit}:MemberInput) {
+  const studentId = await lockEnrollmentStudent(connection,{name,email});
+  return grantGroupMembership(connection,groupId,studentId,limit);
+}
+
+export async function addParticipantToGroups(form: FormData, participantId?: string) {
+  const groupIds = [...new Set(form.getAll('group_id').map(value => typeof value === 'string' ? value.toLowerCase() : ''))];
+  if (!groupIds.length || !groupIds.every(isUuid)) throw new FieldError('Выберите хотя бы одну доступную группу.', 'group_id');
+  const person = participantId ? {id:participantId} : {name:readText(form,'name','Имя участника'),email:readEmail(field(form,'email'))};
+  const limit = participantId ? 0 : consultationLimit(form);
+  return transaction(async connection => {
+    // All enrollment paths lock groups before the account. Order overlapping batches by group ID.
+    const {rows:groups} = await connection.query<{id:string}>(
+      "SELECT id FROM groups WHERE id=ANY($1::uuid[]) AND status='active' ORDER BY id FOR UPDATE", [groupIds],
+    );
+    if (groups.length !== groupIds.length) throw new FieldError('Одна из выбранных групп больше недоступна. Проверьте список.', 'group_id');
+    const studentId = await lockEnrollmentStudent(connection,person);
+    let added = 0;
+    for (const group of groups) {
+      if ((await grantGroupMembership(connection,group.id,studentId,limit)).added) added++;
+    }
+    return {studentId,groupIds,added};
+  });
+}
+
+async function lockEnrollmentStudent(connection: PoolClient, person: {id:string} | {name:string;email:string}) {
+  if ('id' in person) {
+    const {rows:[student]} = await connection.query<{id:string}>(
+      `SELECT id FROM "user" WHERE id=$1 AND role='student' FOR UPDATE`, [person.id],
+    );
+    if (!student) throw new FieldError('Участник больше недоступен.');
+    return student.id;
+  }
   await connection.query(
-    `INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING`, [randomUUID(),name,email],
+    `INSERT INTO "user" (id,name,email) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING`, [randomUUID(),person.name,person.email],
   );
   const { rows: [user] } = await connection.query<{ id: string; role: string }>(
-    'SELECT id,role FROM "user" WHERE email=$1 FOR UPDATE', [email],
+    'SELECT id,role FROM "user" WHERE email=$1 FOR UPDATE', [person.email],
   );
+  if (!user) throw new FieldError('Не удалось найти участника. Повторите добавление.', 'email');
   if (user.role !== 'student') throw new FieldError('Этот email используется сотрудником.', 'email');
+  return user.id;
+}
+
+async function grantGroupMembership(connection: PoolClient, groupId: string, studentId: string, limit: number) {
   const { rows: [membership] } = await connection.query<{ grant_id: string }>(
     `INSERT INTO group_memberships (group_id,user_id,consultation_limit) VALUES ($1,$2,$3)
      ON CONFLICT (group_id,user_id) DO UPDATE SET revoked_at=NULL,grant_id=gen_random_uuid(),added_at=now(),consultation_limit=EXCLUDED.consultation_limit
-     WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,user.id,limit],
+     WHERE group_memberships.revoked_at IS NOT NULL RETURNING grant_id`, [groupId,studentId,limit],
   );
-  if (!membership) return {studentId:user.id,added:false as const};
+  if (!membership) return {studentId,added:false as const};
   const { rows: assignments } = await connection.query<{ id: string }>(
     `SELECT a.id FROM course_assignments a JOIN courses c ON c.id=a.course_id
      WHERE a.group_id=$1 AND a.status='active' AND c.status='published' ORDER BY a.created_at,a.id`, [groupId],
   );
-  for (const assignment of assignments) await enqueueAccess(connection,user.id,assignment.id,membership.grant_id);
-  return {studentId:user.id,added:true as const,courseAvailable:assignments.length>0};
+  for (const assignment of assignments) await enqueueAccess(connection,studentId,assignment.id,membership.grant_id);
+  return {studentId,added:true as const,courseAvailable:assignments.length>0};
 }
 
 export async function revokeMember(groupId: string, userId: string) {

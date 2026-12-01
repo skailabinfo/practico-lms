@@ -2,10 +2,12 @@
 import { ArrowLeft, BookOpen, CalendarDays, CheckCheck, Mail, ShieldCheck } from 'lucide-react';
 import Shell from '@/layouts/Shell.astro';
 import DeleteLink from '@/components/DeleteLink.astro';
+import GroupActionPanel from '@/components/GroupActionPanel.astro';
+import EnrollmentGroupPicker from '@/components/EnrollmentGroupPicker.astro';
 import Progress from '@/components/Progress.astro';
 import ConsultationAllowance from '@/components/ConsultationAllowance.astro';
 import Notice from '@/components/Notice.astro';
-import { changeConsultationLimit, resendInvite, revokeMember } from '@/server/admin.ts';
+import { addParticipantToGroups, changeConsultationLimit, resendInvite, revokeMember } from '@/server/admin.ts';
 import { accessLabel, deliveryLabels, getParticipant, groupMembers, participantLearning } from '@/server/participants.ts';
 import { bookingStatus } from '@/server/consultations.ts';
 import { displayDate } from '@/server/display.ts';
@@ -16,7 +18,7 @@ const userId=Astro.params.userId;
 if (!isUuid(userId)) return inaccessible();
 const profile=await getParticipant(userId);
 if (!profile) return inaccessible();
-const {person,groups}=profile;
+const {person,groups,availableGroups}=profile;
 const fromGroup=Astro.url.searchParams.has('group');
 const directoryFilter=Astro.url.searchParams.get('directory') ?? '';
 if (directoryFilter && directoryFilter !== 'none' && !isUuid(directoryFilter)) return inaccessible();
@@ -33,14 +35,21 @@ const path=group ? groupPath(group.id) : base;
 const backParams = new URLSearchParams({member:userId});
 if (!fromGroup && directoryFilter) backParams.set('group',directoryFilter);
 const back=(fromGroup && group ? '/admin/groups/'+group.id : '/admin/groups/participants')+'?'+backParams+'#member-'+userId;
-const messages:Record<string,string>={allowance:'Количество консультаций сохранено.',resend:'Письмо с доступом поставлено в очередь.',revoke:'Доступ участника отозван.'};
+const messages:Record<string,string>={allowance:'Количество консультаций сохранено.',resend:'Письмо с доступом поставлено в очередь.',revoke:'Доступ участника отозван.',
+  groups:'Участник добавлен в выбранные группы.',existing:'Участник уже состоит во всех выбранных группах.'};
 let issue:FormIssue|undefined;
 let form=new FormData();
 if (Astro.request.method==='POST') {
-  if (!editable || !group) return inaccessible();
   form=await Astro.request.formData();
   const action=field(form,'action');
   const result=await runForm(async()=>{
+    if (action === 'add-groups') {
+      const {groupIds,added} = await addParticipantToGroups(form,userId);
+      const next = new URLSearchParams({[key]:editable && group ? group.id : groupIds[0],saved:added ? 'groups' : 'existing'});
+      if (directoryFilter && directoryFilter !== 'none') next.set('directory',directoryFilter);
+      return seeOther(base+'?'+next);
+    }
+    if (!editable || !group) return inaccessible();
     switch (action) {
       case 'allowance': await changeConsultationLimit(group.id,userId,form); break;
       case 'resend': await resendInvite(group.id,userId); break;
@@ -55,6 +64,7 @@ if (Astro.request.method==='POST') {
 const {courses,attempts,visits}=group ? await participantLearning(group.id,userId) : {courses:[],attempts:[],visits:[]};
 const saved=Astro.url.searchParams.get('saved') ?? '';
 const latest=attempts[0];
+const addingGroups=field(form,'action') === 'add-groups';
 ---
 <Shell title={person.name}>
   <div class="container page participant-page">
@@ -63,16 +73,25 @@ const latest=attempts[0];
       <h1>{person.name}</h1><p>{person.email}</p>
     </header>
     <div class="stack">
-      <Notice message={issue?.message} error />
+      <Notice message={!addingGroups ? issue?.message : undefined} error />
       <Notice message={Object.hasOwn(messages,saved)?messages[saved]:undefined} />
-      {group && member ? <>
-        <div class="participant-context">
-          <span>Группа</span>
-          {groups.length>1 ? <nav aria-label="Группы участника">{groups.map(item=>
-            <a href={groupPath(item.id)} aria-current={item.id===group.id?'page':undefined}>{item.name}</a>)}</nav>
-            : <a href={'/admin/groups/'+group.id}>{group.name}</a>}
-          {group.status==='archived' && <span class="status">В архиве</span>}
-        </div>
+      <GroupActionPanel id="add-groups" title="Группы участника"
+        actionLabel={availableGroups.length ? 'Добавить в группы' : undefined} submitLabel="Зачислить" issue={addingGroups ? issue : undefined}>
+        <Fragment slot="fields">
+          <input type="hidden" name="action" value="add-groups" />
+          <EnrollmentGroupPicker groups={availableGroups} checked={form.getAll('group_id')} issue={issue} />
+          <p class="hint">При открытом доступе к курсу участник получит письмо. Лимит консультаций для каждой новой группы можно задать после зачисления.</p>
+        </Fragment>
+        {group && <div class="participant-context">
+          <nav aria-label="Группы участника">{groups.map(item=>
+            <a href={groups.length===1 ? '/admin/groups/'+item.id : groupPath(item.id)} aria-current={groups.length>1 && item.id===group.id?'page':undefined}>
+              {item.name}{item.status === 'archived' ? ' · В архиве' : item.revoked_at ? ' · Доступ отозван' : ''}
+            </a>)}</nav>
+        </div>}
+        {!group && <p class="muted">Участник пока не добавлен ни в одну группу.</p>}
+        {!availableGroups.length && <p class="hint">{groups.some(item=>item.status==='active') ? 'Участник состоит во всех активных группах.' : 'Для зачисления нужна активная группа.'} <a href="/admin/groups?form=create-group">Создать группу</a></p>}
+      </GroupActionPanel>
+      {group && member && <>
         <div class="grid-main">
           <div class="stack">
             <section class="panel stack">
@@ -118,7 +137,7 @@ const latest=attempts[0];
             </section>
           </aside>
         </div>
-      </> : <p class="empty panel">Участник пока не добавлен ни в одну группу.</p>}
+      </>}
       <footer class="participant-footer"><DeleteLink kind="participant" id={userId} /></footer>
     </div>
   </div>

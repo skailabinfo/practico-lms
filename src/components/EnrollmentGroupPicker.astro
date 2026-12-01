@@ -1,0 +1,20 @@
+---
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props {
+  groups: {id:string; name:string; revoked_at?:Date|null}[];
+  checked: ReturnType<FormData['getAll']>;
+  issue?: FormIssue;
+}
+const {groups,checked,issue} = Astro.props;
+const invalid = issue?.field === 'group_id';
+---
+<fieldset class="enrollment-picker" aria-invalid={invalid || undefined} aria-describedby={invalid ? 'form-error' : undefined}>
+  <legend>Выберите одну или несколько групп</legend>
+  <div class="enrollment-options">
+    {groups.map(g => <label class="option">
+      <input type="checkbox" name="group_id" value={g.id} checked={checked.includes(g.id)} />
+      <span>{g.name}{g.revoked_at && <small>Доступ был отозван. Выбор восстановит его.</small>}</span>
+    </label>)}
+  </div>
+</fieldset>
