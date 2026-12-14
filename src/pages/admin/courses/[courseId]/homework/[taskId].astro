@@ -1,0 +1,55 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import HomeworkLessonField from '@/components/HomeworkLessonField.astro';
+import { db } from '@/server/db.ts';
+import { courseHomework, homeworkLessons, saveCourseHomework } from '@/server/homework.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const {courseId,taskId} = Astro.params;
+if (!isUuid(courseId) || !isUuid(taskId) || (Astro.locals.user?.role !== 'admin' && Astro.locals.managedCourseId!==courseId)) return inaccessible();
+const base = '/admin/courses/'+courseId+'/homework';
+const path = base+'/'+taskId;
+const program='/admin/courses/'+courseId;
+const fromProgram=Astro.url.searchParams.get('from')==='program';
+const [{rows:[course]},[task],lessons] = await Promise.all([
+  db.query<{title:string}>("SELECT title FROM courses WHERE id=$1 AND status<>'archived'",[courseId]),
+  courseHomework(courseId,taskId),
+  homeworkLessons(courseId,true),
+]);
+if (!course || !task) return inaccessible();
+
+let issue: FormIssue | undefined;
+let form: FormData|undefined;
+if (Astro.request.method === 'POST') {
+  const input = form = await Astro.request.formData();
+  const result = await runForm(async () => {
+    const saved = await saveCourseHomework(courseId,input,taskId,Astro.locals.user!);
+    return saved ? seeOther(fromProgram ? program+'?saved=homework#item-homework-'+taskId : path+'?saved=updated') : inaccessible();
+  },error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const state = Astro.url.searchParams.get('saved');
+---
+<Shell title={task.title}>
+  <div class="container page">
+    <a class="crumb" href={fromProgram ? program+'#item-homework-'+taskId : base}><ArrowLeft size={16} aria-hidden="true" /> {fromProgram?'Программа курса':'Домашние задания'}</a>
+    <header class="page-heading">
+      <h1>{task.title}</h1>
+      <p>{course.title} · {task.group_name ?? 'Все группы с доступом к заданиям'}</p>
+    </header>
+    <form class="panel reading form" method="post">
+      <Notice message={issue?.message} error />
+      <Notice message={!issue && state ? 'Задание сохранено.' : undefined} />
+      <input type="hidden" name="revision" value={form ? field(form,'revision') : task.revision} />
+      <Field name="title" label="Название задания" value={form ? field(form,'title') : task.title} max={160} required issue={issue} />
+      <Field name="instructions" label="Условие задания" value={form ? field(form,'instructions') : task.instructions} rows={7} max={16000} required issue={issue} />
+      <HomeworkLessonField {lessons} value={form ? field(form,'lesson_id') : task.lesson_id} />
+      <button class="button" type="submit">Сохранить изменения</button>
+    </form>
+  </div>
+</Shell>

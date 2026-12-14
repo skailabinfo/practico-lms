@@ -1,0 +1,27 @@
+---
+import { ArrowLeft, ChevronRight } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import { db } from '@/server/db.ts';
+import { teachingOptions } from '@/server/teaching.ts';
+import { inaccessible } from '@/server/http.ts';
+import { isUuid } from '@/server/validation.ts';
+
+const {courseId} = Astro.params;
+if (!isUuid(courseId) || (Astro.locals.user?.role !== 'admin' && Astro.locals.managedCourseId!==courseId)) return inaccessible();
+const {rows:[course]} = await db.query<{title:string}>('SELECT title FROM courses WHERE id=$1',[courseId]);
+if (!course) return inaccessible();
+const options = await teachingOptions(undefined,courseId);
+---
+<Shell title="Тесты курса">
+  <div class="container page">
+    <a class="crumb" href={'/admin/courses/'+courseId}><ArrowLeft size={16} aria-hidden="true"/> Программа курса</a>
+    <header class="page-heading"><h1>Тесты по группам</h1><p>{course.title}</p></header>
+    <section class="panel reading">
+      {options.length ? <ul class="list">
+        {options.map(assignment => <li><a class="course-choice" href={'/manage-tests/'+assignment.id}>
+          <span><strong>{assignment.group_name}</strong></span><ChevronRight size={16} aria-hidden="true"/>
+        </a></li>)}
+      </ul> : <p class="muted">Опубликуйте курс и откройте к нему доступ для группы.</p>}
+    </section>
+  </div>
+</Shell>

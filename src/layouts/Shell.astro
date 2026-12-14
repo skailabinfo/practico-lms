@@ -1,0 +1,105 @@
+---
+import '@fontsource-variable/manrope';
+import '@/styles/global.css';
+import '@/styles/learning.css';
+import '@/styles/interactions.css';
+import '@/styles/admin.css';
+import '@/styles/homework.css';
+import '@/styles/assessments.css';
+import '@/styles/surfaces.css';
+import { getPlatformAppearance, type CourseAppearance } from '@/server/appearance.ts';
+import { assetUrl, brandArtwork, brandLogo, coverVariables, layoutVariables, paletteVariables, resolveCourseTheme,
+  themeArea, themeVariants, type ThemeMode } from '@/lib/appearance.ts';
+import { ClipboardCheck, BookOpen, CalendarDays, GraduationCap, Mail, MessageSquareText, Users, CircleUserRound, KeyRound, Plug, KeySquare, Settings2 } from 'lucide-react';
+import Workspace from './Workspace.astro';
+import { managedCourses } from '@/server/course-settings.ts';
+import { homeFor, isStaff } from '@/server/auth.ts';
+
+interface Props { title: string; access?: boolean; courseAppearance?: CourseAppearance }
+const { title, access = false, courseAppearance } = Astro.props;
+const user = Astro.locals.user;
+const admin = user?.role === 'admin';
+const staff = isStaff(user);
+const home = homeFor(user);
+const pathname = Astro.url.pathname;
+const workspace = Astro.slots.has('workspace');
+const platform = Astro.locals.appearance ??= await getPlatformAppearance();
+const theme = courseAppearance ? resolveCourseTheme(platform.theme,courseAppearance.theme) : platform.theme;
+const variants = themeVariants(platform.theme,themeArea(user?.role));
+const preference = Astro.locals.themePreference;
+const mode = preference?.mode ?? variants.defaultMode;
+const variablesFor = (variant:ThemeMode) => paletteVariables((admin ? preference?.[variant] : null) ?? {
+  ...variants[variant],accent:courseAppearance?.theme.accent ?? variants[variant].accent,
+});
+const modeStyles = {light:variablesFor('light'),dark:variablesFor('dark')};
+const coverImage = assetUrl(courseAppearance?.theme.cover ? courseAppearance.image : platform.assets.cover);
+const style = {
+  ...layoutVariables(theme), ...modeStyles[mode], ...coverVariables(theme.cover,coverImage),
+  '--login-image':'url("'+(assetUrl(platform.assets.login) ?? brandArtwork)+'")',
+};
+const logo = assetUrl(platform.assets.logo) ?? brandLogo;
+const icon = assetUrl(platform.assets.favicon);
+
+const teacher = user?.role==='teacher';
+const staffWorkspace = !access && !workspace && (staff || teacher);
+const managedPath='/teacher#managed-courses';
+const hasManagedCourses = teacher && !access && Boolean((Astro.locals.managedCourses ??= await managedCourses(user!.id)).length);
+const navigation = teacher ? [
+  {href:'/teacher',label:'Мои группы',icon:BookOpen},
+  ...(hasManagedCourses ? [{href:managedPath,label:'Управление курсами',icon:Settings2}] : []),
+  {href:'/teacher/schedule',label:'Расписание',icon:CalendarDays},
+  {href:'/manage-tests/reviews',label:'Проверка ответов',icon:ClipboardCheck},
+  {href:'/teacher/feedback',label:'Обратная связь',icon:MessageSquareText},
+  {href:'/teacher/profile',label:'Профиль',icon:CircleUserRound},
+] : [
+  ...(admin ? [{href:'/admin/groups',label:'Группы',icon:Users}] : []),
+  {href:'/admin/courses',label:'Курсы',icon:BookOpen},
+  ...(admin ? [
+    {href:'/admin/team',label:'Команда',icon:GraduationCap},
+    {href:'/admin/mail',label:'Письма',icon:Mail},
+    {href:'/manage-tests/reviews',label:'Проверка ответов',icon:ClipboardCheck},
+    {href:'/admin/feedback',label:'Обратная связь',icon:MessageSquareText},
+  ] : []),
+  {href:'/admin/profile',label:'Профиль',icon:CircleUserRound},
+];
+const currentPath = pathname.replace(/\/$/u,'');
+const deletionParent:Record<string,string> = {lesson:'courses',course:'courses',group:'groups',participant:'groups'};
+const navPath = currentPath==='/manage-tests/reviews' ? currentPath : Astro.locals.managedCourseId ? managedPath : (currentPath.startsWith('/manage-tests/') || currentPath.startsWith('/manage-releases/')) ? (teacher ? '/teacher' : '/admin/courses')
+  : currentPath.startsWith('/admin/delete/') ? '/admin/'+deletionParent[currentPath.split('/')[3]]
+  : currentPath.startsWith('/admin/participants/') ? '/admin/groups'
+  : ['/admin/api-keys','/admin/appearance'].includes(currentPath) ? '/admin/profile' : currentPath;
+const current = navigation.findLast(item=>navPath===item.href || navPath.startsWith(item.href+'/')) ?? navigation[0];
+const profilePath = teacher ? '/teacher/profile' : '/admin/profile';
+
+---
+<!doctype html>
+<html lang="ru" {style} data-theme={mode} data-theme-styles={user ? JSON.stringify(modeStyles) : undefined}
+  data-dark={mode==='dark' ? 'true' : undefined} data-motion={theme.motion ? undefined : 'quiet'} data-login-upload={platform.assets.login ? 'true' : undefined} data-logo-plate={theme.logoPlate ? 'true' : undefined}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} | {theme.name}</title>
+    <meta name="theme-color" content={modeStyles[mode]['--color-nav']} />
+    <link rel="icon" href={icon ?? '/favicon.ico'} sizes={icon ? undefined : '16x16 32x32 48x48 64x64'} />
+  </head>
+  <body class:list={[{'admin-shell': staff && (pathname.startsWith('/admin') || pathname.startsWith('/manage-tests/') || pathname.startsWith('/manage-releases/'))}]}>
+    <a class="skip" href="#main">К содержимому</a>
+    {staffWorkspace ? <Workspace {home} section={current.label} area={teacher ? 'Преподавание' : 'Администрирование'}
+      {logo} brandName={theme.name} defaultBrand={!platform.assets.logo} staff>
+      <nav slot="navigation" class="study-nav" aria-label="Основная навигация" data-admin-nav={admin ? 'true' : undefined}>
+        <ul class="study-destinations">
+          {navigation.map(({href,label,icon:Icon})=><li><a class="study-link" {href}
+            aria-current={current.href===href ? currentPath===href ? 'page' : 'location' : undefined}>
+            <Icon size={19} aria-hidden="true" /><span>{label}</span>
+          </a></li>)}
+        </ul>
+      </nav>
+      <Fragment slot="account">
+        <a href={profilePath}><KeyRound size={16} aria-hidden="true" />Сменить пароль</a>
+        <a href={profilePath+'?tab=integrations'}><Plug size={16} aria-hidden="true" />Интеграции</a>
+        {admin && <a href="/admin/api-keys"><KeySquare size={16} aria-hidden="true" />API-ключи</a>}
+      </Fragment>
+      <slot />
+    </Workspace> : workspace ? <slot name="workspace" /> : <main id="main" tabindex="-1"><slot /></main>}
+  </body>
+</html>

@@ -1,0 +1,36 @@
+---
+import AccessCard from '@/layouts/AccessCard.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { SignInPassword } from '@/components/ui/sign-in';
+import { connectionRequest, submitConnection } from '@/server/oauth-form.ts';
+import { inaccessible, limitAction, runForm, type FormIssue } from '@/server/http.ts';
+import { field, FieldError, readEmail } from '@/server/validation.ts';
+
+const connection = await connectionRequest(Astro.url);
+if (!connection) return inaccessible();
+let issue: FormIssue | undefined;
+let email = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = field(form,'email').slice(0,254);
+  const result = await runForm(async () => {
+    await limitAction('login', Astro.clientAddress, email.trim().toLowerCase());
+    const response = await submitConnection('sign-in/email', Astro.request, {
+      email:readEmail(email), password:field(form,'password'), rememberMe:false, oauth_query:connection.signedQuery,
+    });
+    if (!response) throw new FieldError('Проверьте email и пароль или начните подключение заново.');
+    return response;
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+---
+<AccessCard title="Вход в Practico" description={`Войдите с аккаунтом ${connection.learner ? 'участника' : connection.teacher ? 'преподавателя' : 'редактора или администратора'}, чтобы подключить ${connection.name}.`}>
+  <form method="post" class="form access-form">
+    <Notice message={issue?.message} error />
+    <Field name="email" label="Email" type="email" autocomplete="username" value={email} required />
+    <SignInPassword invalid={Boolean(issue)} client:load />
+    <button class="button access-submit" type="submit">Войти</button>
+  </form>
+</AccessCard>

@@ -1,0 +1,14 @@
+---
+import type { FormIssue } from '@/server/http.ts';
+interface Props { name:string; label:string; value:string; issue?:FormIssue }
+const {name,label,value,issue} = Astro.props;
+const invalid = issue?.field === name;
+---
+<div class="appearance-color field">
+  <label for={name}>{label}</label>
+  <div class="appearance-color-value">
+    <input type="color" id={name} {name} {value} aria-invalid={invalid || undefined}
+      aria-describedby={invalid ? 'form-error' : undefined} />
+    <output for={name}>{value.toUpperCase()}</output>
+  </div>
+</div>

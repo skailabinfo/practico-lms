@@ -1,0 +1,42 @@
+---
+import { Download, Upload } from 'lucide-react';
+import { calendarDay, meetingTime } from '@/server/calendar.ts';
+import { zoneLabel } from '@/server/display.ts';
+import type { importSchedule } from '@/server/meetings.ts';
+interface Props {
+  path:string; base:string; schedule:{id:string;name:string;calendar_timezone:string};
+  preview?:Awaited<ReturnType<typeof importSchedule>>; source:string;
+}
+const {path,base,schedule,preview,source}=Astro.props;
+const zone=schedule.calendar_timezone;
+---
+<section id="meeting-import" class="panel stack meeting-import">
+  <header class="stack-small"><h2>{preview?'Предпросмотр занятий':'Импорт занятий из CSV'}</h2>
+    <p class="hint">Группа {schedule.name} · Часовой пояс · {zoneLabel(zone)}</p></header>
+  {preview ? <>
+    <p>Готово к добавлению · <strong>{preview.added}</strong>{preview.skipped>0 && <> · Уже в расписании или файле · {preview.skipped}</>}</p>
+    <div class="meeting-import-scroll" tabindex="0" role="region" aria-label="Предпросмотр файла">
+      <table><thead><tr><th scope="col">Название занятия</th><th scope="col">Дата</th><th scope="col">Время</th><th scope="col">Ссылка</th>
+        {preview.skipped>0 && <th scope="col">Добавление</th>}</tr></thead><tbody>{preview.rows.map(row=><tr>
+          <th scope="row">{row.title}</th><td>{calendarDay(row.start,zone)}</td><td>{meetingTime(row.start,row.end,zone)}</td>
+          <td>{row.url ? <a href={row.url} rel="noopener noreferrer" target="_blank">{row.url.slice('https://'.length)}</a> : 'Без ссылки'}</td>
+          {preview.skipped>0 && <td>{row.duplicate?'Пропустим повтор':'Будет добавлено'}</td>}</tr>)}</tbody></table>
+    </div>
+    <form method="post" action={path+'#meeting-import'} class="actions">
+      <input type="hidden" name="assignment_id" value={schedule.id}/><input type="hidden" name="calendar_timezone" value={zone}/>
+      <input type="hidden" name="csv_source" value={source}/>
+      {preview.added>0 && <button class="button" type="submit" name="action" value="import-meetings">Добавить в расписание · {preview.added}</button>}
+      <a class="button quiet" href={base+'&import=meetings#meeting-import'}>Выбрать другой файл</a>
+      <a class="crumb" href={base}>К расписанию</a>
+    </form>
+  </> : <form method="post" action={path+'#meeting-import'} enctype="multipart/form-data" class="form">
+    <input type="hidden" name="assignment_id" value={schedule.id}/><input type="hidden" name="calendar_timezone" value={zone}/>
+    <div class="field"><label for="meeting-csv-file">Файл с расписанием</label>
+      <input type="file" id="meeting-csv-file" name="meeting_file" accept=".csv,text/csv" required aria-describedby="meeting-csv-hint"/>
+      <p id="meeting-csv-hint" class="hint">CSV в UTF-8, до 500 КБ. Одна строка на занятие. Укажите название, дату, время начала и ссылку для подключения. Окончание можно оставить пустым для занятия на 60 минут.</p>
+      <a class="crumb" href={base+'&template=meetings'} download><Download size={16} aria-hidden="true"/>Скачать образец CSV</a>
+    </div>
+    <div class="actions"><button class="button" name="action" value="preview-meetings"><Upload size={16} aria-hidden="true"/>Предпросмотр</button>
+      <a class="button quiet" href={base}>Отмена</a></div>
+  </form>}
+</section>

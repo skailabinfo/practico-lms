@@ -1,0 +1,55 @@
+---
+import { ArrowLeft, Clock3 } from 'lucide-react';
+import AvailabilityForm from '@/components/AvailabilityForm.astro';
+import ConsultationSchedule from '@/components/ConsultationSchedule.astro';
+import Notice from '@/components/Notice.astro';
+import TeacherCourseNav from '@/components/TeacherCourseNav.astro';
+import Shell from '@/layouts/Shell.astro';
+import { availabilityPreview, managedSlots, slotNotice, writeSlot } from '@/server/consultations.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { zoneLabel } from '@/server/display.ts';
+import { teachingCourse } from '@/server/teaching.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.assignmentId;
+if (!isUuid(id)) return inaccessible();
+const teacherId = Astro.locals.user!.id;
+const course = await teachingCourse(teacherId,id);
+if (!course) return inaccessible();
+const path = '/teacher/'+id+'/consultations';
+let form:FormData|undefined;
+let issue:FormIssue|undefined;
+let action = '';
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const input = form;
+  if (field(input,'assignment_id') !== id) return inaccessible();
+  action = field(input,'action');
+  if (action === 'preview-availability') return availabilityPreview(teacherId,input,course.calendar_timezone);
+  if (!['add-availability','close-slot','cancel-slot-booking'].includes(action)) return inaccessible();
+  const response = await runForm(async()=>{
+    const count = await writeSlot(teacherId,course.group_id,input,id,course.calendar_timezone);
+    return count === false ? inaccessible() : seeOther(path+'?saved='+action+(count ? '&count='+count : ''));
+  }, error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status=400;
+}
+const editing = action === 'add-availability' || Astro.url.searchParams.get('new') === 'availability';
+const slots = editing ? [] : await managedSlots(course.group_id,teacherId);
+const saved = slotNotice(Astro.url.searchParams.get('saved'),Number(Astro.url.searchParams.get('count')));
+---
+<Shell title={`Консультации · ${course.group_name}`}>
+  <div class="container page calendar-admin">
+    <a class="crumb" href="/teacher"><ArrowLeft size={16} aria-hidden="true" /> Мои группы</a>
+    <header class="page-heading"><h1>{course.group_name}</h1><p>{course.title}</p></header>
+    <TeacherCourseNav assignment={id} homeworkEnabled={course.homework_enabled} active="consultations" />
+    <div class="stack">
+      <p class="hint schedule-zone"><Clock3 size={15} aria-hidden="true" />Часовой пояс · {zoneLabel(course.calendar_timezone)}</p>
+      {editing ? <AvailabilityForm {path} timeZone={course.calendar_timezone} assignment={id} back={path} {form} {issue} withZoom /> : <>
+        <Notice message={issue?.message} error />
+        <Notice message={saved} />
+        <ConsultationSchedule {path} timeZone={course.calendar_timezone} assignment={id} scheduleUrl={path} {slots} />
+      </>}
+    </div>
+  </div>
+</Shell>

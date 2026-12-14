@@ -1,0 +1,21 @@
+---
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { courseCalendarPath, type calendarMonth, type CalendarView } from '@/server/calendar.ts';
+
+interface Props {
+  assignmentId: string;
+  month: ReturnType<typeof calendarMonth>;
+  currentMonth: string;
+  view: CalendarView;
+}
+const { assignmentId, month, currentMonth, view } = Astro.props;
+const monthUrl = (value: string) => courseCalendarPath(assignmentId,value,{view});
+---
+<div class="toolbar month-header">
+  <h2 id="month-title">{month.label}</h2>
+  <nav class="actions" aria-label="Месяцы">
+    {month.month !== currentMonth && <a class="crumb" href={monthUrl(currentMonth)}>Текущий месяц</a>}
+    <a class="icon-button" href={monthUrl(month.previous)} aria-label="Предыдущий месяц"><ChevronLeft size={21} aria-hidden="true" /></a>
+    <a class="icon-button" href={monthUrl(month.next)} aria-label="Следующий месяц"><ChevronRight size={21} aria-hidden="true" /></a>
+  </nav>
+</div>

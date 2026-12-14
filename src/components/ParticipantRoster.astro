@@ -1,0 +1,40 @@
+---
+import { Search } from 'lucide-react';
+interface Props {
+  count: number; query?: string; groups?: {id:string;name:string}[]; selectedGroup?: string;
+}
+const {count, query = '', groups, selectedGroup = ''} = Astro.props;
+---
+<div class="participant-roster" data-roster>
+  {(groups || count>1 || query) && <form class="roster-filters" action={Astro.url.pathname} method="get" role="search">
+    <label class="roster-search"><Search size={16} aria-hidden="true" />
+      <span class="sr-only">Поиск участников по имени или email</span>
+      <input type="search" name="q" maxlength="160" value={query} placeholder="Найти по имени или email" />
+    </label>
+    {groups && <label class="roster-group-filter"><span class="sr-only">Фильтр по группе</span>
+      <select name="group">
+        <option value="">Все группы</option>
+        {groups.map(g => <option value={g.id} selected={selectedGroup === g.id}>{g.name}</option>)}
+        <option value="none" selected={selectedGroup === 'none'}>Без активной группы</option>
+      </select>
+    </label>}
+    <button class="button quiet" type="submit">Найти</button>
+  </form>}
+  {count > 0 ? <>
+    <ul class="directory-list" aria-label="Список участников"><slot /></ul>
+    <p role="status" class="empty roster-no-matches">По вашему запросу никого не найдено.</p>
+  </> : <p class="empty">{selectedGroup ? 'В этой выборке пока нет участников.' : 'Участников пока нет.'}</p>}
+</div>
+<script>
+  for (const roster of document.querySelectorAll<HTMLElement>('[data-roster]')) {
+    const form=roster.querySelector<HTMLFormElement>('.roster-filters');
+    const input=form?.querySelector<HTMLInputElement>('[type=search]');
+    if (!form || !input) continue;
+    const rows=Array.from(roster.querySelectorAll<HTMLElement>('[data-participant]'));
+    input.addEventListener('input',()=>{
+      const query=input.value.trim().toLocaleLowerCase('ru');
+      for (const row of rows) row.hidden=!row.dataset.participant?.toLocaleLowerCase('ru').includes(query);
+    });
+    form.querySelector('select')?.addEventListener('change',()=>form.requestSubmit());
+  }
+</script>

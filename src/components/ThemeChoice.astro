@@ -1,0 +1,20 @@
+---
+import { BookOpen, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react';
+import { themeModeLabels } from '@/lib/appearance.ts';
+
+interface Props { name:string; value:string; label:string; options?:Record<string,string>; hideLabel?:boolean }
+const {name,value,label,options=themeModeLabels,hideLabel=false} = Astro.props;
+const icons = {student:BookOpen,staff:LayoutGrid,default:Monitor,light:Sun,dark:Moon};
+---
+<fieldset class="theme-choice-group">
+  <legend class:list={['theme-choice-label',{'sr-only':hideLabel}]}>{label}</legend>
+  <div class="theme-choices">
+    {Object.entries(options).map(([key,text])=>{
+      const Icon = icons[key as keyof typeof icons];
+      return <label class="theme-choice">
+        <input type="radio" {name} value={key} checked={key===value} />
+        {Icon && <Icon size={16} aria-hidden="true" />}<span>{text}</span>
+      </label>;
+    })}
+  </div>
+</fieldset>

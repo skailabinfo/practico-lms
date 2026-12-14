@@ -1,0 +1,33 @@
+---
+import { Copy } from 'lucide-react';
+interface Props { id:string; group:string; compact?:boolean }
+const { id, group, compact } = Astro.props;
+---
+<button type="button" class:list={['group-id-copy',{compact}]} data-copy-group={id}
+  aria-label={'Копировать ID группы «'+group+'»'} title="Копировать ID группы" hidden>
+  <Copy size={15} aria-hidden="true" />{!compact && <span>Копировать ID</span>}
+</button>
+<span class="sr-only" role="status" data-copy-status></span>
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-group]')) {
+    const status = button.nextElementSibling;
+    button.hidden = false;
+    button.addEventListener('click',async () => {
+      if (!status) return;
+      try {
+        await navigator.clipboard.writeText(button.dataset.copyGroup!);
+        status.textContent = 'ID скопирован';
+      } catch {
+        const code = button.closest('[data-group-identity]')?.querySelector('code');
+        if (!code) return;
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        status.textContent = 'ID выделен. Скопируйте его через меню браузера.';
+      }
+      status.classList.remove('sr-only');
+    });
+  }
+</script>

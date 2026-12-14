@@ -1,0 +1,332 @@
+---
+import { ArrowDown, ChevronRight, Eye, Menu, Image, MousePointer2, Palette, Save, Settings2 } from 'lucide-react';
+import AppearanceColor from './AppearanceColor.astro';
+import AppearanceImage from './AppearanceImage.astro';
+import PaletteFields from './PaletteFields.astro';
+import StudentAppearanceFields from './StudentAppearanceFields.astro';
+import ThemeChoice from './ThemeChoice.astro';
+import { studentMenuIcons } from './student-menu-icons.ts';
+import { menuKeys, menuPreviewItems } from '@/lib/student-appearance.ts';
+import Field from './Field.astro';
+import Notice from './Notice.astro';
+import { appearanceRanges, assetUrl, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, isDark, isThemeMode,
+  paletteLabels, palettePrefix, resolveCourseTheme, themeAreaLabels, themeAreas, themeModeLabels, themeModes, themeVariables, themeVariants } from '@/lib/appearance.ts';
+import type { CourseAppearance, PlatformAppearance } from '@/server/appearance.ts';
+import type { FormIssue } from '@/server/http.ts';
+import '@/styles/appearance.css';
+
+interface Props { platform:PlatformAppearance; course?:CourseAppearance; courseTitle?:string; issue?:FormIssue; saved:boolean; path:string }
+const {platform,course,courseTitle,issue,saved,path} = Astro.props;
+const variants = {student:themeVariants(platform.theme,'student'),staff:themeVariants(platform.theme,'staff')};
+const selectedArea = course ? 'student' : themeAreas.find(area=>issue?.field?.startsWith('color_'+area+'_'))
+  ?? (Astro.url.searchParams.get('area')==='staff' ? 'staff' : 'student');
+const requestedMode = Astro.url.searchParams.get('mode');
+const selectedMode = themeModes.find(mode=>issue?.field?.startsWith(palettePrefix(selectedArea,mode)+'_'))
+  ?? (isThemeMode(requestedMode) ? requestedMode : variants[selectedArea].defaultMode);
+const base = {...platform.theme,palette:variants[selectedArea][selectedMode]};
+const current = course ? resolveCourseTheme(base,course.theme) : base;
+const cover = current.cover;
+const coverAsset = course ? course.image : platform.assets.cover;
+const coverUrl = assetUrl(course?.theme.cover ? course.image : platform.assets.cover);
+const logo = assetUrl(platform.assets.logo) ?? brandLogo;
+const login = assetUrl(platform.assets.login);
+const dimensions = { radius:['Скругление','px'],fontSize:['Размер текста','px'],width:['Ширина страницы','px'],sidebar:['Ширина меню','px'] } as const;
+const sizes = Object.keys(dimensions) as (keyof typeof dimensions)[];
+const menuPreview = menuPreviewItems(current.navigation);
+const initialCurrent = menuPreview.find(item=>item.id==='program')?.id ?? menuPreview[0]?.id;
+const sampleTitle = courseTitle ?? 'ИИ в рабочих процессах';
+const previewStyle = { ...themeVariables(current), ...coverVariables(cover,coverUrl), '--preview-login-image':'url("'+(login ?? brandArtwork)+'")', '--preview-login-blend':login ? 'normal' : 'luminosity' };
+---
+<form method="post" action={path} enctype="multipart/form-data" class="appearance-layout" data-appearance-form
+  data-platform={JSON.stringify(platform.theme)} data-course={course ? 'true' : undefined}
+  data-platform-cover={assetUrl(platform.assets.cover)} data-logo={logo} data-login={login}>
+  <input type="hidden" name="revision" value={course ? course.revision : platform.revision} />
+  <a class="crumb appearance-jump" href="#appearance-preview"><ArrowDown size={15} aria-hidden="true" /> К предпросмотру</a>
+  <div class="appearance-controls stack">
+    <Notice message={issue?.message} error />
+    {issue?.field === 'revision' && <a class="crumb" href={path}>Загрузить актуальные настройки</a>}
+    {course ? <section class="panel appearance-card stack" aria-labelledby="appearance-palette">
+      <div class="panel-header"><span class="appearance-symbol"><Palette size={20} aria-hidden="true" /></span><h2 id="appearance-palette">Цвет курса</h2></div>
+      <ThemeChoice name="edit_mode" value={selectedMode} label="Тема предпросмотра" />
+      <label class="appearance-toggle"><input type="checkbox" name="own_accent" checked={Boolean(course.theme.accent)} /> Свой акцент для курса</label>
+      <div class="appearance-dependent" data-dependent="own_accent">
+        <AppearanceColor name="color_accent" label={paletteLabels.accent} value={current.palette.accent} {issue} />
+      </div>
+    </section> : <>
+      <section class="panel appearance-card palette-editor stack" aria-labelledby="appearance-palette">
+        <div class="panel-header"><span class="appearance-symbol"><Palette size={20} aria-hidden="true" /></span><h2 id="appearance-palette">Светлая и темная темы</h2></div>
+        <ThemeChoice name="edit_area" value={selectedArea} label="Кабинет" options={themeAreaLabels} hideLabel />
+        {themeAreas.map(area=><div class="field theme-default" data-theme-area={area}>
+          <label for={'default_'+area}>Тема по умолчанию</label>
+          <select id={'default_'+area} name={'default_'+area}>
+            {themeModes.map(mode=><option value={mode} selected={mode===variants[area].defaultMode}>{themeModeLabels[mode]}</option>)}
+          </select>
+        </div>)}
+        <ThemeChoice name="edit_mode" value={selectedMode} label="Редактируемая палитра" />
+        {themeAreas.map(area=>themeModes.map(mode=><div data-theme-area={area} data-theme-mode={mode}>
+          <PaletteFields prefix={palettePrefix(area,mode)} {mode} colors={variants[area][mode]} {issue} />
+        </div>))}
+      </section>
+      <section class="panel appearance-card stack" aria-labelledby="appearance-interface">
+        <div class="panel-header"><span class="appearance-symbol"><Settings2 size={20} aria-hidden="true" /></span><h2 id="appearance-interface">Интерфейс</h2></div>
+        <div class="field">
+          <label for="density">Плотность интерфейса</label>
+          <select id="density" name="density">{Object.entries(densityLabels).map(([value,label])=><option {value} selected={current.density===value}>{label}</option>)}</select>
+        </div>
+        <div class="appearance-dimensions">
+          {sizes.map(name=><div class="field appearance-range">
+            <div><label for={name}>{dimensions[name][0]}</label><output for={name} data-suffix={dimensions[name][1]}>{current[name]} {dimensions[name][1]}</output></div>
+            <input type="range" id={name} {name} value={current[name]} {...appearanceRanges[name]} />
+          </div>)}
+        </div>
+        <label class="appearance-toggle"><input type="checkbox" name="motion" checked={current.motion} /> Плавные переходы и анимации</label>
+      </section>
+      <section class="panel appearance-card stack" aria-labelledby="appearance-brand">
+        <div class="panel-header"><span class="appearance-symbol"><Image size={20} aria-hidden="true" /></span><h2 id="appearance-brand">Логотип и вход</h2></div>
+        <Field name="name" label="Название кабинета" value={current.name} max={64} required {issue} />
+        <AppearanceImage slotName="logo" asset={platform.assets.logo} {issue} />
+        <label class="appearance-toggle"><input type="checkbox" name="logo_plate" checked={current.logoPlate} /> Светлая плашка под логотипом в темной теме</label>
+        <AppearanceImage slotName="favicon" asset={platform.assets.favicon} {issue} />
+        <label class="appearance-toggle"><input type="checkbox" name="show_login_art" checked={current.showLoginArt} /> Показывать изображение на входе</label>
+        <div class="appearance-dependent" data-dependent="show_login_art">
+          <AppearanceImage slotName="login" asset={platform.assets.login} {issue} />
+        </div>
+      </section>
+    </>}
+    <StudentAppearanceFields navigation={current.navigation} home={current.studentHome} course={Boolean(course)}
+      ownNavigation={Boolean(course?.theme.navigation)} ownHome={Boolean(course?.theme.studentHome)} />
+    <section class="panel appearance-card stack" aria-labelledby="appearance-cover">
+      <div class="panel-header"><span class="appearance-symbol"><Image size={20} aria-hidden="true" /></span><h2 id="appearance-cover">{course ? 'Обложка курса' : 'Обложка по умолчанию'}</h2></div>
+      {course ? <label class="appearance-toggle"><input type="checkbox" name="own_cover" checked={Boolean(course.theme.cover)} /> Своя обложка для курса</label>
+        : <p class="hint">Для курсов, у которых нет своей обложки.</p>}
+      <div class="stack appearance-dependent" data-dependent={course ? 'own_cover' : undefined}>
+        <div class="field">
+          <label for="cover_mode">Вид обложки</label>
+          <select name="cover_mode" id="cover_mode">{Object.entries(coverModes).map(([value,label])=><option {value} selected={value===cover.mode}>{label}</option>)}</select>
+        </div>
+        <div class="appearance-cover-colors">
+          <AppearanceColor name="cover_color" label="Цвет обложки" value={cover.color} {issue} />
+          <div class="field" data-cover-art>
+            <label for="cover_position">Положение рисунка</label>
+            <select id="cover_position" name="cover_position">{Object.entries(coverPositions).map(([value,label])=><option {value} selected={value===cover.position}>{label}</option>)}</select>
+          </div>
+        </div>
+        <div class="field appearance-range" data-cover-art>
+          <div><label for="cover_shade">Тонировка рисунка</label><output for="cover_shade" data-suffix="%">{cover.shade} %</output></div>
+          <input type="range" id="cover_shade" name="cover_shade" value={cover.shade} {...appearanceRanges.shade} />
+        </div>
+        <div data-custom-cover>
+          <AppearanceImage slotName="cover" asset={coverAsset} {issue} />
+        </div>
+      </div>
+    </section>
+  </div>
+  <aside class="appearance-sidebar stack" aria-labelledby="appearance-preview">
+    <section class="panel appearance-preview-panel">
+      <div class="appearance-preview-heading">
+        <div class="panel-header"><Eye size={19} aria-hidden="true" /><h2 id="appearance-preview">Предпросмотр</h2></div>
+        {!course && <div class="appearance-preview-switch" role="group" aria-label="Экран предпросмотра" data-preview-switch hidden={selectedArea==='staff'}>
+          <button type="button" data-preview-screen="program" aria-pressed="true">Кабинет</button>
+          <button type="button" data-preview-screen="login" aria-pressed="false">Вход</button>
+        </div>}
+      </div>
+      <div class="look-preview" style={previewStyle} data-preview data-dark={isDark(current.palette) ? 'true' : undefined} data-logo-plate={current.logoPlate ? 'true' : undefined} aria-hidden="true">
+        <div class="look-program" data-look="program" hidden={selectedArea==='staff'} data-menu-position={current.navigation.position}
+          data-menu-style={current.navigation.style} data-menu-density={current.navigation.density} data-home-layout={current.studentHome.layout}>
+          <div class="look-nav">
+            <img class="brand-image" data-preview-logo data-default-brand={!platform.assets.logo ? 'true' : undefined} src={logo} alt="" />
+            <div class="look-drawer"><Menu size={14} /> Меню</div>
+            <div class="look-menu" data-preview-menu>
+              {[...menuPreview.map(item=>item.id),...menuKeys.filter(id=>!menuPreview.some(item=>item.id===id))].map(id=>{
+                const item = current.navigation.items.find(item=>item.id===id)!;
+                const Icon = current.navigation.showIcons ? studentMenuIcons[item.icon] : null;
+                return <span class:list={{'look-current':id===initialCurrent,'look-nested':id==='homework' && current.navigation.homeworkPlacement==='program'}}
+                  data-preview-menu-item={id} hidden={!menuPreview.some(item=>item.id===id)}>
+                  <span data-preview-icon={current.navigation.showIcons ? item.icon : 'none'}>{Icon && <Icon size={14} />}</span>
+                  <span data-preview-label>{item.label}</span>
+                </span>;
+              })}
+            </div>
+            {Object.entries(studentMenuIcons).map(([key,Icon])=><template data-menu-icon={key}>{Icon && <Icon size={14} />}</template>)}
+          </div>
+          <div class="look-workspace">
+            <div class="look-cover">
+              <strong>{sampleTitle}</strong>
+              <small data-home-block="description" hidden={!current.studentHome.description}>Описание курса</small>
+              <div class="look-actions"><span>Продолжить <ChevronRight size={14} /></span>
+                <span data-home-block="calendarLink" hidden={!current.studentHome.calendarLink}>Календарь</span></div>
+            </div>
+            <div class="look-section" data-home-block="progress" hidden={!current.studentHome.progress}>
+              <strong>Мой прогресс</strong>
+              <small>1 из 3 уроков пройден</small>
+              <progress max="3" value="1"></progress>
+            </div>
+            <div class="look-sections">
+              <div class="look-section"><strong>Программа курса</strong></div>
+              <div class="look-section" data-home-block="nextMeeting" hidden={!current.studentHome.nextMeeting}><strong>Ближайшее занятие</strong></div>
+            </div>
+            <div class="look-section" data-home-block="homework" hidden={!current.studentHome.homework}><strong>Домашние задания</strong></div>
+          </div>
+        </div>
+        {!course && <div class="look-login" data-look="login" hidden>
+          <div class="look-login-form">
+            <img class="brand-image" data-preview-logo data-default-brand={!platform.assets.logo ? 'true' : undefined} src={logo} alt="" />
+            <strong>Вход в кабинет</strong>
+            <span class="look-field">Электронная почта</span>
+            <span class="look-field">Пароль</span>
+            <span class="look-password-button">Войти</span>
+          </div>
+          <div class="look-login-art" data-look-login-art hidden={!current.showLoginArt}></div>
+        </div>}
+        {!course && <div class="look-staff" data-look="staff" hidden={selectedArea!=='staff'}>
+          <div class="look-staff-top">
+            <img class="brand-image" data-preview-logo data-default-brand={!platform.assets.logo ? 'true' : undefined} src={logo} alt="" />
+            <span class="look-staff-current">Курсы</span><span>Группы</span>
+          </div>
+          <div class="look-workspace">
+            <div class="look-staff-heading"><strong>Курсы</strong><span>Новый курс</span></div>
+            <div class="look-section"><strong>{sampleTitle}</strong><small>Опубликован</small></div>
+          </div>
+        </div>}
+      </div>
+      <div class="appearance-commit">
+        <Notice message={saved ? 'Оформление сохранено.' : undefined} />
+        <button type="submit" class="button"><Save size={16} aria-hidden="true" /> Сохранить оформление</button>
+        <p class="hint"><MousePointer2 size={14} aria-hidden="true" /> {course ? 'Настройки увидят участники этого курса.' : 'Изменения появятся в кабинетах после сохранения.'}</p>
+      </div>
+    </section>
+  </aside>
+</form>
+<script>
+  import { appearanceRanges, brandArtwork, brandLogo, coverModes, coverPositions, coverVariables, densityLabels, hexPattern, isDark,
+    paletteKeys, palettePrefix, themeVariables, themeVariants, type AppearanceTheme, type CoverSettings, type ThemeMode } from '@/lib/appearance.ts';
+
+  import { homeLabels, menuLabels, menuPreviewItems, type MenuIcon, type MenuKey, type StudentHome, type StudentNavigation } from '@/lib/student-appearance.ts';
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-appearance-form]')) {
+    const base:AppearanceTheme = JSON.parse(form.dataset.platform!);
+    const preview = form.querySelector<HTMLElement>('[data-preview]')!;
+    const course = Boolean(form.dataset.course);
+    const input = (name:string) => form.elements.namedItem(name) as HTMLInputElement | null;
+    const value = (name:string) => input(name)?.value ?? '';
+    const checked = (name:string) => input(name)?.checked ?? false;
+    const imageUrl = (slot:string,fallback?:string) => checked('remove_'+slot) ? undefined :
+      form.querySelector<HTMLImageElement>('[data-image-slot="'+slot+'"] img')?.getAttribute('src') ?? fallback;
+    const readColor = (name:string,initial:string) => hexPattern.test(value(name)) ? value(name) : initial;
+    const readNumber = (name:string,key:keyof typeof appearanceRanges,initial:number) => {
+      const range = appearanceRanges[key];
+      const number = Number(value(name));
+      return value(name) && Number.isInteger(number) && number >= range.min && number <= range.max ? number : initial;
+    };
+    const program = preview.querySelector<HTMLElement>('.look-program')!;
+    const previewMenu = program.querySelector<HTMLElement>('[data-preview-menu]')!;
+    const previewRows = [...previewMenu.querySelectorAll<HTMLElement>('[data-preview-menu-item]')];
+    const iconTemplates = new Map([...program.querySelectorAll<HTMLTemplateElement>('[data-menu-icon]')].map(template=>[template.dataset.menuIcon,template.content]));
+    const homeKeys = Object.keys(homeLabels) as (keyof typeof homeLabels)[];
+    const screenSwitch = form.querySelector<HTMLElement>('[data-preview-switch]');
+    const screens = [...preview.querySelectorAll<HTMLElement>('[data-look]')];
+    let studentScreen = 'program';
+    const updateScreen = () => {
+      const staff = value('edit_area')==='staff';
+      if (screenSwitch) screenSwitch.hidden = staff;
+      for (const screen of screens) screen.hidden = screen.dataset.look !== (staff ? 'staff' : studentScreen);
+    };
+    const updateStudentPreview = () => {
+      const items = [...form.querySelectorAll<HTMLInputElement>('[name=nav_order]')].map(({value:id})=>{
+        const key = id as MenuKey;
+        const label = value('nav_label_'+key).trim() || menuLabels[key];
+        form.querySelector<HTMLElement>('[data-menu-edit="'+id+'"] [data-menu-heading]')!.textContent=label;
+        return {id:key,label,visible:checked('nav_visible_'+key),icon:value('nav_icon_'+key) as MenuIcon};
+      });
+      const nav:StudentNavigation = course && !checked('own_navigation') ? base.navigation : {
+        position:value('nav_position') as StudentNavigation['position'],style:value('nav_style') as StudentNavigation['style'],
+        density:value('nav_density') as StudentNavigation['density'],homeworkPlacement:value('nav_homework') as StudentNavigation['homeworkPlacement'],
+        showIcons:checked('nav_icons'),expandProgram:checked('nav_expand'),items,
+      };
+      program.dataset.menuPosition = nav.position;
+      program.dataset.menuStyle = nav.style;
+      program.dataset.menuDensity = nav.density;
+      const entries = menuPreviewItems(nav);
+      const active = entries.find(item=>item.id==='program') ?? entries[0];
+      for (const row of previewRows) row.hidden = true;
+      for (const item of entries) {
+        const row = previewRows.find(row=>row.dataset.previewMenuItem===item.id)!;
+        const icon = row.querySelector<HTMLElement>('[data-preview-icon]')!;
+        const iconId = nav.showIcons ? item.icon : 'none';
+        if (icon.dataset.previewIcon!==iconId) {
+          icon.replaceChildren(iconTemplates.get(iconId)!.cloneNode(true));
+          icon.dataset.previewIcon=iconId;
+        }
+        row.querySelector<HTMLElement>('[data-preview-label]')!.textContent=item.label;
+        row.classList.toggle('look-current',item===active);
+        row.classList.toggle('look-nested',item.id==='homework' && nav.homeworkPlacement==='program');
+        row.hidden=false;
+        previewMenu.append(row);
+      }
+      const inherit = course && !checked('own_home');
+      program.dataset.homeLayout=inherit ? base.studentHome.layout : value('home_layout') as StudentHome['layout'];
+      for (const key of homeKeys) program.querySelector<HTMLElement>('[data-home-block="'+key+'"]')!.hidden=!(inherit ? base.studentHome[key] : checked('home_'+key));
+    };
+    const update = () => {
+      const localCover = !course || checked('own_cover');
+      const coverMode = value('cover_mode') as CoverSettings['mode'];
+      const position = value('cover_position') as CoverSettings['position'];
+      const mode = Object.hasOwn(coverModes,coverMode) ? coverMode : base.cover.mode;
+      const cover:CoverSettings = localCover ? {
+        mode:checked('remove_cover') && mode==='image' ? 'art' : mode,
+        position:Object.hasOwn(coverPositions,position) ? position : base.cover.position,
+        color:readColor('cover_color',base.cover.color),shade:readNumber('cover_shade','shade',base.cover.shade),
+      } : base.cover;
+      const area = value('edit_area')==='staff' ? 'staff' : 'student';
+      const previewMode = value('edit_mode') as ThemeMode;
+      const palette = {...themeVariants(base,area)[previewMode]};
+      if (course) {
+        if (checked('own_accent')) palette.accent = readColor('color_accent',palette.accent);
+      } else {
+        const prefix = palettePrefix(area,previewMode)+'_';
+        for (const key of paletteKeys) palette[key] = readColor(prefix+key,palette[key]);
+      }
+      const density = value('density') as AppearanceTheme['density'];
+      const theme:AppearanceTheme = {...base,palette,cover};
+      if (!course) Object.assign(theme,{
+        density:Object.hasOwn(densityLabels,density) ? density : base.density,
+        radius:readNumber('radius','radius',base.radius),fontSize:readNumber('fontSize','fontSize',base.fontSize),
+        width:readNumber('width','width',base.width),sidebar:readNumber('sidebar','sidebar',base.sidebar),
+        motion:checked('motion'),showLoginArt:checked('show_login_art'),logoPlate:checked('logo_plate'),
+      });
+      const coverImage = localCover ? imageUrl('cover') : form.dataset.platformCover;
+      const logo = imageUrl('logo',form.dataset.logo) ?? brandLogo;
+      const login = imageUrl('login',form.dataset.login);
+      const properties = {...themeVariables(theme),...coverVariables(cover,coverImage),'--preview-login-image':'url("'+(login ?? brandArtwork)+'")','--preview-login-blend':login ? 'normal' : 'luminosity','--preview-font':theme.fontSize*.82+'px'};
+      for (const [key,val] of Object.entries(properties)) preview.style.setProperty(key,val);
+      if (isDark(palette)) preview.dataset.dark='true';
+      else delete preview.dataset.dark;
+      if (theme.logoPlate) preview.dataset.logoPlate='true';
+      else delete preview.dataset.logoPlate;
+      for (const image of preview.querySelectorAll<HTMLImageElement>('[data-preview-logo]')) {
+        image.src = logo;
+        if (logo===brandLogo) image.dataset.defaultBrand='true';
+        else delete image.dataset.defaultBrand;
+      }
+      const loginArt = preview.querySelector<HTMLElement>('[data-look-login-art]');
+      if (loginArt) loginArt.hidden = !theme.showLoginArt;
+      for (const output of form.querySelectorAll<HTMLOutputElement>('output[for]')) {
+        const raw = value(output.htmlFor.value);
+        output.value = output.dataset.suffix ? raw+' '+output.dataset.suffix : raw.toUpperCase();
+      }
+      for (const section of form.querySelectorAll<HTMLElement>('[data-dependent]')) section.hidden = !checked(section.dataset.dependent!);
+      for (const section of form.querySelectorAll<HTMLElement>('[data-cover-art]')) section.hidden = mode==='solid';
+      form.querySelector<HTMLElement>('[data-custom-cover]')!.hidden = mode!=='image';
+      updateStudentPreview();
+      updateScreen();
+    };
+    for (const mode of form.querySelectorAll<HTMLButtonElement>('[data-preview-screen]')) mode.addEventListener('click',()=>{
+      for (const button of form.querySelectorAll<HTMLButtonElement>('[data-preview-screen]')) button.setAttribute('aria-pressed',String(button===mode));
+      studentScreen = mode.dataset.previewScreen!;
+      updateScreen();
+    });
+    form.addEventListener('imagepreviewchange',update);
+    form.addEventListener('input',update);
+    update();
+  }
+</script>

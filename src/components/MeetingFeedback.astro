@@ -1,0 +1,16 @@
+---
+import NpsSurvey from './NpsSurvey.astro';
+import { learnerSurveys, surveyTeachers } from '@/server/nps.ts';
+interface Props {assignment:string;meeting:string;lesson?:string}
+const {assignment,meeting,lesson}=Astro.props;
+const student=Astro.locals.user!.id;
+const [surveys,lessonSurveys]=await Promise.all([
+  learnerSurveys(student,assignment,null,null,meeting),
+  lesson ? learnerSurveys(student,assignment,null,lesson) : [],
+]);
+const teachers=surveys.some(s=>s.score===null) ? await surveyTeachers(assignment,null,meeting) : [];
+---
+{surveys.map(survey=><NpsSurvey {survey} {assignment} {teachers} fromMeeting />)}
+{lessonSurveys.length>0 && <section class="panel stack"><h2>Обратная связь по уроку</h2>
+  <ul class="list">{lessonSurveys.map(s=><li><a href={'/courses/'+assignment+'/lessons/'+lesson+'#nps-'+s.id}>{s.title}</a></li>)}</ul>
+</section>}

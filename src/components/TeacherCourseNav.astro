@@ -1,0 +1,17 @@
+---
+interface Props { assignment: string; homeworkEnabled: boolean; active: 'homework' | 'students' | 'tests' | 'consultations' | 'release' }
+const {assignment,active,homeworkEnabled} = Astro.props;
+const base = '/teacher/'+assignment;
+const tabs = [
+  {name:'Открытие уроков',key:'release',href:'/manage-releases/group/'+assignment},
+  {name:'Домашние задания',key:'homework',href:base},
+  {name:'Участники',key:'students',href:base+'/students'},
+  {name:'Обратная связь',key:'feedback',href:'/teacher/feedback?group='+assignment},
+  {name:'Проверка ответов',key:'written',href:'/manage-tests/reviews?group='+assignment},
+  {name:'Тесты',key:'tests',href:'/manage-tests/'+assignment},
+  {name:'Консультации',key:'consultations',href:base+'/consultations'},
+];
+---
+<nav class="teacher-course-nav" aria-label="Разделы группы">
+  {tabs.filter(tab => tab.key !== 'homework' || homeworkEnabled).map(tab => <a class:list={['button',active === tab.key ? 'secondary' : 'quiet']} href={tab.href} aria-current={active === tab.key ? 'page' : undefined}>{tab.name}</a>)}
+</nav>

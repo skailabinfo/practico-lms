@@ -1,0 +1,244 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, CalendarDays, Eye, Ellipsis, Palette, Video, Plus, Settings2 } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import DeleteLink from '@/components/DeleteLink.astro';
+import ProgramRename from '@/components/ProgramRename.astro';
+import ProgramActions from '@/components/ProgramActions.astro';
+import ProgramMaterialRow from '@/components/ProgramMaterialRow.astro';
+import ProgramAdd from '@/components/ProgramAdd.astro';
+import HomeworkTaskFields from '@/components/HomeworkTaskFields.astro';
+import { draftSnapshot, getLessonEditor, lessonForm, publishCourseProgram, writeLesson } from '@/server/lesson-editor.ts';
+import { displayDate } from '@/server/display.ts';
+import { addProgramFile, changeProgramFile } from '@/server/program-files.ts';
+import { maxMaterialBytes } from '@/lib/program-files.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { courseProgram, materialTitles, moveProgramItem, programAnchor, renameProgramActivity, type ActivityKind } from '@/server/course-program.ts';
+import { attachWorkshop, courseSchedules, renameWorkshop, unlinkedWorkshops, writeMeeting } from '@/server/meetings.ts';
+import { saveCourseHomework } from '@/server/homework.ts';
+import { assetUrl } from '@/lib/appearance.ts';
+import { getCourseAppearances } from '@/server/appearance.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid, readText } from '@/server/validation.ts';
+
+const id=Astro.params.courseId;
+if (!isUuid(id)) return inaccessible();
+const base='/admin/courses/'+id;
+const actor=Astro.locals.user!;
+const admin=actor.role==='admin';
+const manage=admin || Astro.locals.managedCourseId===id;
+const query=Astro.url.searchParams;
+const add=query.get('add');
+const requestedLesson=query.get('lesson');
+let issue:FormIssue|undefined;
+let form=new FormData();
+if (Astro.request.method==='POST') {
+  const response=await runForm(async()=>{
+    form=add==='file' ? await readLimitedForm(Astro.request,maxMaterialBytes+128*1024,'Выберите файл до 10 МБ.') : await Astro.request.formData();
+    const action=field(form,'action');
+    if (action==='rename-lesson') {
+      const lessonId=field(form,'lesson_id');
+      if (!isUuid(lessonId)) return inaccessible();
+      const editor=await getLessonEditor(id,lessonId);
+      if (!editor) return inaccessible();
+      const title=readText(form,'title','Название урока');
+      if (editor.content.title===title && field(form,'edit_token')===editor.editToken) return seeOther(base+'#lesson-'+lessonId);
+      await writeLesson(id,lessonId,lessonForm({...editor.content,title},field(form,'edit_token')),false,actor);
+      return seeOther(base+'?saved=renamed&target='+lessonId+'#lesson-'+lessonId);
+    }
+    if (action==='add-file' && add==='file') {
+      if (requestedLesson ? !isUuid(requestedLesson) : !manage) return inaccessible();
+      const fileId=await addProgramFile(id,requestedLesson,actor,form);
+      return seeOther(base+'?saved='+(requestedLesson?'lesson-file':'course-file')+'#item-file-'+fileId);
+    }
+    if (action==='remove-file') {
+      const fileId=field(form,'item_id');
+      if (query.get('removeFile')!==fileId || !isUuid(fileId) || (requestedLesson ? !isUuid(requestedLesson) : !manage)) return inaccessible();
+      await changeProgramFile(id,requestedLesson,fileId,actor,form,null);
+      return seeOther(base+'?saved='+(requestedLesson?'removed':'file-removed')+'#'+(requestedLesson?'lesson-'+requestedLesson:'program-heading'));
+    }
+    if (action==='rename-material') {
+      const kind=field(form,'kind'),itemId=field(form,'item_id'),parent=field(form,'section');
+      if (!isUuid(itemId) || (parent!=='course' && !isUuid(parent))) return inaccessible();
+      if (kind==='file') {
+        if (parent==='course' && !manage) return inaccessible();
+        await changeProgramFile(id,parent==='course'?null:parent,itemId,actor,form,readText(form,'title','Название материала'));
+      } else {
+        if (Object.hasOwn(materialTitles,kind) ? parent!==itemId : !manage) return inaccessible();
+        if (!await renameProgramActivity(id,actor,kind,itemId,form)) return inaccessible();
+      }
+      const anchor=programAnchor(kind as ActivityKind,itemId);
+      return seeOther(base+'?saved=renamed&target='+anchor+'#'+anchor);
+    }
+    if (!manage) return inaccessible();
+    if (action==='rename-workshop') {
+      const meetingId=field(form,'meeting_id');
+      if (!isUuid(meetingId)) return inaccessible();
+      await renameWorkshop(id,meetingId,actor,readText(form,'title','Название воркшопа'),field(form,'edit_token'));
+      return seeOther(base+'?saved=renamed&target='+meetingId+'#item-workshop-'+meetingId);
+    }
+    if (action==='move') {
+      const section=await moveProgramItem(id,actor,form);
+      if (!section) return inaccessible();
+      const key=field(form,'item');
+      const anchor=key.startsWith('lesson:') ? key.replace(':','-') : 'item-'+(key.includes(':')?key.replace(':','-'):section+'-'+key);
+      return seeOther(base+'?saved=order#'+anchor);
+    }
+    if (action==='homework' && add==='homework') {
+      form.set('lesson_id','');
+      const task=await saveCourseHomework(id,form,undefined,actor);
+      return task?seeOther(base+'?saved=homework#item-homework-'+task):inaccessible();
+    }
+    if (action==='cancel' && query.get('cancelMeeting')===field(form,'meeting_id')) {
+      await writeMeeting(id,form,actor);
+      return seeOther(base+'?saved=cancelled#program-heading');
+    }
+    if (action==='attach-workshop' && add==='lesson-workshop' && requestedLesson) {
+      const meetingId=field(form,'meeting_id');
+      await attachWorkshop(actor,id,requestedLesson,meetingId);
+      return seeOther(base+'?saved=workshop#item-workshop-'+meetingId);
+    }
+    if (action && action!=='publish') return inaccessible();
+    await publishCourseProgram(id,actor,field(form,'draft_snapshot'));
+    return seeOther(base+'?published=course');
+  },error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status=['order','edit_token'].includes(issue?.field ?? '')?409:400;
+}
+const [outline,appearances,schedules]=await Promise.all([courseProgram(id,actor),getCourseAppearances([id]),manage?courseSchedules(id):[]]);
+if (!outline || requestedLesson && !outline.sections.has(requestedLesson)) return inaccessible();
+const {course,root,sections}=outline;
+const lessons=new Map(outline.lessons.map(l=>[l.id,l]));
+const pending=outline.lessons.filter(lesson=>lesson.has_draft);
+const archived=course.status==='archived';
+if ((add || query.has('cancelMeeting') || query.has('removeFile')) && (archived || !manage && !(requestedLesson && (add==='file' || query.has('removeFile'))))) return inaccessible();
+if (add && !['workshop','lesson-workshop','test','homework','file'].includes(add)) return inaccessible();
+if (add==='lesson-workshop' && !requestedLesson) return inaccessible();
+const scheduled=add==='lesson-workshop' ? await unlinkedWorkshops(id) : [];
+const options=add==='test' ? schedules.filter(s=>s.status==='active' && course.status==='published') : schedules;
+const group=query.get('assignment');
+if (Astro.request.method==='GET' && add==='lesson-workshop' && !scheduled.length && schedules.length) {
+  return seeOther(base+'?add=workshop&lesson='+requestedLesson+'#program-create');
+}
+if (add==='test' || add==='workshop') {
+  const target=group ? options.find(s=>s.id===group) : options.length===1?options[0]:null;
+  if (group && !target) return inaccessible();
+  if (target) return seeOther(add==='test'?'/manage-tests/'+target.id+'/new?from=program'+(requestedLesson?'&lesson='+requestedLesson:''):
+    base+'/calendar?new=meeting&from=program&assignment='+target.id+(requestedLesson?'&lesson='+requestedLesson:''));
+}
+const cancelId=query.get('cancelMeeting');
+const meeting=cancelId && [root,...sections.values()].flatMap(s=>s.items).find(i=>i.kind==='workshop' && i.id===cancelId);
+if (cancelId && !meeting) return inaccessible();
+const look=appearances.get(id);
+const cover=look?.theme.cover?.mode==='image'?assetUrl(look.image):undefined;
+const removeFile=query.get('removeFile');
+const fileToRemove=(requestedLesson ? sections.get(requestedLesson) : root)?.items.find(item=>item.kind==='file' && item.id===removeFile);
+if (removeFile && !fileToRemove) return inaccessible();
+const saved=query.get('saved');
+const failedAction=field(form,'action');
+const inlineRenameIssue=issue?.field && (failedAction==='rename-lesson' && lessons.has(field(form,'lesson_id'))
+  || failedAction==='rename-material' && [root,...sections.values()].some(section=>section.id===field(form,'section') && section.items.some(item=>item.kind===field(form,'kind') && item.id===field(form,'item_id')))
+  || failedAction==='rename-workshop' && [root,...sections.values()].some(section=>section.items.some(item=>item.kind==='workshop' && item.id===field(form,'meeting_id'))));
+const messages:Record<string,string>={'lesson-file':'Файл добавлен в черновик урока.','course-file':'Файл добавлен в программу курса.','file-removed':'Файл удален из программы курса.',order:'Порядок в программе сохранен.',homework:'Задание сохранено.',survey:'Опрос сохранен.',surveys:'Для каждого урока создан отдельный опрос.',cancelled:'Воркшоп отменен.',material:'Материал сохранен в черновике.',removed:'Материал удален из черновика.',created:'Урок создан.',workshop:'Воркшоп сохранен.',test:'Тест сохранен.'};
+const deleted:Record<string,string>={lesson:'Урок удален.',homework:'Домашнее задание удалено.',nps:'NPS-опрос удален.',test:'Тест удален.'};
+const published=query.get('published');
+---
+<Shell title={course.title}><div class="container page course-studio">
+  <a class="crumb" href={Astro.locals.managedCourseId?'/teacher#managed-courses':'/admin/courses'}><ArrowLeft size={16} aria-hidden="true"/>{Astro.locals.managedCourseId?'Мои курсы':'Курсы'}</a>
+  <header class="page-heading course-studio-heading">
+    {cover && <img class="admin-course-cover" src={cover} alt="" style={{objectPosition:look?.theme.cover?.position}}/>}
+    <span class:list={['status',course.status==='published' && 'good']}>{archived?'В архиве':course.status==='published'?'Опубликован':'Черновик'}</span>
+    <h1>{course.title}</h1>{course.description && <p>{course.description}</p>}
+    {manage && <div class="course-studio-toolbar">
+      {!archived && (course.status==='draft' || pending.length>0) && <form method="post" action={base} class="course-publish-action">
+        <input type="hidden" name="draft_snapshot" value={draftSnapshot(pending)}/>
+        <button class="button" name="action" value="publish">{course.status==='draft'?'Опубликовать курс':'Опубликовать изменения'}</button>
+        {pending.length>0 && <small class="hint">Черновики уроков к публикации · {pending.length}</small>}
+      </form>}
+      {!archived && <>
+        <a class="button quiet" href={base+'/calendar'}><CalendarDays size={16}/>Календарь</a>
+        {admin && <a class="button quiet" href={base+'/appearance#appearance-cover'}><Palette size={16}/>Оформление курса</a>}
+        <a class="button quiet" href={base+'/settings'}><Settings2 size={16}/>Настройки курса</a>
+      </>}
+      <details class="program-more"><summary class="button quiet"><Ellipsis size={17}/>Действия с курсом</summary>
+        <div class="program-more-menu">
+          {!archived && <>
+            <a href={base+'/homework'}>Домашние задания</a><a href={base+'/tests'}>Тесты по группам</a>
+            {admin && <><a href={'/admin/feedback?course='+id}>Ответы на опросы</a><a href="/admin/groups">Перейти к группам</a></>}</>}
+          <DeleteLink kind="course" id={id}/>
+        </div></details>
+    </div>}
+  </header>
+  <Notice message={inlineRenameIssue || add==='file' ? undefined : issue?.message} error/>
+  <Notice message={!issue ? published==='lesson'?'Урок опубликован.':published==='course'?'Курс опубликован. Все сохраненные правки уроков доступны по правилам открытия групп.':messages[saved ?? ''] ?? deleted[query.get('deleted') ?? ''] : undefined}/>
+  {meeting && <section class="panel form" id="meeting-confirm"><h2>Отменить воркшоп «{meeting.title}»?</h2>
+    <p>{meeting.detail}. Занятие исчезнет из программы и расписания участников.</p>
+    <form method="post" class="actions"><input type="hidden" name="meeting_id" value={meeting.id}/><input type="hidden" name="assignment_id" value={new URL(meeting.href,Astro.url).searchParams.get('assignment')}/>
+      <a class="button quiet" href={base}>Оставить воркшоп</a><button class="button delete-confirm" name="action" value="cancel">Отменить воркшоп</button></form></section>}
+  {issue?.field?.startsWith('lesson-') && <a class="crumb" href={base+'/lessons/'+issue.field.slice(7)}>Исправить урок</a>}
+  {add==='lesson-workshop' && requestedLesson && <section class="panel stack" id="program-create">
+    <h2>Воркшоп · {lessons.get(requestedLesson)?.editor_title}</h2>
+    {scheduled.length>0 && <form method="post" class="form reading">
+      <label class="field"><span>Запланированный воркшоп из календаря</span><select name="meeting_id" required><option value="">Выберите занятие</option>
+        {scheduled.map(m=><option value={m.id}>{m.title} · {m.group_name} · {displayDate(m.starts_at,m.calendar_timezone)}</option>)}</select></label>
+      <button class="button" name="action" value="attach-workshop">Привязать к уроку</button></form>}
+    {schedules.length ? <div class="actions"><a class:list={['button',scheduled.length?'secondary':'']} href={base+'?add=workshop&lesson='+requestedLesson+'#program-create'}>Запланировать новое занятие</a>
+      <a class="crumb" href={base+'#lesson-'+requestedLesson}>К уроку</a></div> : <p>Чтобы запланировать занятие, назначьте курс группе. {admin && <a href="/admin/groups">Открыть группы</a>}</p>}
+  </section>}
+  {fileToRemove && <section id="remove-file" class="panel stack"><h2>Удалить файл «{fileToRemove.title}»?</h2>
+    <p>{requestedLesson?'Файл исчезнет из урока для студентов после публикации правок.':'Файл исчезнет из программы курса для всех групп.'}</p>
+    <form method="post" class="actions"><input type="hidden" name="item_id" value={fileToRemove.id}/><input type="hidden" name="edit_token" value={fileToRemove.token}/>
+      <a class="button quiet" href={base+'#item-file-'+fileToRemove.id}>Оставить файл</a><button class="button delete-confirm" name="action" value="remove-file">Удалить файл</button></form>
+  </section>}
+  {add==='file' && <section class="panel stack" id="program-create">
+    <header class="stack-small"><h2>Добавить файл</h2><p class="hint">{requestedLesson?'В урок «'+lessons.get(requestedLesson)?.editor_title+'». Студенты увидят файл после публикации урока.':'В общую программу. Файл будет доступен всем группам опубликованного курса.'}</p></header>
+    <Notice error message={issue?.message}/>
+    <form method="post" enctype="multipart/form-data" class="form reading">
+      <input type="hidden" name="request_id" value={field(form,'request_id') || randomUUID()}/>
+      {requestedLesson && <input type="hidden" name="edit_token" value={lessons.get(requestedLesson)?.edit_token}/>}
+      <div class="field"><label for="resource-file">Файл материала</label><input type="file" id="resource-file" name="file" required aria-describedby="resource-file-hint"/><small id="resource-file-hint" class="hint">До 10 МБ. Например, презентация, таблица или PDF.</small></div>
+      <div class="field"><label for="resource-title">Название в программе</label><input id="resource-title" name="title" maxlength="160" value={field(form,'title')} aria-describedby="resource-title-hint"/><small class="hint" id="resource-title-hint">Можно оставить пустым, чтобы использовать имя файла.</small></div>
+      <div class="actions"><button class="button" name="action" value="add-file">Добавить файл</button><a class="button quiet" href={base+'#'+(requestedLesson?'lesson-'+requestedLesson:'program-heading')}>Отмена</a></div>
+    </form>
+  </section>}
+  {add && add!=='lesson-workshop' && add!=='file' && <section class="panel stack" id="program-create"><h2>{add==='homework'?'Новое домашнее задание':add==='test'?'Тест группы':'Новый воркшоп'}</h2>
+    {add==='homework' ? <form method="post" class="form reading"><input type="hidden" name="request_id" value={field(form,'request_id') || randomUUID()}/>
+      <HomeworkTaskFields {form} {issue} groups={schedules}/><div class="actions"><button class="button" name="action" value="homework">Добавить задание</button><a class="button quiet" href={base}>Отмена</a></div>
+    </form> : options.length ? <form method="get" action={base} class="form reading">
+      <input name="add" type="hidden" value={add}/>{requestedLesson && <input type="hidden" name="lesson" value={requestedLesson}/>}
+      <div class="field"><label for="program-group">Для какой группы</label><select name="assignment" id="program-group" required><option value="">Выберите группу</option>{options.map(s=><option value={s.id}>{s.name}</option>)}</select></div>
+      <div class="actions"><button class="button">Продолжить</button><a class="button quiet" href={base}>Отмена</a></div>
+    </form> : <p>{add==='test'?'Для отдельного теста откройте доступ группе к опубликованному курсу. Квиз урока можно создать уже сейчас.':'Сначала назначьте курс группе, чтобы запланировать для нее воркшоп.'} {admin && <a href="/admin/groups">Открыть группы</a>}</p>}
+  </section>}
+  <section class="panel course-program" aria-labelledby="program-heading" data-program>
+    <header class="program-heading"><h2 id="program-heading">Программа</h2>
+      {!archived && <a class="button" href={base+'/lessons/new?from=program'}><Plus size={17}/>Добавить урок</a>}
+    </header>
+    {root.items.length ? <ol class="program-sections">{root.items.map(item=>{
+      const lesson=item.kind==='lesson' ? lessons.get(item.id) : undefined;
+      if (!lesson) return <ProgramMaterialRow {item} section={root} {manage} {archived} {form} {issue}/>;
+      const section=sections.get(lesson.id)!;
+      return <li class="program-lesson" id={'lesson-'+lesson.id} data-program-row data-key={item.key} data-parent="course">
+        <header class="program-lesson-heading"><div class="program-item-copy">
+          <small>Урок {lesson.position}</small>
+          <div class="program-title-line"><h3>{archived?item.title:<a href={item.href}>{item.title}</a>}</h3>
+            {!archived && <ProgramRename kind="lesson" id={lesson.id} title={lesson.title_value} token={lesson.edit_token} label={'урок '+lesson.position} {form} {issue}/>}</div>
+
+        </div><ProgramActions {item} section={root} manage={manage && !archived} remove={admin?'/admin/delete/lesson/'+lesson.id:undefined}/></header>
+        <div class="program-lesson-meta">
+          {lesson.version && <span class="status good">Редакция {lesson.version}</span>}
+          {lesson.has_draft && <span class="status pending">{lesson.version?'Есть неопубликованные правки':'Черновик'}</span>}
+          {!archived && manage && lesson.has_draft && <form method="post" action={item.href+'/preview'}><input type="hidden" name="edit_token" value={lesson.draft_token}/><button class="button secondary" name="action" value="approve">{lesson.version?'Опубликовать правки урока':'Опубликовать урок'}</button></form>}
+          {!archived && lesson.has_draft && <a class="program-preview" href={item.href+'/preview'}><Eye size={15}/>Предпросмотр</a>}
+        </div>
+        {section.items.length>0 && <ul class="program-resources" aria-label={'Материалы урока '+lesson.position}>
+          {section.items.map(activity=><ProgramMaterialRow item={activity} {section} {manage} {archived} {form} {issue}/>)}
+        </ul>}
+        {!archived && <div class="program-lesson-tools"><ProgramAdd {base} {section} {manage} {admin}/>
+          {manage && <a class="program-preview" href={base+'?add=lesson-workshop&lesson='+lesson.id+'#program-create'}><Video size={16}/>Запланировать воркшоп</a>}</div>}
+      </li>;
+    })}</ol> : <p class="empty">В программе пока нет уроков.</p>}
+    {!archived && manage && <footer class="program-end"><ProgramAdd {base} section={root} {manage} {admin}/></footer>}
+  </section>
+</div></Shell>

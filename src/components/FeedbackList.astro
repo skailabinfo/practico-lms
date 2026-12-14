@@ -1,0 +1,15 @@
+---
+import { displayDate } from '@/server/display.ts';
+import type { studentFeedback } from '@/server/feedback.ts';
+interface Props { messages: Awaited<ReturnType<typeof studentFeedback>>; homeworkBase: string }
+const {messages,homeworkBase} = Astro.props;
+---
+{messages.length ? <ol class="list feedback-list">
+  {messages.map(message => <li id={'feedback-'+message.id} class="stack-small">
+    {message.homework_id && <p class="meta">Домашнее задание</p>}
+    <h3>{message.subject}</h3>
+    <p class="meta">{message.teacher_name ?? 'Преподаватель'} · <time datetime={message.created_at.toISOString()}>{displayDate(message.created_at)}</time></p>
+    <p class="homework-text">{message.message}</p>
+    {message.homework_id && <div><a class="crumb" href={homeworkBase+message.homework_id}>Открыть задание</a></div>}
+  </li>)}
+</ol> : <p class="muted">Комментариев пока нет.</p>}

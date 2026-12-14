@@ -1,0 +1,38 @@
+---
+import { randomUUID } from 'node:crypto';
+import Field from './Field.astro';
+import NotesEditor from './NotesEditor.astro';
+import QuizEditor from './QuizEditor.tsx';
+import HomeworkTaskFields from './HomeworkTaskFields.astro';
+import { renderNotes } from '@/server/notes.ts';
+import { field } from '@/server/validation.ts';
+import type { FormIssue } from '@/server/http.ts';
+import type { LessonDraft, LessonField } from '@/server/lesson-editor.ts';
+
+interface Props {
+  material:LessonField|'homework'|'full'; content:LessonDraft; input:FormData; path:string; back?:string; endpoint?:string;
+  token:string; issue?:FormIssue; previewMode:boolean; published:boolean; hasMaterial:boolean;
+  groups:{id:string;name:string}[]; task?:{group_name:string|null};
+}
+const {material,content,input,path,back,endpoint,token,issue,previewMode,published,hasMaterial,groups,task}=Astro.props;
+const full=material==='full';
+---
+{material==='homework' ? <form method="post" class="panel form reading">
+  <input type="hidden" name="request_id" value={field(input,'request_id') || randomUUID()} />
+  {task && <><input type="hidden" name="revision" value={field(input,'revision')} /><p class="hint">{task.group_name ?? 'Все группы курса с заданиями'}</p></>}
+  <HomeworkTaskFields form={input} {issue} groups={task?undefined:groups} />
+  <p class="hint">{published?'Изменения задания сразу увидят участники, которым открыты урок и домашние задания.':'Участники увидят задание, когда урок будет опубликован и открыт для их группы.'}</p>
+  <div class="actions"><button class="button" name="action" value="homework">{task?'Сохранить изменения':'Добавить задание'}</button><a class="button quiet" href={back ?? path}>Отмена</a></div>
+</form> : <form method="post" class="panel form builder-editor">
+  <input type="hidden" name="edit_token" value={token} />
+  {(full || material==='title') && <Field name="title" label="Название урока" value={content.title} required max={160} issue={issue} />}
+  {(full || material==='video') && <Field name="video" label="Ссылка на YouTube" value={content.video} type="url" max={600} issue={issue} />}
+  {(full || material==='notes') && <NotesEditor {endpoint} notes={content.notes} format={content.notesFormat}
+    html={renderNotes(content.notes,content.notesFormat)} {previewMode} {issue} />}
+  {(full || material==='quiz') && <QuizEditor client:load initial={content.quiz} heading="Вопросы теста" invalid={issue?.field==='quiz'} />}
+  <div class="builder-editor-footer">
+    <div class="actions"><button class="button" name="action" value={full?'draft':'save-material'}>{full?'Сохранить черновик':material==='title'?'Сохранить название':'Сохранить материал'}</button>
+      <a class="button quiet" href={back ?? path}>Отмена</a></div>
+    {!full && hasMaterial && <a class="delete-link" href={path+'?material='+material+'&remove=1'+(back?'&from=program':'')}>Удалить материал</a>}
+  </div>
+</form>}

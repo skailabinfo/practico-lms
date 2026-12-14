@@ -1,0 +1,41 @@
+---
+import { ArrowRight } from 'lucide-react';
+import AccessCard from '@/layouts/AccessCard.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { activate, getInvitation } from '@/server/invitations.ts';
+import { limitAction, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { signIn } from '@/server/auth.ts';
+import { field } from '@/server/validation.ts';
+
+let issue: FormIssue | undefined;
+let token = Astro.url.searchParams.get('token') ?? '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  token = field(form,'token');
+  const result = await runForm(async () => {
+    await limitAction('activate', Astro.clientAddress);
+    const password = field(form,'password');
+    const activated = await activate(token,password);
+    const cookies = await signIn(activated.email,password,Astro.request.headers);
+    return seeOther(activated.role === 'student' ? '/courses' : activated.role === 'teacher' ? '/teacher' : '/admin/profile', cookies);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const invite = await getInvitation(token);
+if (!invite && !issue) Astro.response.status = 404;
+---
+<AccessCard title="Активация аккаунта">
+  {invite ? <form method="post" action="/invite" class="form access-form">
+    <p class="muted">Установите пароль для аккаунта <strong>{invite.email}</strong>.</p>
+    <Notice message={issue?.message} error />
+    <input type="hidden" name="token" value={token} />
+    <Field name="password" label="Новый пароль" type="password" autocomplete="new-password" min={10} max={128}
+      hint="От 10 до 128 символов." required issue={issue} />
+    <button class="button access-submit" type="submit">Активировать аккаунт <ArrowRight size={16} aria-hidden="true" /></button>
+  </form> : <>
+    <Notice message={issue?.message ?? 'Ссылка недействительна. Попросите администратора отправить новое приглашение.'} error />
+    <a class="access-back" href="/login">Перейти ко входу</a>
+  </>}
+</AccessCard>

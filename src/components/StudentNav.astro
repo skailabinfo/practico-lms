@@ -1,0 +1,143 @@
+---
+import { lessonOpensLabel } from '@/server/display.ts';
+import { LockKeyhole, Check, ChevronDown, CirclePlay, BookOpenText, ListChecks } from 'lucide-react';
+import type { Assignment, CourseOption, StudentMeeting } from '@/server/student.ts';
+import type { LearnerProgram } from '@/server/learner-program.ts';
+import LearnerProgramLink from './LearnerProgramLink.astro';
+import type { HomeworkRow } from '@/server/homework.ts';
+import WorkshopLink from './WorkshopLink.astro';
+import { studentMenuIcons } from './student-menu-icons.ts';
+import type { StudentNavigation } from '@/lib/student-appearance.ts';
+import { materialTitle, type LessonView } from '@/server/lesson-views.ts';
+
+type Course = Pick<Assignment,'id'|'title'|'has_consultation_access'|'homework_enabled'|'tests_enabled'>;
+interface Props {
+  course?: Course;
+  courses: CourseOption[];
+  navigation: StudentNavigation;
+  outline?:LearnerProgram;
+  currentLessonId?: string;
+  selected?: LessonView;
+  meetings?: StudentMeeting[];
+  workshopId?: string;
+  homework?: HomeworkRow[];
+}
+const { course, courses, navigation, outline, currentLessonId, selected, meetings = [], workshopId, homework = [] } = Astro.props;
+const currentOption = courses.find(option => option.id === course?.id);
+const onlyGroups = currentOption && courses.every(option => option.course_id === currentOption.course_id);
+const sameTitle = currentOption && courses.some(option => option.id !== currentOption.id && option.title === currentOption.title);
+const icons = {video:CirclePlay, notes:BookOpenText, quiz:ListChecks};
+const meetingById=new Map(meetings.map(m=>[m.id,m]));
+const path = Astro.url.pathname.replace(/\/$/, '');
+const base = course && `/courses/${course.id}`;
+const homeworkPath = base+'/homework';
+const inHomework = path === homeworkPath || path.startsWith(homeworkPath+'/');
+const activeTask = homework.find(task => path === homeworkPath+'/'+task.id);
+const homeworkItem = navigation.items.find(item=>item.id==='homework');
+const nestedHomework = course?.homework_enabled && homeworkItem?.visible && navigation.homeworkPlacement==='program' ? homeworkItem : undefined;
+const showOutline = Boolean(outline?.root.length || nestedHomework);
+const programContext = path===base || Boolean(currentLessonId) || Boolean(nestedHomework && inHomework);
+const hasConsultations = Boolean(course?.has_consultation_access);
+const assistant = navigation.items.find(item=>item.id==='assistant' && item.visible);
+const entries = navigation.items.filter(item=>item.visible
+  && (item.id!=='tests' || course?.tests_enabled)
+  && (item.id!=='consultations' || hasConsultations)
+  && (item.id!=='homework' || course?.homework_enabled && navigation.homeworkPlacement==='menu'));
+const linkIcon = (icon:keyof typeof studentMenuIcons) => navigation.showIcons ? studentMenuIcons[icon] : null;
+const AssistantIcon=assistant && linkIcon(assistant.icon);
+const HomeworkIcon = nestedHomework && linkIcon(nestedHomework.icon);
+
+---
+{!course && <nav class="study-nav" aria-label="Основная навигация">
+  <ul class="study-destinations"><li><a class="study-link" href="/courses" aria-current={path==='/courses' ? 'page' : undefined}>
+    {navigation.showIcons && <BookOpenText size={19} aria-hidden="true" />}<span>Мои курсы</span></a></li>
+    {assistant && <li><a class="study-link" href="/courses/assistant" aria-current={path==='/courses/assistant' ? 'page' : undefined}>
+      {AssistantIcon && <AssistantIcon size={19} aria-hidden="true" />}<span>{assistant.label}</span></a></li>}</ul>
+</nav>}
+{course && <nav class="study-nav" aria-label="Основная навигация">
+  {courses.length > 1 && <details class="course-switcher">
+    <summary class="study-context" aria-label={onlyGroups ? 'Сменить группу. Текущая группа: '+currentOption.group_name : `Сменить курс. Текущий курс: ${course.title}${sameTitle ? ', '+currentOption.group_name : ''}`}>
+      <span>{course.title}{sameTitle && <small>{currentOption.group_name}</small>}</span><ChevronDown size={15} aria-hidden="true" /></summary>
+    <ul>{courses.map(option => <li><a class="study-link" href={`/courses/${option.id}`}>
+      <span>{onlyGroups ? option.group_name : option.title}{!onlyGroups && courses.some(other => other.id !== option.id && other.title === option.title) && <small>{option.group_name}</small>}</span>
+      {course.id === option.id && <Check size={14} aria-label={onlyGroups ? 'Текущая группа' : 'Текущий курс'} />}
+    </a></li>)}</ul>
+  </details>}
+  <ul class="study-destinations">
+    {entries.map(item=>{
+      const Icon = linkIcon(item.icon);
+      const href = item.id==='program' ? base : item.id==='assistant' ? '/courses/assistant?course='+course.id : base+'/'+item.id;
+      const current = path===(item.id==='assistant' ? '/courses/assistant' : href) ? 'page'
+        : item.id==='program' ? programContext ? 'location' : undefined
+        : path.startsWith(href+'/') ? 'location' : undefined;
+      const program = item.id==='program';
+      return <li class:list={{'program-branch':program}}>
+        <a class="study-link" data-menu-item={item.id} {href} aria-current={current}>
+          {Icon && <Icon size={19} aria-hidden="true" />}<span>{item.label}</span>
+        </a>
+        {program && showOutline && <details class="study-outline-panel" open={navigation.expandProgram || programContext}>
+          <summary class="program-toggle" aria-label="Уроки программы"><ChevronDown size={16} aria-hidden="true" /></summary>
+          {nestedHomework && <a class="study-link study-homework-link" data-menu-item="homework" href={homeworkPath}
+            aria-current={path===homeworkPath ? 'page' : inHomework && !activeTask?.lesson_id ? 'location' : undefined}>
+            {HomeworkIcon && <HomeworkIcon size={17} aria-hidden="true" />}<span>{nestedHomework.label}</span>
+          </a>}
+          {Boolean(outline?.root.length) && <ol class="nav-outline" aria-label="Содержание курса">
+            {outline!.root.map(item => {
+              if (item.kind!=='lesson') return (item.kind!=='homework' || homeworkItem?.visible) && <li class="outline-item"><LearnerProgramLink {item} compact/></li>;
+              const lesson=item.lesson;
+              const href = `${base}/lessons/${lesson.id}`;
+              if (!lesson.is_open) return <li class="outline-item"><div class="outline-lesson closed-outline">
+                <small>Урок {lesson.position}</small><span>{lesson.title}</span>
+                <small class="release-status"><LockKeyhole size={13} aria-hidden="true" />{lessonOpensLabel(lesson.release_mode,lesson.opens_at)}</small>
+              </div></li>;
+              const current = lesson.id === currentLessonId || lesson.id === activeTask?.lesson_id;
+              return <li class:list={['outline-item',{'current-lesson':current}]}>
+                <a class="outline-lesson" href={href} aria-current={current ? 'location' : undefined}>
+                  <small>Урок {lesson.position}</small><span>{lesson.title}</span>
+                </a>
+                <details open data-outline-key={`practico:outline:${course.id}:${lesson.id}`}>
+                  <summary aria-label={`Разделы урока ${lesson.position}`}><ChevronDown className="outline-chevron" size={14} aria-hidden="true" /></summary>
+                  <ul class="nav-materials">
+                    {outline!.sections.get(lesson.id)?.map(activity => {
+                      if (activity.kind==='workshop') return <li><WorkshopLink meeting={meetingById.get(activity.id)!} compact current={activity.id===workshopId}/></li>;
+                      if (activity.kind!=='material') return (activity.kind!=='homework' || homeworkItem?.visible) && <li><LearnerProgramLink item={activity} compact/></li>;
+                      const material=activity.key;
+                      const Icon = icons[material];
+                      return <li><a href={`${href}?view=${material}`} aria-current={current && selected === material ? 'page' : undefined}>
+                        <span class="resource-name"><Icon size={14} aria-hidden="true" />{materialTitle(lesson.resources,material)}</span>
+                        {!lesson.materials.includes(material) ? <small>Будет позже</small> : lesson.done_materials.includes(material) && <Check size={14} aria-label="Пройдено" />}
+                      </a></li>;
+                    })}
+                  </ul>
+                </details>
+              </li>;
+            })}
+          </ol>}
+        </details>}
+      </li>;
+    })}
+  </ul>
+</nav>}
+
+
+<script>
+  for (const details of document.querySelectorAll<HTMLDetailsElement>('details[data-outline-key]')) {
+    const key = details.dataset.outlineKey!;
+    try {
+      const active = details.previousElementSibling?.hasAttribute('aria-current');
+      details.open = active || sessionStorage.getItem(key) !== 'closed';
+      details.addEventListener('toggle', () => {
+        if (details.open) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, 'closed');
+      });
+    } catch {
+      // Native disclosures also work when browser storage is disabled.
+    }
+  }
+
+  const sidebar = document.querySelector<HTMLElement>('.study-sidebar .study-outline-panel');
+  const current = sidebar?.querySelector<HTMLElement>('.nav-materials [aria-current]');
+  if (sidebar && current && current.offsetTop && current.getBoundingClientRect().bottom > sidebar.getBoundingClientRect().bottom) {
+    sidebar.scrollTop += current.getBoundingClientRect().top - sidebar.getBoundingClientRect().top - sidebar.clientHeight / 2;
+  }
+</script>

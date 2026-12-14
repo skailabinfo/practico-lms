@@ -1,0 +1,134 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import QuizEditor from '@/components/QuizEditor.tsx';
+import QuizQuestions from '@/components/QuizQuestions.astro';
+import QuizReview from '@/components/QuizReview.astro';
+import { teachingCourse } from '@/server/teaching.ts';
+import { emptyTest, readTestForm, saveTest, testCourse, testEditor, testAttempts, testResult } from '@/server/course-tests.ts';
+import { buildQuiz, publicQuiz } from '@/server/quiz.ts';
+import { displayDate } from '@/server/display.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { FieldError, field, isUuid } from '@/server/validation.ts';
+
+const {assignmentId,testId} = Astro.params;
+if (!isUuid(assignmentId) || (testId !== 'new' && !isUuid(testId))) return inaccessible();
+const actor = Astro.locals.user!;
+const course = await testCourse(actor,assignmentId);
+if (!course) return inaccessible();
+const id = testId === 'new' ? null : testId;
+const entry = id ? await testEditor(course.id,id) : null;
+if (id && !entry) return inaccessible();
+const base = '/manage-tests/'+course.id;
+const path = base+'/'+testId;
+const fromProgram=Astro.url.searchParams.get('from')==='program';
+const program='/admin/courses/'+course.course_id;
+const targetLesson=!id && fromProgram ? Astro.url.searchParams.get('lesson') : null;
+if (targetLesson && !isUuid(targetLesson)) return inaccessible();
+const formPath=fromProgram ? path+'?from=program'+(targetLesson?'&lesson='+targetLesson:'') : path;
+let draft = entry?.draft ?? emptyTest;
+let editToken = entry?.edit_token ?? '';
+let requestId = randomUUID() as string;
+let issue: FormIssue | undefined;
+let preview: ReturnType<typeof publicQuiz> | undefined;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = field(form,'action');
+  if (!['draft','publish','preview'].includes(action)) return inaccessible();
+  draft = readTestForm(form);
+  editToken = field(form,'edit_token');
+  requestId = field(form,'request_id') || requestId;
+  const result = await runForm(async () => {
+    if (action === 'preview') {
+      preview = publicQuiz(buildQuiz(draft.quiz));
+      if (!preview.length) throw new FieldError('Добавьте хотя бы один вопрос.','quiz');
+      return new Response(null);
+    }
+    const savedId = await saveTest(actor,course.id,id,form,action === 'publish',targetLesson);
+    return savedId ? seeOther(fromProgram ? program+'?saved=test#item-test-'+savedId : base+'/'+savedId+'?saved='+action) : inaccessible();
+  },error => { issue = error; });
+  if (result && action !== 'preview') return result;
+  if (issue) Astro.response.status = issue.field === 'edit_token' ? 409 : 400;
+}
+const saved = Astro.request.method === 'GET' ? Astro.url.searchParams.get('saved') : null;
+const attemptId = Astro.url.searchParams.get('attempt');
+const showResults = Boolean(entry?.version && Astro.request.method === 'GET' && (attemptId || Astro.url.searchParams.get('view') === 'results'));
+const canReviewStudent=showResults && actor.role==='teacher' && await teachingCourse(actor.id,assignmentId);
+const [attempts,reviewed] = id && showResults ? await Promise.all([
+  testAttempts(course.id,id),
+  attemptId ? testResult(course.id,id,attemptId) : null,
+]) : [[],null];
+if (attemptId && !reviewed) return inaccessible();
+const heading = id ? (draft.title || 'Редактор теста') : 'Новый тест';
+---
+<Shell title={heading}>
+  <div class="container page">
+    <a class="crumb" href={fromProgram?program:base}><ArrowLeft size={16} aria-hidden="true"/> {fromProgram?'Программа курса':'Тесты группы'}</a>
+    <header class="page-heading">
+      <h1>{heading}</h1><p>{course.title} · {course.group_name}</p>
+      <div class="actions">
+        {entry?.version && <span class="status good">Опубликована редакция {entry.version}</span>}
+        {entry?.has_changes && <span class="status pending">Черновик</span>}
+      </div>
+    </header>
+    {entry?.version && <nav class="teacher-course-nav" aria-label="Управление тестом">
+      <a class:list={['button',showResults ? 'quiet' : 'secondary']} href={path} aria-current={!showResults ? 'page' : undefined}>Редактор</a>
+      <a class:list={['button',showResults ? 'secondary' : 'quiet']} href={path+'?view=results'} aria-current={showResults ? 'page' : undefined}>Результаты</a>
+    </nav>}
+    {reviewed && <section class="panel stack assessment-review" id="attempt-review">
+      <div class="toolbar">
+        <div class="stack-small"><h2>{reviewed.name}</h2><p class="meta">Редакция {reviewed.version} · {displayDate(reviewed.submitted_at)}</p></div>
+        {canReviewStudent && <a class="button quiet" href={'/teacher/'+course.id+'/students/'+reviewed.student_id}>Дать обратную связь</a>}
+      </div>
+      {reviewed.needs_review ? <a class="button secondary" href={'/manage-tests/reviews?kind=test&attempt='+reviewed.id}>Проверить письменные ответы</a> : <p class="result-score">{reviewed.score} из {reviewed.maximum}</p>}
+      <QuizReview items={reviewed.items} showStudentAnswer />
+    </section>}
+    {!showResults && <form class="form" method="post" action={formPath}>
+      <input type="hidden" name="edit_token" value={editToken} />
+      <input type="hidden" name="request_id" value={requestId} />
+      <Notice message={issue?.message} error />
+      <Notice message={saved === 'publish' ? 'Редакция теста опубликована.' : saved === 'draft' ? 'Черновик сохранен.' : undefined} />
+      {issue?.field === 'edit_token' && <a class="crumb" href={path}>Открыть сохраненную версию</a>}
+      <section class="panel form">
+        <h2>Настройки теста</h2>
+        <Field name="title" label="Название теста" value={draft.title} max={160} required issue={issue} />
+        <Field name="introduction" label="Инструкция участнику" value={draft.introduction} max={8000} rows={3} issue={issue} />
+        <div class="lesson-meta-fields">
+          <label class="field"><span>Проходной балл, %</span><input type="number" name="pass_percent" min="0" max="100" value={draft.passPercent} aria-invalid={issue?.field==='pass_percent' || undefined} /></label>
+          <label class="field"><span>Число попыток</span><input type="number" name="attempt_limit" min="1" max="100" value={draft.attemptLimit} aria-describedby="attempt-limit-hint" aria-invalid={issue?.field==='attempt_limit' || undefined} /><small class="hint" id="attempt-limit-hint">Пустое поле дает неограниченное число попыток.</small></label>
+        </div>
+        <div class="lesson-meta-fields">
+          <Field name="opens_at" label="Начало приема ответов (МСК)" type="datetime-local" value={draft.opensAt} hint="Оставьте пустым, чтобы открыть тест сразу." issue={issue} />
+          <Field name="closes_at" label="Окончание приема ответов (МСК)" type="datetime-local" value={draft.closesAt} hint="Оставьте пустым, если срока нет." issue={issue} />
+        </div>
+        <div class="actions assessment-flags">
+          <label class="option"><input type="checkbox" name="shuffle" checked={draft.shuffle} /> Перемешивать вопросы и варианты</label>
+          <label class="option"><input type="checkbox" name="show_answers" checked={draft.showAnswers} /> Показывать ответы и пояснения после сдачи</label>
+        </div>
+      </section>
+      <div class="panel editor-quiz"><QuizEditor client:load initial={draft.quiz} heading="Вопросы" invalid={issue?.field==='quiz'} /></div>
+      <div class="panel actions">
+        <button class="button quiet" type="submit" name="action" value="preview" formaction={formPath+'#test-preview'} formnovalidate>Предпросмотр вопросов</button>
+        <button class="button secondary" type="submit" name="action" value="draft">Сохранить черновик</button>
+        <button class="button" type="submit" name="action" value="publish">{entry?.version ? 'Опубликовать редакцию' : 'Опубликовать тест'}</button>
+      </div>
+      {entry?.version && <p class="hint">После публикации обновленной редакции участники получат новые попытки. История предыдущих редакций сохранится.</p>}
+    </form>}
+    {preview && <section class="panel stack quiz assessment-review" id="test-preview">
+      <h2>Предпросмотр вопросов</h2><QuizQuestions questions={preview} />
+    </section>}
+    {showResults && <section class="panel stack assessment-review" id="attempts">
+      <h2>Результаты участников</h2>
+      {attempts.length ? <ul class="list">
+        {attempts.map(attempt => <li><a class="course-choice" href={path+'?attempt='+attempt.id+'#attempt-review'}>
+          <span><strong>{attempt.name}</strong><small>{displayDate(attempt.submitted_at)} · Редакция {attempt.version}</small></span>
+          <span class:list={['status',attempt.needs_review?'pending':attempt.passed ? 'good' : 'problem']}>{attempt.needs_review?'На проверке':attempt.score+' из '+attempt.maximum+' · '+(attempt.passed?'Зачет':'Без зачета')}</span>
+          <ChevronRight size={16} aria-hidden="true"/>
+        </a></li>)}
+      </ul> : <p class="muted">Попыток пока нет.</p>}
+    </section>}
+  </div>
+</Shell>

@@ -1,0 +1,7 @@
+---
+import { CircleAlert, CircleCheck } from 'lucide-react';
+interface Props { message?: string; error?: boolean }
+const { message, error } = Astro.props;
+const Icon = error ? CircleAlert : CircleCheck;
+---
+{message && <p class:list={['notice', error ? 'error' : 'success']} id={error ? 'form-error' : undefined} role={error ? 'alert' : 'status'}><Icon size={18} aria-hidden="true" /><span>{message}</span></p>}

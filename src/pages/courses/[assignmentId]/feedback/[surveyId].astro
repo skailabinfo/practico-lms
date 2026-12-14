@@ -1,0 +1,47 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import NpsSurvey from '@/components/NpsSurvey.astro';
+import { answerSurvey, learnerSurveys, surveyTeachers } from '@/server/nps.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { courseCalendarPath, dayKey } from '@/server/calendar.ts';
+import { studentAssignment } from '@/server/student.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const {assignmentId,surveyId}=Astro.params;
+if (!isUuid(assignmentId) || !isUuid(surveyId)) return inaccessible();
+const student=Astro.locals.user!.id;
+const [course,surveys]=await Promise.all([studentAssignment(student,assignmentId),learnerSurveys(student,assignmentId,surveyId)]);
+let survey=surveys[0];
+if (!course || !survey) return inaccessible();
+const base='/courses/'+assignmentId;
+const feedback=base+'/feedback';
+let issue:FormIssue|undefined;
+let input:FormData|undefined;
+let fromLesson=false;
+let fromMeeting=false;
+let back=feedback;
+if (Astro.request.method==='POST') {
+  input=await Astro.request.formData();
+  fromLesson=field(input,'from')==='lesson' && Boolean(survey.lesson_id);
+  fromMeeting=field(input,'from')==='meeting' && Boolean(survey.meeting_id && survey.meeting_starts_at);
+  if (fromLesson) back=base+'/lessons/'+survey.lesson_id;
+  else if (fromMeeting) back=survey.meeting_lesson_id ? base+'/workshops/'+survey.meeting_id :
+    courseCalendarPath(assignmentId,dayKey(survey.meeting_starts_at!,course.calendar_timezone).slice(0,7),{event:'meeting-'+survey.meeting_id}).split('#')[0];
+  const result=await runForm(async()=>{
+    if (!await answerSurvey(student,assignmentId,surveyId,input!)) return inaccessible();
+    return seeOther(back+'#nps-'+surveyId);
+  },error=>{issue=error;});
+  if (result) return result;
+  Astro.response.status=400;
+  [survey]=await learnerSurveys(student,assignmentId,surveyId);
+  if (!survey) return inaccessible();
+}
+const teachers=survey.score===null ? await surveyTeachers(assignmentId,survey.lesson_id,survey.meeting_id) : [];
+---
+<StudentLayout title={survey.title} section="Обратная связь" {course}>
+  <div class="container page stack">
+    <a class="crumb" href={back}><ArrowLeft size={16} aria-hidden="true"/>{fromLesson?'К уроку':fromMeeting?'К занятию':'К обратной связи'}</a>
+    <div class="reading"><NpsSurvey standalone {survey} assignment={assignmentId} {teachers} {fromLesson} {fromMeeting} {input} {issue} /></div>
+  </div>
+</StudentLayout>

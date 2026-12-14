@@ -1,0 +1,63 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import HomeworkLessonField from '@/components/HomeworkLessonField.astro';
+import HomeworkSubmission from '@/components/HomeworkSubmission.astro';
+import Shell from '@/layouts/Shell.astro';
+import { homeworkDetail, homeworkLessons, saveHomework, reviewHomework } from '@/server/homework.ts';
+import { teachingCourse } from '@/server/teaching.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { isUuid, field } from '@/server/validation.ts';
+const {assignmentId,taskId}=Astro.params;
+if (!isUuid(assignmentId)||!isUuid(taskId)) return inaccessible();
+const teacher=Astro.locals.user!.id;
+const course=await teachingCourse(teacher,assignmentId);
+if (!course?.homework_enabled) return inaccessible();
+const detail=await homeworkDetail(course.id,taskId);
+if (!detail) return inaccessible();
+const {task,submissions}=detail;
+const canEdit = task.assignment_id === course.id;
+const lessons = canEdit ? await homeworkLessons(course.course_id) : [];
+const base='/teacher/'+course.id;
+let issue:FormIssue|undefined;
+let form=new FormData();
+if (Astro.request.method==='POST') {
+  form=await Astro.request.formData();
+  const result=await runForm(async()=>{
+    const action=field(form,'action');
+    if (action === 'edit' && !canEdit) return inaccessible();
+    const ok=action==='edit' ? await saveHomework(teacher,course.id,form,task.id) : action==='review' && await reviewHomework(teacher,course.id,task.id,form);
+    return ok ? seeOther(base+'/'+task.id+'?saved='+action) : inaccessible();
+  }, error=>{issue=error;});
+  if (result) return result;
+  Astro.response.status=400;
+}
+const editing=field(form,'action')==='edit';
+const saved=Astro.url.searchParams.get('saved');
+---
+<Shell title={task.title}><div class="container page">
+  <a class="crumb" href={base}><ArrowLeft size={16}/> {course.group_name}</a>
+  <header class="page-heading"><h1>{task.title}</h1><p>{course.title} · {course.group_name}{task.lesson_position && ' · Урок '+task.lesson_position}</p></header>
+  <Notice message={saved==='created' ? 'Задание доступно группе.' : saved==='edit' ? 'Условие обновлено.' : saved==='review' ? 'Результат проверки доступен студенту.' : undefined}/>
+  <Notice message={issue?.message} error/>
+  <div class="grid-main">
+    <section class="panel stack"><h2>Работы студентов</h2>
+      {submissions.length ? submissions.map(s=><HomeworkSubmission submission={s} authorHref={base+'/students/'+s.student_id}>
+        {s.status==='pending' && <form method="post" class="form">
+          <input type="hidden" name="action" value="review"/><input type="hidden" name="submission" value={s.id}/>
+          <Field name="feedback" id={'feedback-'+s.id} label="Комментарий" rows={3} max={4000} hint="Для доработки укажите, что исправить." value={field(form,'submission')===s.id ? field(form,'feedback') : ''}/>
+          <div class="actions"><button class="button" name="decision" value="accepted">Принять работу</button>
+            <button class="button quiet" name="decision" value="revision">Вернуть на доработку</button></div></form>}
+      </HomeworkSubmission>) : <p class="muted">Студенты этой группы пока не отправили работы.</p>}
+    </section>
+    <section class="panel stack"><h2>Условие задания</h2><p class="homework-text">{task.instructions}</p>
+      {canEdit && <details class="settings-disclosure" open={editing}><summary>Редактировать задание</summary><form method="post" class="form">
+        <input type="hidden" name="action" value="edit"/><input type="hidden" name="revision" value={editing ? field(form,'revision') : task.revision}/>
+        <Field name="title" label="Название задания" required max={160} value={editing ? field(form,'title') : task.title} issue={issue}/>
+        <Field name="instructions" label="Условие задания" rows={6} required max={16000} value={editing ? field(form,'instructions') : task.instructions} issue={issue}/>
+        <HomeworkLessonField {lessons} value={editing ? field(form,'lesson_id') : task.lesson_id} />
+        <button class="button">Сохранить изменения</button></form></details>}
+    </section>
+  </div>
+</div></Shell>

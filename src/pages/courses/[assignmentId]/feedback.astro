@@ -1,0 +1,30 @@
+---
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import FeedbackList from '@/components/FeedbackList.astro';
+import { learnerSurveys } from '@/server/nps.ts';
+import { studentFeedback } from '@/server/feedback.ts';
+import { studentAssignment } from '@/server/student.ts';
+import { inaccessible } from '@/server/http.ts';
+import { isUuid } from '@/server/validation.ts';
+
+const {assignmentId} = Astro.params;
+if (!isUuid(assignmentId)) return inaccessible();
+const student = Astro.locals.user!.id;
+const course = await studentAssignment(student,assignmentId);
+if (!course) return inaccessible();
+const [messages,surveys] = await Promise.all([studentFeedback(course.id,student),learnerSurveys(student,course.id)]);
+---
+<StudentLayout title="Обратная связь" section="Обратная связь" {course}>
+  <div class="container page">
+    <header class="page-heading"><h1>Обратная связь</h1><p>{course.title} · {course.group_name}</p></header>
+    <div class="stack reading">
+      {surveys.length>0 && <section class="panel stack"><h2>Опросы курса</h2><ul class="list">{surveys.map(s=><li id={'nps-'+s.id}>
+        <a class="builder-material-row" href={'/courses/'+course.id+'/feedback/'+s.id}><span class="builder-row-copy">
+          <strong>{s.title}</strong><small>{s.meeting_title || s.lesson_title || 'Весь курс'}</small></span>
+          <span class:list={['status',s.score!==null && 'good']}>{s.score!==null?'Вы ответили · '+s.score+' из 10':'Пройти опрос'}</span></a>
+      </li>)}</ul></section>}
+      <section class="panel stack">{surveys.length>0 && <h2>Комментарии преподавателей</h2>}
+        <FeedbackList {messages} homeworkBase={'/courses/'+course.id+'/homework/'} /></section>
+    </div>
+  </div>
+</StudentLayout>

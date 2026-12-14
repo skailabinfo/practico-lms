@@ -1,0 +1,52 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
+import Field from '@/components/Field.astro';
+import HomeworkLessonField from '@/components/HomeworkLessonField.astro';
+import Notice from '@/components/Notice.astro';
+import TeacherCourseNav from '@/components/TeacherCourseNav.astro';
+import Shell from '@/layouts/Shell.astro';
+import { homeworkLessons, homeworkList, saveHomework } from '@/server/homework.ts';
+import { teachingCourse } from '@/server/teaching.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { isUuid, field } from '@/server/validation.ts';
+const {assignmentId}=Astro.params;
+const teacher=Astro.locals.user!.id;
+if (!isUuid(assignmentId)) return inaccessible();
+const course=await teachingCourse(teacher,assignmentId);
+if (!course) return inaccessible();
+const path='/teacher/'+course.id;
+if (!course.homework_enabled) {
+  return Astro.request.method === 'POST' ? inaccessible() : Astro.redirect(path+'/students');
+}
+let issue:FormIssue|undefined;
+let form=new FormData();
+if (Astro.request.method==='POST') {
+  form=await Astro.request.formData();
+  const response=await runForm(async()=>{
+    const id=await saveHomework(teacher,course.id,form);
+    return id ? seeOther(path+'/'+id+'?saved=created') : inaccessible();
+  }, error=>{issue=error;});
+  if(response) return response;
+  Astro.response.status=400;
+}
+const [tasks,lessons] = await Promise.all([homeworkList(course.id),homeworkLessons(course.course_id)]);
+---
+<Shell title={course.group_name}><div class="container page">
+  <a class="crumb" href="/teacher"><ArrowLeft size={16}/> Мои группы</a>
+  <header class="page-heading"><h1>{course.group_name}</h1><p>{course.title}</p></header>
+  <TeacherCourseNav assignment={course.id} homeworkEnabled={course.homework_enabled} active="homework" />
+  <div class="grid-main">
+    <section class="panel stack"><h2>Домашние задания</h2>{tasks.length ? <ul class="list">
+      {tasks.map(task=><li><a class="course-choice" href={path+'/'+task.id}><span><strong>{task.title}</strong>
+        <small>{task.assignment_id === null && 'Задание курса · '}{task.lesson_position && 'Урок '+task.lesson_position+' · '}{task.pending ? 'На проверке · '+task.pending : 'Работ на проверке нет'}</small></span><ChevronRight size={16}/></a></li>)}
+    </ul> : <p class="muted">В этой группе пока нет домашних заданий.</p>}</section>
+    <form method="post" class="panel form"><h2>Новое задание</h2>
+      <Notice error message={issue?.message}/><input type="hidden" name="request_id" value={field(form,'request_id')||randomUUID()}/>
+      <Field name="title" label="Название задания" required max={160} value={field(form,'title')} issue={issue}/>
+      <Field name="instructions" label="Условие задания" rows={6} required max={16000} value={field(form,'instructions')} issue={issue}/>
+      <HomeworkLessonField {lessons} value={field(form,'lesson_id')} />
+      <button class="button">Выдать задание группе</button>
+    </form>
+  </div>
+</div></Shell>

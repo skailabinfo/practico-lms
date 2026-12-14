@@ -1,0 +1,24 @@
+---
+import { Check } from 'lucide-react';
+import type { LessonRow } from '@/server/student.ts';
+import { materialTitle } from '@/server/lesson-views.ts';
+interface Props { assignmentId:string; lesson:LessonRow; material:'video'|'notes'; inLesson?:boolean }
+const { assignmentId, lesson, material, inLesson } = Astro.props;
+const checked = lesson.done_materials.includes(material);
+const label = materialTitle(lesson.resources,material);
+const actionLabel = checked ? 'Снять отметку' : 'Отметить пройденным';
+---
+<form method="post" action={`/courses/${assignmentId}`} class="material-mark">
+  <input type="hidden" name="action" value="material" />
+  <input type="hidden" name="lesson_id" value={lesson.id} />
+  <input type="hidden" name="revision_id" value={lesson.revision_id} />
+  <input type="hidden" name="material" value={material} />
+  <input type="hidden" name="done" value={checked ? '0' : '1'} />
+  {inLesson && <input type="hidden" name="source" value="lesson" />}
+  <button type="submit" aria-pressed={checked}
+    aria-label={inLesson ? undefined : `${label} пройден · урок ${lesson.position}`}
+    title={inLesson ? undefined : actionLabel}>
+    <span class="material-box" aria-hidden="true">{checked && <Check size={13} strokeWidth={3} />}</span>
+    {inLesson && <span>{checked ? 'Пройдено' : 'Отметить материал пройденным'}</span>}
+  </button>
+</form>

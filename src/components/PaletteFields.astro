@@ -1,0 +1,59 @@
+---
+import AppearanceColor from './AppearanceColor.astro';
+import { paletteIssue, paletteKeys, paletteLabels, paletteMode, palettes, paletteVariables, type Palette, type ThemeMode } from '@/lib/appearance.ts';
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props { prefix:string; mode:ThemeMode; colors:Palette; issue?:FormIssue; sample?:boolean }
+const {prefix,mode,colors,issue,sample=false} = Astro.props;
+const presets = Object.entries(palettes).filter(([,preset])=>paletteMode(preset.colors)===mode);
+const warning = paletteIssue(colors,mode);
+---
+<div class="palette-fields stack-small" data-palette-fields={prefix} data-palette-mode={mode}>
+  {sample && <div class="palette-sample" style={paletteVariables(colors)} data-palette-sample aria-hidden="true">
+    <span>Фон</span><span>Карточка</span><span>Акцент</span>
+  </div>}
+  <div class="appearance-presets" aria-label="Готовые палитры" role="group">
+    {presets.map(([key,preset])=><button type="button" data-preset={key}
+      aria-pressed={paletteKeys.every(color=>preset.colors[color]===colors[color]) ? 'true' : 'false'}>
+      <span class="appearance-swatches" aria-hidden="true">{['canvas','navigation','accent'].map(key=><i style={'--swatch:'+preset.colors[key as keyof Palette]} />)}</span>
+      <span>{preset.name}</span>
+    </button>)}
+  </div>
+  <div class="appearance-color-grid">
+    {paletteKeys.map(key=><AppearanceColor name={prefix+'_'+key} label={paletteLabels[key]} value={colors[key]} {issue} />)}
+  </div>
+  <p class="appearance-contrast hint" data-palette-warning role="status" hidden={!warning}>{warning?.message}</p>
+</div>
+<script>
+  import { paletteIssue, paletteKeys, palettes, paletteVariables, type Palette, type ThemeMode } from '@/lib/appearance.ts';
+
+  for (const group of document.querySelectorAll<HTMLElement>('[data-palette-fields]')) {
+    const prefix = group.dataset.paletteFields!;
+    const mode = group.dataset.paletteMode as ThemeMode;
+    const inputs = new Map(paletteKeys.map(key=>[key,group.querySelector<HTMLInputElement>('[name="'+prefix+'_'+key+'"]')!]));
+    const presets = [...group.querySelectorAll<HTMLButtonElement>('[data-preset]')];
+    const sample = group.querySelector<HTMLElement>('[data-palette-sample]');
+    const warning = group.querySelector<HTMLElement>('[data-palette-warning]')!;
+    function update() {
+      const colors = Object.fromEntries([...inputs].map(([key,input])=>[key,input.value])) as Palette;
+      for (const item of presets) {
+        const preset = palettes[item.dataset.preset as keyof typeof palettes];
+        item.setAttribute('aria-pressed',String(paletteKeys.every(key=>preset.colors[key]===colors[key])));
+      }
+      for (const output of group.querySelectorAll<HTMLOutputElement>('output')) {
+        output.value = group.querySelector<HTMLInputElement>('#'+output.htmlFor.value)!.value.toUpperCase();
+      }
+      if (sample) for (const [key,value] of Object.entries(paletteVariables(colors))) sample.style.setProperty(key,value);
+      const issue = paletteIssue(colors,mode);
+      warning.hidden = !issue;
+      warning.textContent = issue?.message ?? '';
+    }
+    for (const button of presets) button.addEventListener('click',()=>{
+      const preset = palettes[button.dataset.preset as keyof typeof palettes];
+      for (const [key,input] of inputs) input.value = preset.colors[key];
+      group.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    group.addEventListener('input',update);
+    update();
+  }
+</script>

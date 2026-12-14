@@ -1,0 +1,9 @@
+---
+import type { MailAudience } from '@/server/mail-dispatch.ts';
+const {audience,templateId}=Astro.props as {audience:MailAudience;templateId:string};
+---
+<input type="hidden" name="template" value={templateId} />
+<input type="hidden" name="mode" value={audience.mode} />
+{audience.mode==='group' ? <input type="hidden" name="group" value={audience.groupId} /> : audience.people.map(p=><>
+  <input type="hidden" name="member" value={p.userId} /><input type="hidden" name={'group-'+p.userId} value={p.groupId} />
+</>)}

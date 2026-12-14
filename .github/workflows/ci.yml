@@ -1,0 +1,86 @@
+name: Practico LMS
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: practico
+          POSTGRES_USER: practico
+          POSTGRES_PASSWORD: practico
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U practico -d practico"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+      mailpit:
+        image: axllent/mailpit:v1.27.8
+        env:
+          MP_ENABLE_CHAOS: "true"
+        ports:
+          - 11025:1025
+          - 18025:8025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm run check:project
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm sbom --package-lock-only --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.cdx.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-inventory
+          path: ${{ runner.temp }}/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: docker build -t practico-lms:verified .
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end with PostgreSQL and Mailpit
+        env:
+          ADMIN_EMAIL: admin@practico.test
+          ADMIN_PASSWORD: Local-practico-123
+        run: |
+          cp .env.example .env
+          docker run -d --name practico-ci --network host --env-file .env practico-lms:verified
+          trap 'docker logs --tail 60 practico-ci; docker stop practico-ci' EXIT
+          curl --retry 35 --retry-all-errors --retry-delay 1 --fail --silent http://localhost:4328/api/health
+          docker exec -e ADMIN_EMAIL -e ADMIN_PASSWORD practico-ci node scripts/create-admin.ts
+          npm run test:e2e
+          npm run test:deletion
+          npm run test:mcp
+          npm run test:teacher-mcp
+          npm run test:google-calendar
+          npm run test:group-materials
+          npm run test:lesson-release
+          npm run test:teacher-consultations
+          npm run test:team-mail
+          npm run test:homework
+          npm run test:nps
+          npm run test:course-program
+          npm run test:appearance
+          npm run test:enrollment
+          docker stop practico-ci
+          trap - EXIT
+          npm run test:mail-retry

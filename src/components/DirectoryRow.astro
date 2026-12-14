@@ -1,0 +1,30 @@
+---
+import { BookOpen, ChevronRight, Users } from 'lucide-react';
+
+interface Props {
+  kind: 'course' | 'group';
+  id: string;
+  href: string;
+  title: string;
+  description?: string | null;
+  image?: string;
+  imagePosition?: string;
+  status: string;
+  active: boolean;
+}
+const { kind, id, href, title, description, status, active, image, imagePosition } = Astro.props;
+const Icon = kind === 'group' ? Users : BookOpen;
+---
+<li>
+  <a class:list={['directory-row',{'has-cover':image}]} {href} aria-labelledby={'name-'+id} aria-describedby={'status-'+id}>
+    {image ? <img class="directory-cover-thumb" src={image} alt="" width="76" height="48" loading="lazy" decoding="async" style={{objectPosition:imagePosition}} />
+      : <span class="directory-symbol"><Icon size={20} aria-hidden="true" /></span>}
+    <span class="directory-copy">
+      <strong id={'name-'+id}>{title}</strong>
+      {description && <small>{description}</small>}
+    </span>
+    <span class:list={['status', {good:active}]} id={'status-'+id}>{status}</span>
+    <ChevronRight className="row-arrow" size={17} aria-hidden="true" />
+  </a>
+  <slot />
+</li>

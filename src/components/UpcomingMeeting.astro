@@ -1,0 +1,55 @@
+---
+import { meetingLinkLabel } from '@/server/meeting-link.ts';
+import DateTile from './DateTile.astro';
+import { Video } from 'lucide-react';
+import { calendarDay, courseCalendarPath, dayKey, meetingTime, workshopPath } from '@/server/calendar.ts';
+import type { StudentMeeting } from '@/server/student.ts';
+
+interface Props {
+  meeting: StudentMeeting | undefined;
+  standalone?: boolean;
+  workshop?: boolean;
+}
+const { meeting, standalone, workshop } = Astro.props;
+const label = meeting?.has_ended ? 'Воркшоп завершен' : meeting?.in_progress ? (standalone ? 'Воркшоп идет' : 'Встреча идет') : standalone ? 'Воркшоп' : 'Ближайшая встреча';
+---
+{meeting && <section class:list={['upcoming-meeting',{'workshop-detail':standalone}]} aria-label={label} id={standalone ? 'event-details' : undefined}
+  data-class-start={standalone && !meeting.has_ended ? meeting.starts_at.getTime() : undefined}
+  data-class-end={standalone && !meeting.has_ended ? meeting.ends_at.getTime() : undefined}>
+  <div class="meeting-mast">
+    <DateTile date={meeting.starts_at} timeZone={meeting.calendar_timezone} />
+    <div class="meeting-label"><span data-class-label>{label}</span></div>
+  </div>
+  <div class="stack-small meeting-detail">
+    {standalone ? <h1>{meeting.title}</h1> : <h2><a href={workshop ? workshopPath(meeting.assignment_id,meeting.id) : courseCalendarPath(meeting.assignment_id,dayKey(meeting.starts_at,meeting.calendar_timezone).slice(0,7),{event:'meeting-'+meeting.id})}>{meeting.title}</a></h2>}
+    <p><time datetime={meeting.starts_at.toISOString()}>{calendarDay(meeting.starts_at,meeting.calendar_timezone)} · {meetingTime(meeting.starts_at,meeting.ends_at,meeting.calendar_timezone)}</time></p>
+  </div>
+  <slot />
+  {!meeting.has_ended && meeting.zoom_url && <div class="actions" data-join><a class:list={['button',{quiet:!standalone}]} href={meeting.zoom_url} target="_blank" rel="noopener noreferrer">
+    <Video size={16} aria-hidden="true" /> {meetingLinkLabel(meeting.zoom_url)}
+  </a></div>}
+  {standalone && !meeting.has_ended && !meeting.zoom_url && <p class="hint" data-join>Ссылка для подключения появится здесь, когда ее добавит организатор.</p>}
+</section>}
+
+<script>
+  const card = document.querySelector<HTMLElement>('[data-class-start]');
+  if (card) {
+    const start = Number(card.dataset.classStart);
+    const end = Number(card.dataset.classEnd);
+    const label = card.querySelector<HTMLElement>('[data-class-label]');
+    const join = card.querySelector<HTMLElement>('[data-join]');
+    let timer: number;
+    function updateClass() {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      const status = now >= end ? 'Воркшоп завершен' : now >= start ? 'Воркшоп идет' : 'Воркшоп';
+      if (label) label.textContent = status;
+      card?.setAttribute('aria-label',status);
+      if (join) join.hidden = now >= end;
+      if (now < end) timer = window.setTimeout(updateClass,Math.min((now < start ? start : end) - now,2147483647));
+    }
+    updateClass();
+    document.addEventListener('visibilitychange',updateClass);
+    window.addEventListener('pageshow',updateClass);
+  }
+</script>

@@ -1,0 +1,17 @@
+---
+import ConsultationAllowance from './ConsultationAllowance.astro';
+import Field from './Field.astro';
+import { field } from '@/server/validation.ts';
+import type { FormIssue } from '@/server/http.ts';
+interface Props { form: FormData; issue?: FormIssue; hasActive?: boolean }
+const { form, issue, hasActive } = Astro.props;
+---
+<input type="hidden" name="action" value="add" />
+<div class="group-member-fields">
+  <Field name="name" label="Имя участника" value={field(form,'name')} max={160} required issue={issue} />
+  <Field name="email" label="Email участника" type="email" value={field(form,'email')} max={254} required issue={issue} />
+</div>
+{hasActive !== undefined && <>
+  <ConsultationAllowance {form} {issue} />
+  <p class="hint">{hasActive ? 'Новому участнику придет письмо с доступом к курсу.' : 'Приглашение придет после открытия доступа к курсу.'}</p>
+</>}

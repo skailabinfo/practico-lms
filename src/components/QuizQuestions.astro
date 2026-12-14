@@ -1,0 +1,36 @@
+---
+import type { PublicQuestion, QuizAnswers } from '@/server/quiz.ts';
+import { quizLimits } from '@/lib/quiz-format.ts';
+interface Props { questions: PublicQuestion[]; answers?: QuizAnswers; invalid?: boolean }
+const { questions, answers = {}, invalid } = Astro.props;
+---
+{questions.map((question,number) => {
+  const answer = answers[question.id];
+  const selected = Array.isArray(answer) ? answer : [answer];
+  const multiple = question.kind === 'multiple';
+  return <fieldset class="stack-small" aria-describedby={invalid ? 'form-error' : undefined}>
+    <legend>{number+1}. {question.prompt}</legend>
+    {question.points && <p class="hint">Баллы за вопрос · {question.points}</p>}
+    {question.kind==='matching' ? <div class="stack-small">
+      <p class="hint">Выберите соответствие для каждого элемента. Каждый вариант используется один раз.</p>
+      {question.leftItems?.map((left,i)=><div class="field"><label for={'pair-'+left.id}>{left.text}</label>
+        <select id={'pair-'+left.id} name={'answer-'+question.id} required>
+          <option value="">Выберите соответствие</option>
+          {question.options.map(option=><option value={option.id} selected={Array.isArray(answer) && answer[i]===option.id}>{option.text}</option>)}
+        </select></div>)}
+    </div> : question.kind==='long' ? <div class="field"><label for={'answer-'+question.id}>Ваш развернутый ответ</label>
+      <textarea id={'answer-'+question.id} name={'answer-'+question.id} aria-describedby={'review-hint-'+question.id} rows={5} maxlength={quizLimits.longAnswer} required>{typeof answer==='string' ? answer : ''}</textarea>
+      <small id={'review-hint-'+question.id} class="hint">Ответ проверит преподаватель.</small></div>
+    : question.kind === 'text' || question.kind==='exact' ? <div class="field">
+      <label for={'answer-'+question.id}>Ваш ответ</label>
+      <input id={'answer-'+question.id} name={'answer-'+question.id} aria-describedby={question.kind==='text'?'review-hint-'+question.id:undefined} value={typeof answer === 'string' ? answer : ''} maxlength={quizLimits.answer} required />
+      {question.kind==='text' && <small id={'review-hint-'+question.id} class="hint">Ответ проверит преподаватель.</small>}
+    </div> : <>
+      {multiple && <p class="hint">Выберите все подходящие варианты.</p>}
+      {question.options.map(option => <label class="option quiz-answer-option">
+        <input type={multiple ? 'checkbox' : 'radio'} name={'answer-'+question.id} value={option.id} checked={selected.includes(option.id)} required={!multiple} />
+        {option.text}
+      </label>)}
+    </>}
+  </fieldset>;
+})}

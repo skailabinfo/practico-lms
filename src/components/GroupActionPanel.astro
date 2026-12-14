@@ -1,0 +1,75 @@
+---
+import { Plus } from 'lucide-react';
+import Notice from './Notice.astro';
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props {
+  id: string; title: string; actionLabel?: string; submitLabel?: string; count?: number;
+  pageHeading?: boolean; secondary?: boolean; issue?: FormIssue; expanded?:boolean;
+}
+const { id, title, actionLabel, submitLabel, count, pageHeading, secondary, issue } = Astro.props;
+const Heading = pageHeading ? 'h1' : 'h2';
+const { pathname, searchParams } = Astro.url;
+const filters = [...searchParams].filter(([key]) => ['q','group','selected','directory'].includes(key));
+const cancel = new URLSearchParams(filters).toString();
+const open = Boolean(issue || Astro.props.expanded) || searchParams.get('form') === id;
+---
+<section class="panel group-section" data-group-section aria-labelledby={id+'-title'}>
+  <header class="group-section-heading">
+    <div class="group-section-title">
+      <slot name="icon" />
+      <Heading id={id+'-title'}>{title}</Heading>
+      {count !== undefined && <span class="group-count">{count}</span>}
+    </div>
+    {actionLabel && <div class="group-section-actions"><form method="get" action={pathname} data-group-toggle>
+      {filters.map(([name,value]) => <input type="hidden" {name} {value} />)}
+      <button class:list={['button',{secondary}]} name="form" value={open ? '' : id} aria-expanded={open} aria-controls={id}>
+        <Plus size={17} aria-hidden="true" />
+        <span class="group-action-label">{actionLabel}</span><span class="group-action-collapse">Свернуть</span>
+      </button>
+    </form><slot name="actions" /></div>}
+  </header>
+  {!actionLabel && <Notice message={issue?.message} error />}
+  {actionLabel && <div class="group-inline" id={id} data-group-editor hidden={!open}>
+    <form method="post" action={pathname+(cancel ? '?'+cancel : '')} class="form">
+      <Notice message={issue?.message} error />
+      <slot name="fields" />
+      <div class="actions">
+        <button class="button" type="submit">{submitLabel}</button>
+        <a class="button quiet" data-group-cancel href={pathname+(cancel ? '?'+cancel : '')+'#'+id+'-title'}>Отмена</a>
+      </div>
+    </form>
+  </div>}
+  <slot />
+</section>
+<script>
+  for (const panel of document.querySelectorAll<HTMLElement>('[data-group-section]')) {
+    const toggle = panel.querySelector<HTMLFormElement>('[data-group-toggle]');
+    const trigger = toggle?.querySelector('button');
+    const editor = panel.querySelector<HTMLElement>('[data-group-editor]');
+    if (!toggle || !trigger || !editor) continue;
+    const form = editor.querySelector('form');
+    const changeOpen = (expanded: boolean) => {
+      editor.hidden = !expanded;
+      trigger.setAttribute('aria-expanded', String(expanded));
+      if (expanded) editor.querySelector<HTMLElement>('input:not([type=hidden]):enabled, select:enabled, textarea:enabled')?.focus();
+      else trigger.focus();
+    };
+    toggle.addEventListener('submit', event => {
+      event.preventDefault();
+      changeOpen(editor.hasAttribute('hidden'));
+    });
+    editor.querySelector('[data-group-cancel]')?.addEventListener('click', event => {
+      event.preventDefault();
+      form?.reset();
+      changeOpen(false);
+    });
+    editor.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        form?.reset();
+        changeOpen(false);
+      }
+    });
+  }
+</script>

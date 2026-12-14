@@ -1,0 +1,14 @@
+---
+interface Props { completed: number; total: number; heading?: string }
+const { completed, total, heading } = Astro.props;
+const noun = new Intl.PluralRules('ru').select(total) === 'one' ? 'урока' : 'уроков';
+const label = `Пройдено ${completed} из ${total} ${noun}`;
+const finished = total > 0 && completed === total;
+const percent = finished ? 100 : total ? Math.min(99, Math.round(100 * completed / total)) : 0;
+---
+<div class:list={['progress-block', { 'study-progress': heading, 'is-complete': heading && finished }]}>
+  {heading && <h2>{heading}</h2>}
+  <p>{label}</p>
+  {heading && <span class="completion-value" aria-hidden="true">{percent}<small>%</small></span>}
+  <progress value={completed} max={Math.max(total, 1)} aria-label={heading ?? label} aria-valuetext={label}></progress>
+</div>

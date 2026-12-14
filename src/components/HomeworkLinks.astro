@@ -1,0 +1,13 @@
+---
+import { ClipboardList, ChevronRight } from 'lucide-react';
+import { homeworkStatus, type HomeworkRow } from '@/server/homework.ts';
+interface Props { assignmentId: string; tasks: HomeworkRow[]; showLesson?: boolean }
+const {assignmentId,tasks,showLesson} = Astro.props;
+---
+<ul class="list homework-links">
+  {tasks.map(task => <li><a class="course-choice" href={'/courses/'+assignmentId+'/homework/'+task.id}>
+    <ClipboardList size={19} aria-hidden="true" />
+    <span><strong>{task.title}</strong><small>{showLesson && task.lesson_position ? 'Урок '+task.lesson_position+' · ' : ''}{task.status ? homeworkStatus[task.status] : 'К сдаче'}</small></span>
+    <ChevronRight size={16} aria-hidden="true" />
+  </a></li>)}
+</ul>

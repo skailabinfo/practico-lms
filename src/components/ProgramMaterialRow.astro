@@ -1,0 +1,24 @@
+---
+import { Paperclip, BookOpenText, ClipboardList, CirclePlay, Video, ListChecks, MessageSquareText, ListTodo } from 'lucide-react';
+import type { FormIssue } from '@/server/http.ts';
+import ProgramRename from './ProgramRename.astro';
+import ProgramActions from './ProgramActions.astro';
+import {programAnchor, type ProgramItem,type ProgramSection} from '@/server/course-program.ts';
+interface Props {item:ProgramItem;section:ProgramSection;manage:boolean;archived:boolean;form:FormData;issue?:FormIssue}
+const {item,section,manage,archived,form,issue}=Astro.props;
+const icons={file:Paperclip,notes:BookOpenText,video:CirclePlay,quiz:ListChecks,homework:ClipboardList,test:ListTodo,nps:MessageSquareText,workshop:Video,lesson:BookOpenText};
+const labels={file:'Файл',notes:'',video:'',quiz:'',lesson:'',homework:'Домашнее задание',test:'Тест группы',nps:'NPS-опрос',workshop:'Воркшоп'};
+const Icon=icons[item.kind];
+const editable=manage || ['notes','video','quiz'].includes(item.kind) || item.kind==='file' && section.id!=='course';
+const detail=[labels[item.kind],item.detail].filter(Boolean).join(' · ');
+---
+<li class="program-material" data-program-row data-key={item.key} data-parent={section.id} id={programAnchor(item.kind,item.id)}>
+  <span class="program-kind" data-kind={item.kind}><Icon size={18} aria-hidden="true"/></span>
+  <div class="program-item-copy">
+    {archived ? <strong>{item.title}</strong> : editable && item.token!==undefined ? <div class="program-title-line">
+      <a href={item.href}>{item.title}</a><ProgramRename kind={item.kind} section={section.id} id={item.id} title={item.title} token={item.token} label={(item.kind==='workshop'?'воркшоп ':'')+'«'+item.title+'»'} {form} {issue}/>
+    </div> : <a href={item.href}>{item.title}</a>}
+    {detail && <small>{detail}</small>}
+  </div>
+  {!archived && <ProgramActions {item} {section} {manage} remove={item.kind==='file' && !editable?undefined:item.remove}/>}
+</li>

@@ -1,0 +1,54 @@
+---
+import { ArrowLeft, Send } from 'lucide-react';
+import MailAudienceFields from './MailAudienceFields.astro';
+import { exampleMail } from '@/server/mail-copy.ts';
+import { origin, supportEmail } from '@/server/config.ts';
+import type { MailAudience, prepareDispatch } from '@/server/mail-dispatch.ts';
+
+type Props = { prepared:Awaited<ReturnType<typeof prepareDispatch>>; audience:MailAudience; requestId:string; sampleId:string };
+const {prepared,audience,requestId,sampleId}=Astro.props;
+const {template,recipients}=prepared;
+const sample=recipients.find(p=>p.id===sampleId) ?? recipients[0];
+const example=exampleMail(template,{...sample,title:sample.title ?? undefined},origin,sample.activated,{assignmentId:sample.assignment_id,support:supportEmail});
+const from=process.env.MAIL_FROM;
+const count=recipients.length;
+const noun={one:'письмо',few:'письма',many:'писем'}[new Intl.PluralRules('ru').select(count) as 'one'|'few'|'many'] ?? 'писем';
+const path='/admin/mail?view=send';
+---
+<section class="panel stack mail-review" aria-labelledby="mail-review-title">
+  <div class="toolbar"><h2 id="mail-review-title" tabindex="-1">Предпросмотр перед отправкой</h2>
+    <form method="post" action={path}><MailAudienceFields {audience} templateId={template.id} />
+      <button class="button quiet" name="action" value="edit-send"><ArrowLeft size={15} aria-hidden="true" />Изменить выбор</button>
+    </form>
+  </div>
+  <div class="mail-review-layout">
+    <div class="mail-letter stack-small">
+      <div class="mail-envelope">
+        <div><span>Кому</span><strong>{sample.name} · {sample.email}</strong></div>
+        {from && <div><span>От кого</span><span>{from}</span></div>}
+        <div><span>Тема</span><strong>{example.subject}</strong></div>
+      </div>
+      <iframe class="mail-preview" sandbox="" referrerpolicy="no-referrer" title="Письмо перед отправкой" srcdoc={example.html}></iframe>
+    </div>
+    <aside class="mail-review-audience stack">
+      <div class="stack-small"><h3>Получатели · {count}</h3><p class="hint">{audience.mode==='group'?'Вся группа · '+sample.group_name:'Выбранные участники'}</p></div>
+      {count>1 && <form method="post" action={path+'#mail-review-title'} class="form mail-sample">
+        <MailAudienceFields {audience} templateId={template.id} /><input type="hidden" name="request_id" value={requestId} />
+        <input type="hidden" name="action" value="review" />
+        <p class="hint">Выберите адресата, чтобы посмотреть его письмо.</p>
+        <ul class="mail-review-list list" aria-label="Список адресатов">{recipients.map(p=><li>
+          <button type="submit" name="sample" value={p.id} aria-pressed={p.id===sample.id}>
+            <strong>{p.name}</strong><small>{p.email} · {p.group_name}</small>
+          </button>
+        </li>)}</ul>
+      </form>}
+      {prepared.excluded>0 && <p class="hint">Уже активировали кабинет и пропущены при отправке · {prepared.excluded}</p>}
+      {template.purpose!=='message' && !sample.activated && <p class="hint">В примере показан демонстрационный пароль. Участник получит личные данные для первого входа.</p>}
+    </aside>
+  </div>
+  <form class="mail-confirm" method="post" action={path}>
+    <MailAudienceFields {audience} templateId={template.id} />
+    <input type="hidden" name="request_id" value={requestId} /><input type="hidden" name="version" value={prepared.version} />
+    <button class="button" name="action" value="send"><Send size={16} aria-hidden="true" />Отправить {count} {noun}</button>
+  </form>
+</section>

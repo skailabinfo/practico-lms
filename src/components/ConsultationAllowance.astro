@@ -1,0 +1,36 @@
+---
+import { field } from '@/server/validation.ts';
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props { form: FormData; current?: number; issue?: FormIssue; label?: string }
+const { form, current = 0, issue, label = 'Доступно консультаций' } = Astro.props;
+const editing = form.get('consultation_mode') === 'optional';
+const enabled = editing ? form.has('consultations_enabled') : current > 0;
+const value = editing ? field(form,'consultation_limit') : String(current || 1);
+---
+<div class="consultation-allowance" data-consultation-allowance>
+  <input type="hidden" name="consultation_mode" value="optional" />
+  <label class="allowance-switch">
+    <input type="checkbox" role="switch" name="consultations_enabled" value="on" checked={enabled} aria-controls="allowance-limit" />
+    <span>Включить консультации</span>
+  </label>
+  <div class="field allowance-limit" id="allowance-limit">
+    <label for="consultation-limit">{label}</label>
+    <input type="number" name="consultation_limit" id="consultation-limit" min="1" max="999999" step="1"
+      placeholder="1" value={value} aria-invalid={issue?.field === 'consultation_limit' || undefined}
+      aria-describedby={issue?.field === 'consultation_limit' ? 'allowance-hint form-error' : 'allowance-hint'} />
+    <small class="hint" id="allowance-hint">По умолчанию доступна одна консультация.</small>
+  </div>
+</div>
+<script>
+  for (const section of document.querySelectorAll('[data-consultation-allowance]')) {
+    const toggle = section.querySelector<HTMLInputElement>('[role=switch]');
+    const amount = section.querySelector<HTMLInputElement>('[type=number]');
+    if (toggle && amount) {
+      const sync = () => { amount.disabled = !toggle.checked; };
+      sync();
+      toggle.addEventListener('change', sync);
+      toggle.form?.addEventListener('reset', () => queueMicrotask(sync));
+    }
+  }
+</script>

@@ -1,0 +1,49 @@
+/* Common control geometry and feedback across server-rendered pages and React islands. */
+.panel { border-color: var(--surface-edge); box-shadow: var(--surface-shadow); }
+.button:not(.quiet,.secondary) {
+  box-shadow: inset 0 1px 0 color-mix(in srgb,var(--color-white) 16%,transparent),
+    0 2px 5px -2px color-mix(in srgb,var(--color-action-hover) 35%,transparent);
+}
+.button.quiet { border-color: var(--quiet-edge); }
+.button:disabled { box-shadow: none; }
+.notice { display: flex; align-items: flex-start; gap: 10px; }
+.notice > svg { flex: none; margin-top: .2em; }
+.notice.success > svg { color: var(--color-green); }
+.field :is(input, select, textarea):focus-visible { background-color: var(--color-surface); border-color: var(--color-violet); outline-offset: 2px; }
+.option:has(:focus-visible) { outline: 3px solid var(--color-violet); outline-offset: 2px; }
+.prose-body th { background: var(--color-canvas); }
+.prose-body blockquote { padding: 12px 18px; background: var(--color-canvas); border-radius: 0 10px 10px 0; }
+.prose-body h2, .prose-body h3 { text-wrap: pretty; }
+
+@media (hover:hover) and (pointer:fine) {
+  .button.quiet:hover, .icon-button:hover { border-color: var(--color-action); color: var(--color-action); }
+  .button:not(.quiet,.secondary):enabled:hover, a.button:not(.quiet,.secondary):hover {
+    box-shadow: 0 4px 12px -5px color-mix(in srgb,var(--color-action-hover) 50%,transparent);
+  }
+  .field :is(input,select,textarea):not(:focus-visible,[aria-invalid=true]):hover { border-color: var(--color-muted); }
+  .option:hover, .slot-option:hover { border-color: var(--color-action); }
+  a.crumb:hover, .access-back:hover { text-underline-offset: .3em; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(.button, .nav-link, .signout, .study-link, .study-account, .study-account-panel a, .study-account-panel button,
+    .study-menu-button, .access-reveal, .icon-button, .nav-materials a, .outline-lesson, .timeline-row,
+    .material-box, .lesson-views a, .calendar-view-switch a, .option, .slot-option, .month-day, .agenda-item, .directory-row) {
+    transition: background-color var(--motion-hover) var(--ease-settle), color var(--motion-hover) var(--ease-settle),
+      border-color var(--motion-hover) var(--ease-settle), box-shadow var(--motion-hover) var(--ease-settle),
+      transform var(--motion-press) var(--ease-settle);
+  }
+  :is(.button, .icon-button, .study-menu-button, .access-reveal):not(:disabled):active { transform: translateY(1px) scale(.985); }
+  :is(.button, .crumb, .video-play) svg, .row-arrow, .outline-chevron {
+    transition: transform var(--motion-hover) var(--ease-settle);
+  }
+  :is(.study-account-panel,.study-menu-panel):popover-open { animation: menu-open var(--motion-panel) var(--ease-settle) both; }
+  .notice, .booking-success { animation: notice-in var(--motion-panel) ease-out; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover:hover) and (pointer:fine) {
+  .button:hover .lucide-arrow-right, .directory-row:hover .row-arrow { transform: translateX(3px); }
+  .crumb:hover .lucide-arrow-left { transform: translateX(-3px); }
+  .video-play:hover svg { transform: scale(1.06); }
+}
+@keyframes menu-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes notice-in { from { opacity: .5; } to { opacity: 1; } }

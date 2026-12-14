@@ -1,0 +1,20 @@
+---
+import { Paperclip, Plus, BookOpenText, ListChecks, CirclePlay, Video, ClipboardList, MessageSquareText, ListTodo } from 'lucide-react';
+import type {ProgramSection} from '@/server/course-program.ts';
+interface Props {base:string;section:ProgramSection;manage:boolean;admin:boolean}
+const {base,section,manage,admin}=Astro.props;
+const lesson=section.id==='course' ? null : section.id;
+const contextual=lesson ? '&lesson='+lesson : '';
+const edit=base+'/lessons/'+lesson+'?from=program&material=';
+const options=[
+  ...((lesson || manage)?[{name:'Файл',icon:Paperclip,href:base+'?add=file'+contextual+'#program-create'}]:[]),
+  ...(lesson?([{kind:'notes',name:'Конспект',icon:BookOpenText},{kind:'video',name:'Видео',icon:CirclePlay},{kind:'quiz',name:'Квиз урока',icon:ListChecks}]
+    .filter(o=>!section.items.some(i=>i.kind===o.kind)).map(o=>({...o,href:edit+o.kind}))):[]),
+  ...(manage?[{name:'Домашнее задание',icon:ClipboardList,href:lesson?edit+'homework':base+'?add=homework#program-create'},
+    {name:'Воркшоп',icon:Video,href:base+'?add=workshop'+contextual+'#program-create'},
+    {name:'Тест группы',icon:ListTodo,href:base+'?add=test'+contextual+'#program-create'}]:[]),
+  ...(admin?[{name:'NPS-опрос',icon:MessageSquareText,href:'/admin/feedback/surveys/new?course='+base.split('/').at(-1)+contextual+'&from=program'}]:[]),
+];
+---
+{options.length>0 && <details class="program-add"><summary><Plus size={16} aria-hidden="true"/>{lesson?'Добавить материал':'Добавить в курс'}</summary>
+  <div class="program-choices">{options.map(({name,icon:Icon,href})=><a href={href}><Icon size={16} aria-hidden="true"/>{name}</a>)}</div></details>}

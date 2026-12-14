@@ -1,0 +1,48 @@
+---
+import { TriangleAlert } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import { deleteConfirmed, deletionPreview, validTarget } from '@/server/deletion.ts';
+import { inaccessible, seeOther } from '@/server/http.ts';
+
+const { kind, id } = Astro.params;
+if (!id || !validTarget(kind, id)) return inaccessible();
+let error: string | undefined;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const stamp = form.get('stamp');
+  if (form.get('confirm') !== 'delete' || typeof stamp !== 'string' || !stamp) {
+    Astro.response.status = 400;
+    error = 'Подтвердите удаление кнопкой ниже.';
+  } else {
+    const result = await deleteConfirmed(kind, id, stamp);
+    if (result.state === 'missing') return inaccessible();
+    if (result.state === 'deleted') return seeOther(result.back+'?deleted='+kind);
+    Astro.response.status = 409;
+    error = 'Данные изменились. Проверьте обновленную информацию перед удалением.';
+  }
+} else if (!['GET','HEAD'].includes(Astro.request.method)) {
+  return new Response(null, {status: 405, headers: {Allow: 'GET, HEAD, POST'}});
+}
+const preview = await deletionPreview(kind, id);
+if (!preview) return inaccessible();
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+<Shell title={preview.label}>
+  <div class="container page deletion-page">
+    <section class="panel stack" aria-labelledby="delete-title">
+      <div class="delete-icon"><TriangleAlert size={22} aria-hidden="true" /></div>
+      <h1 id="delete-title">{preview.label}?</h1>
+      <div class="delete-subject"><strong>{preview.name}</strong>{preview.email && <p class="meta">{preview.email}</p>}</div>
+      <p>{preview.consequence}</p>
+      <dl class="deletion-counts">{preview.counts.map(({label,value}) => <div><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <p class="hint">После удаления восстановить данные через кабинет невозможно.</p>
+      <Notice message={error} error />
+      <form method="post" class="actions">
+        <input type="hidden" name="stamp" value={preview.stamp} />
+        <a class="button quiet" href={preview.cancel}>Отмена</a>
+        <button class="button delete-confirm" type="submit" name="confirm" value="delete">Удалить навсегда</button>
+      </form>
+    </section>
+  </div>
+</Shell>

@@ -1,0 +1,58 @@
+---
+import { Moon, Sun } from 'lucide-react';
+import { themeArea, themePreferencePath, themeVariants } from '@/lib/appearance.ts';
+
+const mode = Astro.locals.themePreference?.mode ?? themeVariants(Astro.locals.appearance!.theme,themeArea(Astro.locals.user?.role)).defaultMode;
+const next = mode==='dark' ? 'light' : 'dark';
+const back = Astro.url.pathname+Astro.url.search;
+---
+<form class="theme-toggle" method="post" action={themePreferencePath} data-theme-toggle>
+  <input type="hidden" name="action" value="set-mode" />
+  <input type="hidden" name="return_to" value={back} />
+  <button type="submit" name="mode" value={next} aria-label={next==='dark' ? 'Включить темную тему' : 'Включить светлую тему'}>
+    <Sun size={18} data-switch-icon="light" aria-hidden="true" /><Moon size={18} data-switch-icon="dark" aria-hidden="true" />
+  </button>
+  <p aria-live="polite" class="theme-toggle-feedback sr-only" data-theme-feedback></p>
+</form>
+<script>
+  import { isThemeMode, themeModeLabels, type ThemeMode } from '@/lib/appearance.ts';
+
+  const root = document.documentElement;
+  if (root.dataset.themeStyles) {
+    const colors = JSON.parse(root.dataset.themeStyles) as Record<ThemeMode,Record<string,string>>;
+    for (const toggle of document.querySelectorAll<HTMLFormElement>('[data-theme-toggle]')) {
+      const button = toggle.querySelector<HTMLButtonElement>('button')!;
+      const feedback = toggle.querySelector<HTMLElement>('[data-theme-feedback]')!;
+      toggle.addEventListener('submit',async event=>{
+        const mode = button.value;
+        if (!isThemeMode(mode)) return;
+        event.preventDefault();
+        const hadFocus = document.activeElement===button;
+        const data = new FormData(toggle,button);
+        feedback.textContent = '';
+        feedback.classList.add('sr-only');
+        button.disabled = true;
+        try {
+          const response = await fetch(toggle.getAttribute('action')!,{
+            method:'POST',body:data,headers:{Accept:'application/json'},signal:AbortSignal.timeout(8_000),
+          });
+          if (response.status!==204) throw new Error('Theme preference unavailable');
+          for (const [property,value] of Object.entries(colors[mode])) root.style.setProperty(property,value);
+          root.dataset.theme = mode;
+          if (mode==='dark') root.dataset.dark = 'true';
+          else delete root.dataset.dark;
+          document.querySelector('meta[name=theme-color]')?.setAttribute('content',colors[mode]['--color-nav']);
+          button.value = mode==='dark' ? 'light' : 'dark';
+          button.setAttribute('aria-label',mode==='dark' ? 'Включить светлую тему' : 'Включить темную тему');
+          feedback.textContent = themeModeLabels[mode]+' тема включена.';
+        } catch {
+          feedback.classList.remove('sr-only');
+          feedback.textContent = 'Не удалось сохранить тему. Попробуйте еще раз.';
+        } finally {
+          button.disabled = false;
+          if (hadFocus && document.activeElement===document.body) button.focus({preventScroll:true});
+        }
+      });
+    }
+  }
+</script>

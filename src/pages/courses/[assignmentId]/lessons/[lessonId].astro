@@ -1,0 +1,174 @@
+---
+import { ArrowLeft, ArrowRight, Check, ClipboardList } from 'lucide-react';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import HomeworkLinks from '@/components/HomeworkLinks.astro';
+import NpsSurvey from '@/components/NpsSurvey.astro';
+import { learnerSurveys, surveyTeachers } from '@/server/nps.ts';
+import Notice from '@/components/Notice.astro';
+import LessonMaterials from '@/components/LessonMaterials.astro';
+import MaterialMark from '@/components/MaterialMark.astro';
+import QuizReview from '@/components/QuizReview.astro';
+import QuizQuestions from '@/components/QuizQuestions.astro';
+import WorkshopLink from '@/components/WorkshopLink.astro';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { materialTitle, lessonViews, visibleLessonSections } from '@/server/lesson-views.ts';
+import { courseMeetings, getLesson, getResult, lessonAttempts, program, submitQuiz, visitLesson } from '@/server/student.ts';
+import { homeworkList } from '@/server/homework.ts';
+import { inProgramOrder } from '@/lib/program-order.ts';
+import { learnerProgram, type LearnerLink } from '@/server/learner-program.ts';
+import LearnerProgramLink from '@/components/LearnerProgramLink.astro';
+import { readQuizAnswers, type QuizAnswers } from '@/server/quiz.ts';
+import { field, isUuid } from '@/server/validation.ts';
+import { randomUUID } from 'node:crypto';
+
+const { assignmentId, lessonId } = Astro.params;
+if (!isUuid(assignmentId) || !isUuid(lessonId)) return inaccessible();
+const userId = Astro.locals.user!.id;
+const base = `/courses/${assignmentId}`;
+const path = `${base}/lessons/${lessonId}`;
+let issue: FormIssue | undefined;
+let answers: QuizAnswers = {};
+let submissionId = randomUUID() as string;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const result = await runForm(async () => {
+    const action = field(form,'action');
+    if (action === 'start' || action === 'complete') {
+      if (!await visitLesson(userId,assignmentId,lessonId,action === 'complete')) return inaccessible();
+      const target = new URLSearchParams();
+      const view = field(form,'view');
+      if (['video','notes','quiz'].includes(view)) target.set('view',view);
+      if (action === 'complete') target.set('complete','1');
+      return seeOther(target.size ? `${path}?${target}` : path);
+    }
+    if (action !== 'quiz') return inaccessible();
+    submissionId = field(form,'submission_id');
+    answers = readQuizAnswers(form);
+    const attempt = await submitQuiz(userId,assignmentId,lessonId,field(form,'revision_id'),submissionId,answers);
+    return attempt ? seeOther(`${path}?result=${attempt}#result`) : inaccessible();
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+  if (!isUuid(submissionId)) submissionId = randomUUID();
+}
+const [content,data,meetings] = await Promise.all([
+  getLesson(userId,assignmentId,lessonId),program(userId,assignmentId),courseMeetings(userId,assignmentId),
+]);
+if (!data || !content) return inaccessible();
+const { assignment, lessons } = data;
+const homework = assignment.homework_enabled ? await homeworkList(assignmentId,userId) : [];
+const lessonTasks = homework.filter(task => task.lesson_id === lessonId);
+const index = lessons.findIndex(lesson => lesson.id === lessonId);
+if (index < 0 || !lessons[index].is_open) return inaccessible();
+const surveys=await learnerSurveys(userId,assignmentId,null,lessonId);
+const surveyHosts=surveys.some(s=>s.score===null) ? await surveyTeachers(assignmentId,lessonId) : [];
+const current = lessons[index];
+const outline=await learnerProgram(userId,assignment,lessons,meetings,homework);
+const activities=(outline.sections.get(lessonId) ?? []).filter((item):item is LearnerLink=>item.kind==='test' || item.kind==='file');
+const sections = visibleLessonSections(current);
+const previous = lessons.slice(0,index).findLast(lesson=>lesson.is_open);
+const next = lessons.slice(index+1).find(lesson=>lesson.is_open);
+const workshops = meetings.filter(item => item.lesson_id === lessonId);
+const attemptId = Astro.url.searchParams.get('result');
+const result = attemptId ? await getResult(userId,assignmentId,lessonId,attemptId) : null;
+if (attemptId && !result) return inaccessible();
+const lessonLink = (id: string) => `${base}/lessons/${id}`;
+const requested = result || issue ? 'quiz' : Astro.url.searchParams.get('view');
+if ((requested==='notes' || requested==='quiz') && !sections.includes(requested)) return inaccessible();
+const { views, selected } = lessonViews({ videoId:content.video_id, notes:content.notes, hasQuiz:Boolean(content.quiz.length || result) },requested,sections);
+const blocks=inProgramOrder([
+  ...workshops.map(meeting=>({kind:'workshop' as const,key:'workshop:'+meeting.id,meeting})),
+  {kind:'materials' as const,key:selected},
+  ...lessonTasks.map(task=>({kind:'homework' as const,key:'homework:'+task.id,task})),
+  ...activities.map(item=>({kind:'activity' as const,key:item.key,item})),
+  ...surveys.map(survey=>({kind:'nps' as const,key:'nps:'+survey.id,survey})),
+],current.program_order,b=>b.key);
+const attempts=selected==='quiz' && content.quiz.length ? await lessonAttempts(userId,assignmentId,lessonId) : [];
+const following = views.includes(selected) ? views[views.indexOf(selected)+1] : undefined;
+const viewPath = (id: string) => `${path}?view=${id}`;
+---
+<StudentLayout course={assignment} {lessons} {meetings} {homework} {outline} currentLessonId={lessonId} {selected} section={`Урок ${current.position}`} title={content.title}>
+  <div class="container page lesson-page">
+    <nav class="lesson-crumbs" aria-label="Путь к уроку">
+      <a href={base}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
+    </nav>
+    <div class="lesson-main stack">
+      <header class="lesson-heading">
+        <div class="actions">
+          <span class="meta">Урок {index+1} из {lessons.length}</span>
+          <span class:list={['status',{ good:current.completed_at,pending:current.visited_at && !current.completed_at }]}>
+            {current.completed_at && <Check size={15} aria-hidden="true" />}
+            {current.completed_at ? 'Пройден' : current.visited_at ? 'В процессе' : 'Доступен'}
+          </span>
+        </div>
+        <h1>{content.title}</h1>
+      </header>
+      {blocks.map(block=>block.kind==='workshop' ? <nav class="lesson-workshops" aria-label="Воркшопы урока"><WorkshopLink meeting={block.meeting}/></nav> :
+        block.kind==='activity' ? <div class="panel"><LearnerProgramLink item={block.item}/></div> :
+        block.kind==='nps' ? <NpsSurvey survey={block.survey} assignment={assignmentId} teachers={surveyHosts} fromLesson/> :
+        block.kind==='homework' ? <section class="panel stack" aria-label="Домашние задания">
+          <div class="panel-header"><ClipboardList size={21} aria-hidden="true"/><h2>Домашние задания</h2></div>
+          <HomeworkLinks {assignmentId} tasks={[block.task]}/>
+        </section> :
+      (content.resources.files?.length && !views.length ? null : <LessonMaterials resources={content.resources} title={content.title} path={path} videoId={content.video_id} notes={content.notes}
+        format={content.notes_format} {sections} views={views} selected={selected}>
+        <Fragment slot="quiz">
+          {result && <section class="result stack" id="result" tabindex="-1" role="status" aria-labelledby="result-title">
+            <div class="result-summary stack-small">
+              <span class:list={['status',result.needs_review?'pending':'good']}>{result.needs_review?'На проверке у преподавателя':'Квиз сдан'}</span>
+              <h2 id="result-title">Результат квиза</h2>
+              {result.needs_review ? <p>Преподаватель проверит письменные ответы. Здесь появятся баллы и комментарий.</p> : <p class="result-score">{result.score} из {result.maximum}</p>}
+              <p class="hint">Редакция {result.version}</p>
+            </div>
+            <QuizReview items={result.items} />
+            <div class="actions">
+              <a class="button secondary" href={base}>К программе курса</a>
+              {content.quiz.length > 0 && <a class="button quiet" href={viewPath('quiz')}>Пройти квиз еще раз</a>}
+            </div>
+          </section>}
+          {!result && attempts.length>0 && <details class="stack-small"><summary>Мои попытки · {attempts.length}</summary><ul class="list">
+            {attempts.map(a=><li><a href={path+'?result='+a.id+'#result'}>{a.submitted_at.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК · {a.needs_review?'На проверке':a.score+' из '+a.maximum}</a></li>)}</ul></details>}
+          {content.quiz.length > 0 && !result && <section class="stack quiz" id="quiz">
+            <div class="stack-small">
+              <h2>{materialTitle(content.resources,'quiz','Квиз урока')}</h2>
+              <p class="muted">Ответьте на все вопросы.</p>
+            </div>
+            <form method="post" action={path} class="form">
+              <Notice message={issue?.message} error />
+              <input type="hidden" name="action" value="quiz" />
+              <input type="hidden" name="revision_id" value={content.revision_id} />
+              <input type="hidden" name="submission_id" value={submissionId} />
+              <QuizQuestions questions={content.quiz} answers={answers} invalid={Boolean(issue)} />
+              <button class="button" type="submit">Сдать квиз <ArrowRight size={16} aria-hidden="true" /></button>
+            </form>
+          </section>}
+        </Fragment>
+        <Fragment slot="actions">
+          {(selected === 'video' || selected === 'notes') && <MaterialMark {assignmentId} lesson={current} material={selected} inLesson />}
+          <Notice message={Astro.url.searchParams.has('complete') && current.completed_at ? 'Урок отмечен пройденным.' : undefined} />
+          {((!current.visited_at && content.quiz.length > 0) || following || (!content.quiz.length && !current.completed_at)) && <div class="lesson-view-actions actions">
+            {!current.visited_at && content.quiz.length > 0 && <form method="post" action={path}>
+              <input type="hidden" name="action" value="start" />
+              <input type="hidden" name="view" value={selected} />
+              <button type="submit" class="button quiet">Начать урок</button>
+            </form>}
+            {following && <a class="button secondary" href={viewPath(following)}>
+              {content.resources.titles?.[following] ?? {notes:'К конспекту',quiz:'К квизу',video:'К видео'}[following]} <ArrowRight size={16} aria-hidden="true" />
+            </a>}
+            {content.quiz.length === 0 && !current.completed_at && <form method="post" action={path}>
+              <input type="hidden" name="action" value="complete" />
+              <input type="hidden" name="view" value={selected} />
+              <button type="submit" class="button">Отметить пройденным</button>
+            </form>}
+          </div>}
+        </Fragment>
+      </LessonMaterials>))}
+      {!views.length && Boolean(content.resources.files?.length) && !current.completed_at && <form method="post" action={path}>
+        <button class="button" name="action" value="complete">Отметить урок пройденным</button></form>}
+      {(previous || next) && <nav class="lesson-nav" aria-label="Переход между уроками">
+        {previous && <a class="button quiet" href={lessonLink(previous.id)}><ArrowLeft size={16} aria-hidden="true" /> Предыдущий урок</a>}
+        {next && <a class="button quiet" href={lessonLink(next.id)}>Следующий урок <ArrowRight size={16} aria-hidden="true" /></a>}
+      </nav>}
+    </div>
+  </div>
+</StudentLayout>

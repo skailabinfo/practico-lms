@@ -1,0 +1,121 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, FileText, Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import Field from '@/components/Field.astro';
+import MailAudiencePicker from '@/components/MailAudiencePicker.astro';
+import MailDispatchReview from '@/components/MailDispatchReview.astro';
+import { deleteTemplate, getTemplate, listTemplates, saveTemplate } from '@/server/mail-templates.ts';
+import { dispatch, mailDirectory, mailHistory, prepareDispatch, type MailAudience } from '@/server/mail-dispatch.ts';
+import { exampleMail, purposeNames, validateCopy, type MailFormat } from '@/server/mail-copy.ts';
+import { field, FieldError, isUuid } from '@/server/validation.ts';
+import { runForm, seeOther, inaccessible, type FormIssue } from '@/server/http.ts';
+import { origin, supportEmail } from '@/server/config.ts';
+
+const query=Astro.url.searchParams;
+const all=await listTemplates();
+const find=(key:string|null)=>all.find(t=>t.id===key || (key==='invite'||key==='access') && t.purpose===key);
+const edit=query.get('edit');
+const removing=query.get('delete');
+const selected=find(edit ?? removing);
+const editing=selected ? await getTemplate(selected.id) : undefined;
+if ((edit && edit!=='new' || removing) && !editing || removing && editing?.purpose!=='message') return inaccessible();
+const view=edit || removing ? 'templates' : query.get('view') ?? (query.has('saved') || query.has('deleted') ? 'templates' : 'send');
+const base='/admin/mail';
+const library=base+'?view=templates';
+const editUrl=(id:string)=>base+'?edit='+id;
+const sendUrl=(id:string)=>base+'?view=send&template='+id;
+let templateId=find(query.get('template'))?.id ?? '';
+const [oldGroup='',oldUser='']=(query.get('target') ?? '').split('/');
+const groupId=query.get('group') ?? oldGroup;
+const userId=query.get('participant') ?? oldUser;
+let audience:MailAudience=userId ? {mode:'people',people:[{groupId,userId}]} : {mode:'group',groupId};
+const mode=editing?.purpose ?? 'message';
+let issue:FormIssue|undefined, preview=false;
+let prepared:Awaited<ReturnType<typeof prepareDispatch>>|undefined;
+let requestId=randomUUID() as string, sampleId='';
+let subject=editing?.subject ?? '',body=editing?.body ?? '',format:MailFormat=editing?.format ?? 'text';
+let revision=editing?.revision ?? '';
+if (Astro.request.method==='POST') {
+  const form=await Astro.request.formData();
+  const action=field(form,'action');
+  const result=await runForm(async()=>{
+    if (view==='send' && ['review','edit-send','send'].includes(action)) {
+      templateId=field(form,'template');
+      const target=field(form,'mode');
+      if (target==='group') audience={mode:'group',groupId:field(form,'group')};
+      else if (target==='people') audience={mode:'people',people:form.getAll('member').map(user=>{
+        if (typeof user!=='string' || !isUuid(user)) throw new FieldError('Проверьте выбранных участников.');
+        return {userId:user,groupId:field(form,'group-'+user)};
+      })};
+      else throw new FieldError('Выберите способ отправки.');
+      if (action==='send') {
+        await dispatch(templateId,audience,field(form,'request_id'),field(form,'version'));
+        return seeOther(base+'?view=history&sent=1');
+      }
+      if (action==='review') {
+        prepared=await prepareDispatch(templateId,audience);
+        sampleId=field(form,'sample');
+        const previousId=field(form,'request_id');
+        if (isUuid(previousId)) requestId=previousId;
+      }
+      return new Response(null,{status:204});
+    }
+    if (action==='delete' && removing && editing) {
+      await deleteTemplate(editing.id,field(form,'revision'));
+      return seeOther(library+'&deleted=1');
+    }
+    if (!edit || !['save','preview'].includes(action)) return inaccessible();
+    subject=field(form,'subject').trim();body=field(form,'body').trim();revision=field(form,'revision');
+    format=field(form,'format') as MailFormat;
+    const file=form.get('upload');
+    if (file && typeof file!=='string' && file.size>0) {
+      if (file.size>480000 || !/\.html?$/i.test(file.name)) throw new FieldError('Выберите файл .html до 480 КБ.');
+      body=(await file.text()).trim();format='html';
+    }
+    validateCopy(subject,body,mode!=='message',format);
+    if (action==='preview') {preview=true;return new Response(null,{status:204});}
+    await saveTemplate({id:editing?.id,revision,subject,body,format});
+    return seeOther(library+'&saved=1');
+  },error=>{issue=error;});
+  if (result && result.status!==204) return result;
+  if (issue) Astro.response.status=issue.field==='version'?409:400;
+} else if (view==='send' && query.has('review') && templateId && groupId) {
+  try { prepared=await prepareDispatch(templateId,audience); }
+  catch(error) {if (!(error instanceof FieldError)) throw error;issue={message:error.message};}
+}
+const directory=view==='send' && !prepared ? await mailDirectory() : undefined;
+const history=view==='history' ? await mailHistory({includeRecipient:true}) : [];
+
+const demo={name:'Анна',group_name:'Практикум',title:'Первый курс',email:'anna@example.com'};
+const example=preview ? exampleMail({subject,body,format,purpose:mode},demo,origin,false,{support:supportEmail}):null;
+const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
+---
+<Shell title="Письма"><div class="container page mail-page">
+  <header class="page-heading mail-heading"><h1>Письма</h1>{!edit && !removing && <a class="button secondary" href={editUrl('new')}><Plus size={16} aria-hidden="true" />Создать шаблон</a>}</header>
+  <nav class="mail-nav" aria-label="Работа с письмами">{[['send','Отправка'],['templates','Шаблоны'],['history','История']].map(([key,name])=><a href={base+'?view='+key} aria-current={key===view?'page':undefined}>{name}</a>)}</nav>
+  <Notice message={issue?.message} error/><Notice message={query.has('deleted')?'Шаблон удален.':query.has('saved')?'Шаблон сохранен.':query.has('sent')?'Отправка поставлена в очередь.':undefined}/>
+  {removing && editing ? <section class="panel stack settings-content"><h2>Удалить шаблон «{editing.subject}»?</h2><p>Уже поставленные в очередь письма сохранят свою версию текста.</p><form method="post" class="actions"><input type="hidden" name="revision" value={editing.revision}/><button class="button delete-confirm" name="action" value="delete">Удалить шаблон</button><a href={library} class="button quiet">Отмена</a></form></section>
+  : edit ? <section class="panel stack mail-workspace"><a class="crumb" href={library}><ArrowLeft size={15}/> К шаблонам</a><h2>{editing ? purposeNames[mode] : 'Новый шаблон'}</h2>
+    <form method="post" enctype="multipart/form-data" class="form">
+      <input type="hidden" name="revision" value={revision}/>
+      <Field name="subject" label="Тема письма" value={subject} required max={160} issue={issue}/>
+      <div class="mail-editor-tools"><label class="field">Формат<select name="format"><option value="text" selected={format==='text'}>Обычный текст</option><option value="html" selected={format==='html'}>HTML</option></select></label>
+        <label class="field">Загрузить HTML<input type="file" name="upload" accept=".html,.htm,text/html"/></label></div>
+      <Field name="body" label="Текст письма" value={body} rows={9} max={120000} issue={issue}/>
+      <p class="hint">Для HTML используйте стили внутри тегов. Подстановки: <code>{'{{имя}}'}</code>, <code>{'{{email}}'}</code>, <code>{'{{группа}}'}</code>{mode!=='message' && <>, <code>{'{{курс}}'}</code></>}. {mode==='invite'?'Логин, временный пароль и кнопка активации добавятся автоматически.': mode==='access'?'Участник получит логин и ссылку на курс. До активации добавится временный пароль.':'В конце письма появится кнопка входа в кабинет.'}</p>
+      <div class="actions"><button class="button" name="action" value="save">Сохранить шаблон</button><button class="button quiet" name="action" value="preview">Предпросмотр</button>{editing?.purpose==='message' && <a class="crumb" href={base+'?delete='+editing.id}>Удалить шаблон</a>}</div>
+    </form>
+    {preview && example && <div class="stack-small"><h3>Предпросмотр письма</h3><iframe class="mail-preview" sandbox="" referrerpolicy="no-referrer" title="Предпросмотр письма" srcdoc={example.html}/></div>}
+  </section>
+  : view==='templates' ? <section class="panel stack"><h2>Шаблоны писем</h2>
+    <p class="hint">Первое приглашение уходит автоматически при открытии курса для участника. Для рассылки или повторной выдачи доступа нажмите «Использовать» рядом с нужным шаблоном.</p>
+    <ul class="list mail-library">{all.map(t=><li><FileText className="mail-row-icon" size={22}/><div class="mail-row-title"><small>{purposeNames[t.purpose]} · {t.format==='html'?'HTML':'Текст'}</small><a href={editUrl(t.id)}>{t.subject}</a></div><div class="actions">
+      <a class="button secondary" href={sendUrl(t.id)}><Send size={15}/> Использовать</a><a class="icon-button" aria-label={'Редактировать «'+t.subject+'»'} href={editUrl(t.id)}><Pencil size={16}/></a>
+      {t.purpose==='message' && <a class="icon-button" aria-label={'Удалить «'+t.subject+'»'} href={base+'?delete='+t.id}><Trash2 size={16}/></a>}
+    </div></li>)}</ul></section>
+  : view==='send' ? (prepared ? <MailDispatchReview {prepared} {audience} {requestId} {sampleId} />
+    : directory && <MailAudiencePicker templates={all} {templateId} {audience} {directory} />)
+  : view==='history' ? <section class="panel stack"><h2>История отправок</h2>{history.length?<ul class="list">{history.map(h=><li><strong>{h.subject}</strong><p>{h.name}{h.recipient?' · '+h.recipient:''} · {date.format(h.created_at)} МСК</p><small>{purposeNames[h.purpose]} · Получателей: {h.total} · Принято почтой: {h.sent} · В очереди: {h.total-h.sent-h.failed-h.cancelled}{h.failed?' · Ошибки: '+h.failed:''}{h.cancelled?' · Отменено: '+h.cancelled:''}</small></li>)}</ul>:<p class="empty">Здесь появятся отправленные письма и автоматические приглашения.</p>}</section>:<a href={library}>Вернуться к шаблонам</a>}
+</div></Shell>

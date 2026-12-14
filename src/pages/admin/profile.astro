@@ -1,0 +1,70 @@
+---
+import { ArrowRight, KeyRound } from 'lucide-react';
+import GoogleCalendarSettings from '@/components/GoogleCalendarSettings.astro';
+import { beginCalendarConsent, calendarCookie, calendarCookieOptions, configureCalendarClient, disconnectCalendar } from '@/server/google-calendar.ts';
+import { field } from '@/server/validation.ts';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { changeOwnPassword } from '@/server/change-password.ts';
+import McpSettings from '@/components/McpSettings.astro';
+import SettingsNav from '@/components/SettingsNav.astro';
+import { mcpConnections } from '@/server/oauth-form.ts';
+import { contentScope } from '@/server/auth.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+
+const user=Astro.locals.user!;
+const admin=user.role==='admin';
+let issue:FormIssue|undefined;
+let calendarAction=false;
+if (Astro.request.method === 'POST') {
+  const form=await Astro.request.formData();
+  const action=field(form,'action');
+  calendarAction=['configure-calendar','connect-calendar','disconnect-calendar'].includes(action);
+  const response=await runForm(async () => {
+    if (calendarAction) {
+      if (!admin) return inaccessible();
+      if (action==='connect-calendar') {
+        const consent=await beginCalendarConsent(user.id);
+        Astro.cookies.set(calendarCookie,consent.cookie,{...calendarCookieOptions,maxAge:600});
+        return seeOther(consent.url);
+      }
+      if (action==='disconnect-calendar') {
+        await disconnectCalendar(user.id);
+        return seeOther('/admin/profile?calendar=disconnected#google-calendar');
+      }
+      await configureCalendarClient(field(form,'client_id').trim(),field(form,'client_secret').trim());
+      return seeOther('/admin/profile?calendar=configured#google-calendar');
+    }
+    const changed=await changeOwnPassword(form,Astro.request.headers,Astro.clientAddress,user.id);
+    if (changed.expired) return seeOther('/login?next=/admin/profile');
+    return seeOther('/admin/profile?saved=password',changed.cookies);
+  },error => {issue=error;});
+  if (response) return response;
+  Astro.response.status=400;
+}
+const integrations=calendarAction || Astro.url.searchParams.has('calendar') || Astro.url.searchParams.get('tab')==='integrations';
+const connections=integrations ? await mcpConnections(user.id,contentScope) : [];
+---
+<Shell title={integrations?'Интеграции':'Профиль'}><div class="container page settings-page">
+  <SettingsNav active={integrations?'integrations':'profile'}/>
+  <header class="page-heading"><h1>{integrations?'Интеграции':'Профиль'}</h1></header>
+  {integrations ? <div class="stack">
+    {admin && <section class="panel toolbar">
+      <div class="stack-small"><div class="panel-header"><KeyRound size={20} aria-hidden="true" /><h2>API-ключи</h2></div>
+        <p class="muted">Создавайте профили и зачисляйте студентов на курс и в группу из платежной системы или CRM.</p></div>
+      <a class="button quiet" href="/admin/api-keys">Управлять ключами <ArrowRight size={16} aria-hidden="true" /></a>
+    </section>}
+    <div class:list={['integration-layout',{'has-calendar':admin}]}><McpSettings connections={connections}/>{admin && <GoogleCalendarSettings hostId={user.id} issue={calendarAction ? issue?.message : undefined}/>}</div>
+  </div>
+  : <div class="settings-content stack"><section class="panel profile-identity"><span class="profile-initials" aria-hidden="true">{user.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('')}</span><div><h2>{user.name}</h2><p>{user.email}</p></div><span class="status">{admin?'Администратор':'Редактор'}</span></section>
+    <section class="panel stack"><div class="panel-header"><KeyRound aria-hidden="true"/><h2>Смена пароля</h2></div>
+    <Notice message={Astro.url.searchParams.get('saved') === 'password' ? 'Пароль изменен.' : undefined} />
+    <form class="form" method="post"><Notice message={calendarAction ? undefined : issue?.message} error />
+      <input type="text" name="username" autocomplete="username" value={user.email} readonly hidden />
+      <Field name="current_password" label="Текущий пароль" type="password" autocomplete="current-password" max={128} required issue={issue}/>
+      <Field name="password" label="Новый пароль" type="password" autocomplete="new-password" min={10} max={128} hint="От 10 до 128 символов." required issue={issue}/>
+      <Field name="confirmation" label="Повторите новый пароль" type="password" autocomplete="new-password" min={10} max={128} required issue={issue}/>
+      <button class="button" type="submit">Сохранить пароль</button>
+    </form></section>
+  </div>}</div></Shell>

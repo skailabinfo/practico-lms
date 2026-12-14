@@ -1,0 +1,24 @@
+---
+import { BookOpen, ChevronRight, Settings2 } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import { teachingCourses } from '@/server/homework.ts';
+import { managedCourses } from '@/server/course-settings.ts';
+const userId=Astro.locals.user!.id;
+import { pendingWrittenCount } from '@/server/written-reviews.ts';
+const [courses,managed,pending]=await Promise.all([teachingCourses(userId),managedCourses(userId),pendingWrittenCount(Astro.locals.user!)]);
+Astro.locals.managedCourses=managed;
+---
+<Shell title="Кабинет преподавателя"><div class="container page">
+  <header class="page-heading"><h1>Мои группы</h1></header>
+  <div class="stack teacher-directory">{pending>0 && <a class="button secondary" href="/manage-tests/reviews">Проверить письменные ответы · {pending}</a>}<section class="panel reading">{courses.length ? <ul class="list teacher-group-list">{courses.map(c=><li>
+    <a class="course-choice" href={'/teacher/'+c.id}><BookOpen size={20} aria-hidden="true"/><span><strong>{c.group_name}</strong><small>{c.title}</small></span>
+      {c.pending>0 && <span class="status">На проверке · {c.pending}</span>}<ChevronRight size={16} aria-hidden="true"/></a>
+    </li>)}</ul> : <p class="muted">Пока нет назначенных групп. Когда администратор назначит вам группу и курс, здесь появятся задания и работы студентов.</p>}
+  </section>
+  {managed.length>0 && <section class="panel stack reading" id="managed-courses">
+    <h2>Управление курсами</h2>
+    <ul class="list teacher-group-list">{managed.map(course=><li><a class="course-choice" href={'/admin/courses/'+course.id}>
+      <Settings2 size={19} aria-hidden="true" /><span><strong>{course.title}</strong><small>Администратор курса</small></span>
+      <ChevronRight size={16} aria-hidden="true" /></a></li>)}</ul>
+  </section>}</div>
+</div></Shell>

@@ -1,0 +1,53 @@
+---
+import AccessCard from '@/layouts/AccessCard.astro';
+import { managedCourses } from '@/server/course-settings.ts';
+import { adminScope, mailScope, appearanceScope, courseManagementScope, studyScope, teachingScope } from '@/server/auth.ts';
+import Notice from '@/components/Notice.astro';
+import { connectionRequest, submitConnection } from '@/server/oauth-form.ts';
+import { inaccessible } from '@/server/http.ts';
+
+const connection = await connectionRequest(Astro.url);
+if (!connection) return inaccessible();
+const user = Astro.locals.user;
+const admin = user?.role === 'admin' || user?.role === 'editor';
+const allowed=connection.learner ? user?.role==='student' && connection.canRead
+  : connection.teacher ? user?.role==='teacher' && connection.canTeach : admin;
+const teacherManagesCourses = Boolean(connection.teacher && connection.courseManagement && user?.role==='teacher' && (await managedCourses(user.id)).length);
+let error = '';
+if (!allowed) Astro.response.status = 403;
+if (allowed && Astro.request.method === 'POST') {
+  const decision = (await Astro.request.formData()).get('decision');
+  if (decision === 'allow' || decision === 'deny') {
+    const roleScope = connection.learner ? studyScope : connection.teacher ? teachingScope : null;
+    const staffScopes = connection.scopes.filter(scope=>scope!==teachingScope && (![mailScope,appearanceScope,courseManagementScope,adminScope].includes(scope) || user?.role==='admin'));
+    const scopes = roleScope
+      ? [roleScope,...(teacherManagesCourses ? [courseManagementScope] : []),...(connection.offline ? ['offline_access'] : [])]
+      : staffScopes.length!==connection.scopes.length ? staffScopes : undefined;
+    const result = await submitConnection('oauth2/consent', Astro.request, {
+      accept:decision === 'allow', oauth_query:connection.signedQuery,
+      ...(scopes ? {scope:scopes.join(' ')} : {}),
+    });
+    if (result) return result;
+  }
+  Astro.response.status = 400;
+  error = 'Запрос истек. Начните подключение заново.';
+}
+---
+<AccessCard title={connection.teacher ? "Доступ к кабинету преподавателя" : "Доступ к материалам"} description={connection.name}>
+  {allowed ? <form method="post" class="form access-form">
+    {connection.learner ? <p>Приложение получит доступ на чтение к программе, опубликованным материалам, домашним заданиям, вашим результатам тестов и расписанию аккаунта {user!.email}, включая ссылки Zoom на занятия группы и ваши консультации.</p> :
+    connection.teacher ? <p>Приложение получит расписание, коды участников, статусы работ, результаты тестов и адресованные вам оценки NPS. Вы сможете выдавать и проверять домашние задания, публиковать тесты, открывать уроки по датам и управлять своими консультациями.</p> :
+    <p>Приложение сможет читать курсы, создавать курсы и редактировать черновики уроков от имени {user!.email}. Публикацию подтверждает администратор.</p>}
+    {connection.courseManagement && (teacherManagesCourses || (!connection.teacher && user?.role==='admin')) &&
+      <p>Приложение сможет менять доступ к материалам и консультациям в ваших курсах.{!connection.teacher && ' Администратор также сможет настраивать NPS-опросы и читать обезличенные результаты.'}</p>}
+    {connection.platform && !connection.teacher && user?.role==='admin' && <p>Приложение сможет публиковать и удалять материалы, управлять группами, командой, расписанием и доступом участников по обезличенным кодам. При открытии доступа и повторном приглашении платформа может отправить письмо.</p>}
+    {connection.mail && user?.role==='admin' && <p>Приложение также сможет читать, создавать и изменять шаблоны писем, включая автоматические приглашения. С разрешением на администрирование можно также выбрать получателей по кодам и подтвердить отправку.</p>}
+    {connection.appearance && user?.role==='admin' && <p>Приложение сможет менять оформление кабинета и курсов, меню участника и изображения. Сохраненные изменения будут сразу видны участникам.</p>}
+    <p>Адрес возврата: <strong>{connection.destination}</strong></p>
+    {connection.offline && <p>Доступ сохранится после закрытия приложения.</p>}
+    <Notice message={error} error />
+    <button class="button access-submit" name="decision" value="allow">Разрешить доступ</button>
+    <button class="button secondary" name="decision" value="deny">Отказать</button>
+  </form> : <><Notice message={connection.learner ? 'Для учебного подключения войдите с аккаунтом участника и запросите разрешение study:read.' : connection.teacher ? 'Войдите с аккаунтом преподавателя и запросите разрешение teaching:manage.' : 'Для этой интеграции нужен аккаунт редактора или администратора. Учебное подключение доступно в профиле участника.'} error />
+    <a class="button secondary" href={'/connect/login'+Astro.url.search}>Войти с другой учетной записью</a></>}
+</AccessCard>

@@ -1,0 +1,23 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import McpSettings from '@/components/McpSettings.astro';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import { studyScope } from '@/server/auth.ts';
+import { mcpConnections } from '@/server/oauth-form.ts';
+import { myCourseChoices, soleCourseAssignment, studentAssignment } from '@/server/student.ts';
+import { isUuid } from '@/server/validation.ts';
+
+const userId=Astro.locals.user!.id;
+const requested=Astro.url.searchParams.get('course') ?? undefined;
+const assignmentId=isUuid(requested) ? requested : soleCourseAssignment(await myCourseChoices(userId))?.id;
+const [course,connections]=await Promise.all([
+  assignmentId?studentAssignment(userId,assignmentId):undefined,mcpConnections(userId,studyScope),
+]);
+---
+<StudentLayout title="AI-помощник" section="AI-помощник" course={course}>
+  <div class="container page">
+    <a class="crumb" href={course?'/courses/'+course.id:'/courses'}><ArrowLeft size={16} aria-hidden="true"/> К обучению</a>
+    <header class="page-heading"><h1>AI-помощник</h1></header>
+    <div class="settings-content"><McpSettings {connections}/></div>
+  </div>
+</StudentLayout>

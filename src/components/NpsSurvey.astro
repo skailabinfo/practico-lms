@@ -1,0 +1,47 @@
+---
+import { Check } from 'lucide-react';
+import { npsReasons } from '@/lib/nps-reasons.ts';
+import type { LearnerSurvey, surveyTeachers } from '@/server/nps.ts';
+import type { FormIssue } from '@/server/http.ts';
+import Notice from './Notice.astro';
+
+interface Props {
+  survey:LearnerSurvey; assignment:string; teachers:Awaited<ReturnType<typeof surveyTeachers>>;
+  fromLesson?:boolean; fromMeeting?:boolean; standalone?:boolean; input?:FormData; issue?:FormIssue;
+}
+const {survey,assignment,teachers,fromLesson=false,fromMeeting=false,standalone=false,input,issue}=Astro.props;
+const Heading=standalone?'h1':'h2';
+const prefix='nps-'+survey.id;
+const post='/courses/'+assignment+'/feedback/'+survey.id;
+---
+<section class="panel stack nps-card" id={prefix} aria-labelledby={prefix+'-title'}>
+  <Heading id={prefix+'-title'}>{survey.title}</Heading>
+  {survey.score!==null ? <p class="nps-thanks" role="status"><Check size={18} aria-hidden="true"/>Спасибо за отзыв. Вы поставили {survey.score} из 10.</p> :
+    <form method="post" action={post} class="form">
+      <input type="hidden" name="revision" value={survey.revision} />
+      {(fromLesson || fromMeeting) && <input type="hidden" name="from" value={fromLesson?'lesson':'meeting'} />}
+      <Notice message={issue?.message} error />
+      <fieldset class="nps-rating">
+        <legend>{survey.question}</legend>
+        <div class="nps-scale">{Array.from({length:11},(_,score)=>
+          <label><input type="radio" name="score" value={score} checked={input?.get('score')===String(score)} required />
+            <span>{score}</span></label>)}</div>
+        <div class="nps-scale-labels"><span>0 · {survey.low_label}</span><span>10 · {survey.high_label}</span></div>
+      </fieldset>
+      {teachers.length>1 ? <div class="field"><label for={prefix+'-teacher'}>Какому преподавателю вы оставляете отзыв?</label>
+        <select name="teacher_id" id={prefix+'-teacher'} required><option value="">Выберите преподавателя</option>
+          {teachers.map(t=><option value={t.id} selected={input?.get('teacher_id')===t.id}>{t.name}</option>)}
+        </select></div> : teachers.length===1 && <><input type="hidden" name="teacher_id" value={teachers[0].id} />
+          <p class="hint">Преподаватель · {teachers[0].name}</p></>}
+      <div class="field"><label for={prefix+'-reason'}>Главная причина оценки <small class="hint">(необязательно)</small></label>
+        <select id={prefix+'-reason'} name="reason"><option value="">Выберите причину</option>
+          {Object.entries(npsReasons).map(([value,label])=><option value={value} selected={input?.get('reason')===value}>{label}</option>)}
+        </select></div>
+      {survey.comment_mode!=='off' && <div class="field"><label for={prefix+'-comment'}>{survey.comment_prompt}
+        {survey.comment_mode==='optional' && <small class="hint"> (необязательно)</small>}</label>
+        <textarea id={prefix+'-comment'} name="comment" rows="3" maxlength="4000" required={survey.comment_mode==='required'}>{input?.get('comment') as string ?? ''}</textarea></div>}
+      <p class="hint">В отчете ваш ответ будет без имени. Через ИИ доступны оценка и выбранная причина.
+        {teachers.length ? ' Отзыв увидят администратор и преподаватель, которому он адресован.' : ' Отзыв увидит администратор.'}</p>
+      <button class="button" type="submit">Отправить отзыв</button>
+    </form>}
+</section>

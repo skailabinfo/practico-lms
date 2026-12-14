@@ -1,0 +1,24 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import HomeworkLinks from '@/components/HomeworkLinks.astro';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import { studentAssignment } from '@/server/student.ts';
+import { homeworkList } from '@/server/homework.ts';
+import { inaccessible } from '@/server/http.ts';
+import { isUuid } from '@/server/validation.ts';
+const {assignmentId}=Astro.params;
+if (!isUuid(assignmentId)) return inaccessible();
+const student=Astro.locals.user!.id;
+const course=await studentAssignment(student,assignmentId);
+if (!course?.homework_enabled) return inaccessible();
+const tasks=await homeworkList(course.id,student);
+---
+<StudentLayout title="Домашние задания" section="Домашние задания" {course} homework={tasks}>
+  <div class="container page">
+    <a class="crumb" href={'/courses/'+course.id}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
+    <header class="page-heading"><h1>Домашние задания</h1><p>{course.title} · {course.group_name}</p></header>
+    <section class="panel reading">
+      {tasks.length ? <HomeworkLinks assignmentId={course.id} {tasks} showLesson /> : <p class="muted">Заданий для вашей группы пока нет.</p>}
+    </section>
+  </div>
+</StudentLayout>

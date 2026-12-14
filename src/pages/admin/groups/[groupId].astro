@@ -1,0 +1,174 @@
+---
+import { ArrowLeft, BookOpen, CalendarDays, ClipboardList, Download, Mail, Upload, Users } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import GroupActionPanel from '@/components/GroupActionPanel.astro';
+import GroupMemberEntry from '@/components/GroupMemberEntry.astro';
+import GroupIdCopy from '@/components/GroupIdCopy.astro';
+import ParticipantRoster from '@/components/ParticipantRoster.astro';
+import ParticipantRow from '@/components/ParticipantRow.astro';
+import Notice from '@/components/Notice.astro';
+import HomeworkAccessForm from '@/components/HomeworkAccessForm.astro';
+import DeleteLink from '@/components/DeleteLink.astro';
+import { activateAssignment, addMember, addMembers, changeConsultationLimit, assignCourse, getGroup, listCourses, resendInvite, revokeMember } from '@/server/admin.ts';
+import { setAssignmentHomework } from '@/server/homework-access.ts';
+import { deliveryLabels } from '@/server/participants.ts';
+import { displayDate } from '@/server/display.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { parseMemberList, parseMembers } from '@/server/member-csv.ts';
+import { FieldError, field, isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.groupId;
+if (!isUuid(id)) return inaccessible();
+const path = `/admin/groups/${id}`;
+let issue: FormIssue | undefined;
+let form = new FormData();
+const messages: Record<string,string> = {
+  assign:'Курс назначен группе. Откройте доступ, когда группа будет готова.',
+  activate:'Доступ к курсу открыт.',
+  'homework-assignment':'Настройка домашних заданий сохранена.',
+  add:'Участник добавлен в группу.',
+  existing:'Этот участник уже состоит в группе.',
+  allowance:'Количество консультаций сохранено.',
+  resend:'Письмо с доступом поставлено в очередь.',
+  revoke:'Доступ участника отозван.',
+};
+if (Astro.request.method === 'POST') {
+  const result = await runForm(async () => {
+    // URL-encoded non-ASCII fields can use three bytes per original byte.
+    form = await readLimitedForm(Astro.request,1600000,'Слишком большой запрос. Разделите список на части.');
+    const action = field(form,'action');
+    const userId = field(form,'user_id');
+    switch (action) {
+      case 'assign': await assignCourse(id,field(form,'course_id')); break;
+      case 'activate': await activateAssignment(id,field(form,'assignment_id')); break;
+      case 'paste':
+      case 'import': {
+        let rows;
+        if (action === 'paste') {
+          rows = parseMemberList(field(form,'member_list'));
+        } else {
+          const file = form.get('file');
+          if (!(file instanceof File) || !file.size || file.size > 512000) throw new FieldError('Выберите CSV-файл до 500 КБ.');
+          rows = parseMembers(await file.text());
+        }
+        const added = await addMembers(id,rows);
+        return seeOther(`${path}?added=${added}&skipped=${rows.length-added}`);
+      }
+      case 'homework-assignment':
+        if (!await setAssignmentHomework('group',id,form)) return inaccessible();
+        break;
+      case 'add': {
+        const added = await addMember(id,form);
+        return seeOther(path+'?saved='+(added ? 'add' : 'existing'));
+      }
+      case 'allowance': await changeConsultationLimit(id,userId,form); break;
+      case 'resend': await resendInvite(id,userId); break;
+      case 'revoke': await revokeMember(id,userId); break;
+      default: return inaccessible();
+    }
+    return seeOther(`${path}?saved=${action}`);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const [data,courses] = await Promise.all([getGroup(id),listCourses(true)]);
+if (!data) return inaccessible();
+const { group, assignments, members } = data;
+const readyCourses = courses.filter(course => !assignments.some(assignment => assignment.course_id === course.id));
+const hasActive = assignments.some(assignment => assignment.status === 'active');
+const saved = Astro.url.searchParams.get('saved') ?? '';
+const action = field(form,'action');
+const memberIssue = action === 'add' || action === 'paste' ? issue : undefined;
+const query = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
+---
+<Shell title={group.name}>
+  <div class="container page group-workspace">
+    <header class="group-page-heading">
+      <a class="crumb" href="/admin/groups"><ArrowLeft size={16} aria-hidden="true" /> К списку групп</a>
+      <div class="toolbar"><h1>{group.name}</h1><DeleteLink kind="group" id={id} /></div>
+      <div class="group-identity" data-group-identity><span>ID группы</span><code>{id}</code><GroupIdCopy {id} group={group.name} /></div>
+    </header>
+    {/^[0-9]{1,4}$/.test(Astro.url.searchParams.get('added') ?? '') && <Notice message={`Добавлено участников: ${Astro.url.searchParams.get('added')}. Уже в группе: ${Number(Astro.url.searchParams.get('skipped')) || 0}.`} />}
+    <Notice message={!memberIssue && action !== 'assign' ? issue?.message : undefined} error />
+    <Notice message={Object.hasOwn(messages,saved) ? messages[saved] : undefined} />
+    <GroupActionPanel id="assign-course" title="Назначенные курсы" count={assignments.length}
+      actionLabel={group.status === 'active' && readyCourses.length ? 'Назначить курс' : undefined}
+      submitLabel="Назначить" issue={action === 'assign' ? issue : undefined}>
+      <BookOpen slot="icon" size={21} aria-hidden="true" />
+      <Fragment slot="fields">
+        <input type="hidden" name="action" value="assign" />
+        <div class="field">
+          <label for="course_id">Опубликованный курс</label>
+          <select name="course_id" id="course_id" required aria-invalid={issue?.field === 'course_id' || undefined}
+            aria-describedby={issue?.field === 'course_id' ? 'form-error' : undefined}>
+            <option value="">Выберите курс</option>
+            {readyCourses.map(course => <option value={course.id} selected={field(form,'course_id') === course.id}>{course.title}</option>)}
+          </select>
+        </div>
+        <p class="hint">После назначения вы сможете открыть курс для участников группы.</p>
+      </Fragment>
+      {assignments.length ? <ul class="list">
+        {assignments.map(assignment => <li class="stack-small">
+          <div class="toolbar">
+            <a class="list-title" href={`/admin/courses/${assignment.course_id}`}>{assignment.title}</a>
+            <span class:list={['status',{ good:assignment.status === 'active' }]}>
+              {assignment.status === 'active' ? 'Доступ открыт' : assignment.status === 'draft' ? 'Доступ закрыт' : 'В архиве'}
+            </span>
+          </div>
+          {assignment.status === 'draft' && group.status === 'active' && <form method="post" action={path} class="actions">
+            <input type="hidden" name="action" value="activate" />
+            <input type="hidden" name="assignment_id" value={assignment.id} />
+            <button class="button" type="submit">Открыть доступ</button>
+            <span class="hint">Участники группы получат приглашение по email.</span>
+          </form>}
+          {group.status === 'active' && assignment.status !== 'archived' && <nav class="group-course-links" aria-label={'Настройки курса «'+assignment.title+'»'}>
+            <a class="crumb" href={`/admin/courses/${assignment.course_id}/calendar?assignment=${assignment.id}`}>
+              <CalendarDays size={16} aria-hidden="true" /> Календарь встреч
+            </a>
+            {!assignment.course_archived && <>
+              <a class="crumb" href={'/admin/courses/'+assignment.course_id+'/settings/materials/'+assignment.id}>
+                <BookOpen size={16} aria-hidden="true" /> Конспекты и квизы группы
+              </a>
+              <a class="crumb" href={'/manage-releases/group/'+assignment.id}><CalendarDays size={16} aria-hidden="true" /> Открытие уроков</a>
+            </>}
+          </nav>}
+          {group.status === 'active' && assignment.status !== 'archived' && !assignment.course_archived && <details class="settings-disclosure homework-group-panel">
+            <summary>Домашние задания · {assignment.homework_active ? 'Включено' : 'Выключено'}</summary>
+            <HomeworkAccessForm assignmentId={assignment.id} mode={assignment.homework_enabled} action={path} />
+          </details>}
+        </li>)}
+      </ul> : <p class="empty">{group.status === 'active' && !readyCourses.length
+        ? <>Чтобы назначить первый курс, <a href="/admin/courses">опубликуйте его в разделе «Курсы»</a>.</>
+        : 'Группе пока не назначены курсы.'}</p>}
+    </GroupActionPanel>
+    <GroupActionPanel id="group-members" title="Участники группы" count={members.length} secondary={assignments.length === 0}
+      actionLabel={group.status === 'active' ? 'Добавить участника' : undefined} submitLabel="Добавить в группу" issue={memberIssue}>
+      <Users slot="icon" size={21} aria-hidden="true" />
+      <GroupMemberEntry slot="fields" {form} {hasActive} issue={memberIssue} />
+      <div class="roster-tools">
+        {group.status === 'active' && <a class="roster-paste-shortcut" href={path+'?form=group-members&mode=paste#group-members'}><ClipboardList size={15} aria-hidden="true" />Вставить список</a>}
+        {group.status === 'active' && members.some(member => !member.revoked_at) && <a href={'/admin/mail?view=send&group='+id}><Mail size={15} aria-hidden="true" /> Написать группе</a>}
+        <a href={path+'/members.csv'}><Download size={15} aria-hidden="true" /> Скачать CSV</a>
+        {group.status === 'active' && <details open={action === 'import' && Boolean(issue)}><summary><Upload size={15} aria-hidden="true" /> Импорт из CSV</summary>
+          <form method="post" enctype="multipart/form-data" class="form">
+            <input type="hidden" name="action" value="import" />
+            <label class="field">Файл участников <input type="file" name="file" accept=".csv,text/csv" required /></label>
+            <p class="hint">Столбцы по порядку: Имя, Email, Количество консультаций. Пустой лимит равен 0. Уже добавленные участники сохраняют свой лимит. Для образца скачайте CSV.</p>
+            <p class="hint">{hasActive ? 'Новым участникам отправятся письма о доступе.' : 'Приглашения отправятся после открытия доступа к курсу.'}</p>
+            <button type="submit" class="button secondary">Импортировать участников</button>
+          </form>
+        </details>}
+      </div>
+      {members.length ? <ParticipantRoster count={members.length} {query}>
+        {members.map(member => <ParticipantRow person={member} groupId={id} revoked={member.revoked_at}>
+          <dl class="roster-facts">
+            <div><dt>Консультации</dt><dd>{member.consultation_limit ? 'Лимит · '+member.consultation_limit : 'Выключены'}</dd></div>
+            {member.mail_status && <div><dt>Письмо с доступом</dt><dd>{deliveryLabels[member.mail_status]}</dd></div>}
+          </dl>
+          {member.retry_at && <p>Следующая попытка отправки: {displayDate(member.retry_at)}</p>}
+        </ParticipantRow>)}
+      </ParticipantRoster> : <p class="empty">Участников пока нет.</p>}
+    </GroupActionPanel>
+  </div>
+</Shell>

@@ -1,0 +1,64 @@
+---
+import { ImagePlus } from 'lucide-react';
+import { assetUrl } from '@/lib/appearance.ts';
+import { appearanceSlots, type AssetSlot } from '@/server/appearance.ts';
+import type { FormIssue } from '@/server/http.ts';
+
+interface Props { slotName:AssetSlot; asset?:string; issue?:FormIssue }
+const {slotName,asset,issue} = Astro.props;
+const {label,limit} = appearanceSlots[slotName];
+const name = 'file_'+slotName;
+const id = name;
+const url = assetUrl(asset);
+const invalid = issue?.field === name;
+---
+<div class="appearance-file field" data-image-field>
+  <div class="appearance-file-preview" aria-hidden="true" data-image-slot={slotName}>
+    <img src={url} alt="" hidden={!url} loading="lazy" />
+    <span data-image-empty hidden={Boolean(url)}><ImagePlus size={18} /></span>
+  </div>
+  <div class="appearance-file-field field">
+    <label for={id}>{label}</label>
+    <input type="file" {id} {name} accept="image/png,image/jpeg,image/webp" aria-invalid={invalid || undefined}
+        aria-describedby={id+'-hint'+(invalid ? ' form-error' : '')} />
+    <small class="hint" id={id+'-hint'}>PNG, JPEG или WebP до {limit} МБ</small>
+    {asset && <label class="appearance-toggle appearance-remove">
+      <input type="checkbox" name={'remove_'+slotName} /> Убрать загруженное изображение
+    </label>}
+  </div>
+</div>
+<script>
+  for (const field of document.querySelectorAll<HTMLElement>('[data-image-field]')) {
+    const file=field.querySelector<HTMLInputElement>('input[type=file]')!;
+    const remove=field.querySelector<HTMLInputElement>('input[type=checkbox]');
+    const image=field.querySelector<HTMLImageElement>('[data-image-slot] img')!;
+    const original=image.getAttribute('src');
+    let localUrl:string|undefined;
+    const refresh=()=>{
+      if (localUrl) URL.revokeObjectURL(localUrl);
+      const selected=file.files?.[0];
+      localUrl=selected ? URL.createObjectURL(selected) : undefined;
+      const url=remove?.checked ? null : localUrl ?? original;
+      if (url) image.src=url;
+      else image.removeAttribute('src');
+      image.hidden=!url;
+      field.querySelector('[data-image-empty]')?.toggleAttribute('hidden',Boolean(url));
+      field.dispatchEvent(new Event('imagepreviewchange',{bubbles:true}));
+    };
+    file.addEventListener('change',()=>{
+      if (file.files?.length) {
+        if (remove) remove.checked=false;
+        if (file.getAttribute('aria-invalid')==='true') {
+          file.removeAttribute('aria-invalid');
+          file.setAttribute('aria-describedby',file.id+'-hint');
+          file.form?.querySelector<HTMLElement>('#form-error')?.setAttribute('hidden','');
+        }
+      }
+      refresh();
+    });
+    remove?.addEventListener('change',()=>{
+      if (remove.checked) file.value='';
+      refresh();
+    });
+  }
+</script>

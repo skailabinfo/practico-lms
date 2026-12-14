@@ -1,0 +1,102 @@
+---
+import { ArrowLeft, BookOpenText, ListChecks } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import { getGroupMaterials, saveGroupMaterials } from '@/server/group-materials.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, FieldError, isUuid } from '@/server/validation.ts';
+
+const { courseId, assignmentId } = Astro.params;
+const actor = Astro.locals.user!;
+if (!isUuid(courseId) || !isUuid(assignmentId) || (actor.role !== 'admin' && Astro.locals.managedCourseId !== courseId)) return inaccessible();
+const settingsPath = '/admin/courses/'+courseId+'/settings';
+const path = settingsPath+'/materials/'+assignmentId;
+let issue:FormIssue|undefined;
+
+function override(form:FormData, name:string) {
+  const value=field(form,name);
+  if (value==='inherit') return null;
+  if (value==='on') return true;
+  if (value==='off') return false;
+  throw new FieldError('Выберите доступ к материалу.');
+}
+
+if (Astro.request.method==='POST') {
+  const form=await Astro.request.formData();
+  const response=await runForm(async()=>{
+    const version=field(form,'revision');
+    if (!/^\d+$/u.test(version)) throw new FieldError('Обновите страницу и повторите выбор.','revision');
+    const lessons=form.getAll('lesson_id').map(value=>{
+      if (typeof value!=='string' || !isUuid(value)) throw new FieldError('Проверьте список уроков.');
+      return {lessonId:value,notes:override(form,'notes-'+value),quiz:override(form,'quiz-'+value)};
+    });
+    const saved=await saveGroupMaterials(actor,courseId,assignmentId,Number(version),{notes:form.has('notes'),quiz:form.has('quiz'),lessons});
+    return saved ? seeOther(path+'?saved=1') : inaccessible();
+  },error=>{
+    issue=error;
+    Astro.response.status=error.field==='revision' ? 409 : 400;
+  });
+  if (response) return response;
+}
+
+const group=await getGroupMaterials(actor,courseId,assignmentId);
+if (!group) return inaccessible();
+const materials=[
+  {key:'notes',label:'Конспект',plural:'Конспекты',lessonKey:'lessonNotes',courseEnabled:group.courseNotes,Icon:BookOpenText},
+  {key:'quiz',label:'Квиз',plural:'Квизы',lessonKey:'lessonQuiz',courseEnabled:group.courseQuiz,Icon:ListChecks},
+] as const;
+---
+<Shell title={'Материалы группы · '+group.groupName}>
+  <div class="container page materials-settings">
+    <a class="crumb" href={settingsPath+'#group-materials'}><ArrowLeft size={16} aria-hidden="true" /> Настройки курса</a>
+    <header class="page-heading stack-small">
+      <h1>Материалы группы «{group.groupName}»</h1>
+      <p class="muted">{group.courseTitle}</p>
+    </header>
+    <Notice message={!issue && Astro.url.searchParams.get('saved')==='1' ? 'Доступ к материалам сохранен.' : undefined} />
+    <Notice message={issue?.message} error />
+    <form method="post" class="stack" data-material-form>
+      <input type="hidden" name="revision" value={group.revision} />
+      <section class="panel stack" aria-labelledby="default-title">
+        <div class="stack-small"><h2 id="default-title">Доступ по умолчанию</h2>
+          <p class="hint">Эти настройки действуют для всех уроков группы, в том числе новых. Исключения можно выбрать ниже.</p></div>
+        <div class="course-options">{materials.map(({key,plural,Icon,courseEnabled})=>
+          <label class="module-row"><Icon size={19} aria-hidden="true" /><span><strong>{plural}</strong>
+            {!courseEnabled && <small>Модуль отключен в настройках курса</small>}</span>
+            <input type="checkbox" name={key} checked={group[key]} aria-label={plural} /></label>)}</div>
+      </section>
+      <section class="panel stack" aria-labelledby="lesson-title">
+        <div class="stack-small"><h2 id="lesson-title">Доступ по урокам</h2>
+          <p class="hint">Для каждого материала можно оставить настройку группы, открыть его или скрыть.</p></div>
+        {group.lessons.length ? <ol class="material-rules">{group.lessons.map(lesson=>
+          <li><fieldset class="material-rule" data-lesson-id={lesson.lessonId}>
+            <legend><small>Урок {lesson.position}</small>{lesson.title}</legend>
+            <input type="hidden" name="lesson_id" value={lesson.lessonId} />
+            <div class="material-pair">{materials.map(({key,label,lessonKey,courseEnabled})=>{
+              const id=key+'-'+lesson.lessonId;
+              const blocked=!courseEnabled ? 'Отключен для всего курса' : !lesson[lessonKey] ? 'Отключен в настройках урока' : '';
+              return <div class="field">
+                <label for={id}>{label}</label>
+                <select id={id} name={id} aria-describedby={blocked ? id+'-hint' : undefined}>
+                  <option value="inherit" data-inherit={key} selected={lesson[key]===null}>Как в группе · {group[key] ? 'открыт' : 'скрыт'}</option>
+                  <option value="on" selected={lesson[key]===true}>Открыть</option>
+                  <option value="off" selected={lesson[key]===false}>Скрыть</option>
+                </select>
+                {blocked && <small class="hint" id={id+'-hint'}>{blocked}</small>}
+              </div>;
+            })}</div>
+          </fieldset></li>)}</ol> : <p class="empty">Когда в курсе появятся уроки, здесь можно будет выбрать исключения.</p>}
+      </section>
+      <div class="actions"><button class="button" type="submit">Сохранить материалы группы</button></div>
+    </form>
+  </div>
+</Shell>
+<script>
+  const form=document.querySelector<HTMLFormElement>('[data-material-form]');
+  form?.addEventListener('change',({target})=>{
+    if (!(target instanceof HTMLInputElement) || target.type!=='checkbox') return;
+    for (const option of form.querySelectorAll<HTMLOptionElement>('option[data-inherit]')) {
+      if (option.dataset.inherit===target.name) option.textContent='Как в группе · '+(target.checked ? 'открыт' : 'скрыт');
+    }
+  });
+</script>

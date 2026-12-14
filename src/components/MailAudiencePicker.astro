@@ -1,0 +1,106 @@
+---
+import { Users, UserRoundCheck } from 'lucide-react';
+import { purposeNames } from '@/server/mail-copy.ts';
+import type { MailAudience, mailDirectory } from '@/server/mail-dispatch.ts';
+import type { Template } from '@/server/mail-templates.ts';
+
+interface Props {
+  templates:Omit<Template,'body'>[]; templateId:string; audience:MailAudience;
+  directory:Awaited<ReturnType<typeof mailDirectory>>;
+}
+const {templates,templateId,audience,directory}=Astro.props;
+const byPerson=Map.groupBy(directory.people,p=>p.id);
+const byGroup=Map.groupBy(directory.people,p=>p.group_id);
+const chosen=new Map(audience.mode==='people'?audience.people.map(p=>[p.userId,p.groupId]):[]);
+---
+<form method="post" action="/admin/mail?view=send" class="panel form mail-compose" data-mail-picker>
+  <h2>Новое письмо</h2>
+  <label class="field">Шаблон письма
+    <select name="template" required><option value="">Выберите шаблон</option>{templates.map(t=>
+      <option value={t.id} selected={t.id===templateId} data-purpose={t.purpose}>{purposeNames[t.purpose]} · {t.subject}</option>)}</select>
+  </label>
+  <fieldset class="mail-audience-modes"><legend>Кому отправить</legend>
+    <div class="mail-mode-options">
+      <label class="option"><input type="radio" name="mode" value="group" checked={audience.mode==='group'} /><Users size={18} aria-hidden="true" />Вся группа</label>
+      <label class="option"><input type="radio" name="mode" value="people" checked={audience.mode==='people'} /><UserRoundCheck size={18} aria-hidden="true" />Отдельные участники</label>
+    </div>
+  </fieldset>
+  <div class="field mail-group-choice"><label for="mail-group">Группа</label>
+    <select id="mail-group" name="group"><option value="">Выберите группу</option>{directory.groups.map(g=>{
+      const members=byGroup.get(g.id) ?? [];
+      return <option value={g.id} selected={audience.mode==='group' && audience.groupId===g.id}
+        data-total={members.length} data-inactive={members.filter(p=>!p.activated).length}>{g.name}</option>;
+    })}</select>
+    {!directory.groups.length && <p class="hint">Чтобы отправить письмо, <a href="/admin/groups">создайте группу</a> и добавьте участников.</p>}
+  </div>
+  <div class="mail-people-choice stack-small">
+    {byPerson.size ? <>
+      <label class="field" data-mail-search hidden>Найти участника
+        <input type="search" data-search-input placeholder="Имя, email или группа" autocomplete="off" />
+      </label>
+      <div class="mail-checklist" role="group" aria-label="Список участников">
+        {Array.from(byPerson,([id,members])=>{
+          const person=members[0];
+          return <div class="mail-person" data-activated={String(person.activated)}
+            data-search={[person.name,person.email,...members.map(m=>m.group_name)].join(' ').toLocaleLowerCase('ru')}>
+            <label class="mail-person-label"><input type="checkbox" name="member" value={id} checked={chosen.has(id)} />
+              <span><strong>{person.name}</strong><small>{person.email}</small></span>
+            </label>
+            {members.length===1 ? <><small class="mail-person-group">{person.group_name}</small><input type="hidden" name={'group-'+id} value={person.group_id} /></>
+              : <label class="field mail-person-context">Группа для письма<select name={'group-'+id} aria-label={'Группа для '+person.email}>
+                {members.map(m=><option value={m.group_id} selected={chosen.get(id)===m.group_id}>{m.group_name}</option>)}</select></label>}
+          </div>;
+        })}
+      </div>
+      <p class="empty" data-no-matches hidden>Никого не нашли. Попробуйте другое имя или email.</p>
+    </> : <p class="empty">В активных группах пока нет участников.</p>}
+  </div>
+  <p class="hint" data-invite-hint hidden>Первое приглашение получат только участники, которые еще не активировали кабинет.</p>
+  <div class="mail-compose-footer">
+    <button type="submit" class="button" name="action" value="review">Предпросмотр письма</button>
+    <span class="hint" data-recipient-count role="status" aria-live="polite"></span>
+  </div>
+</form>
+
+<script>
+  const form=document.querySelector<HTMLFormElement>('[data-mail-picker]');
+  if (form) {
+    const group=form.querySelector<HTMLSelectElement>('[name=group]')!;
+    const template=form.querySelector<HTMLSelectElement>('[name=template]')!;
+    const search=form.querySelector<HTMLInputElement>('[data-search-input]');
+    const rows=[...form.querySelectorAll<HTMLElement>('.mail-person')];
+    const update=()=>{
+      const people=form.querySelector<HTMLInputElement>('[name=mode]:checked')?.value==='people';
+      const invites=template.selectedOptions[0]?.dataset.purpose==='invite';
+      const term=search?.value.trim().toLocaleLowerCase('ru') ?? '';
+      let count=0, matches=0, eligibleCount=0;
+      for (const row of rows) {
+        const member=row.querySelector<HTMLInputElement>('[name=member]')!;
+        const eligible=!invites || row.dataset.activated!=='true';
+        if (eligible) eligibleCount++;
+        member.disabled=!people || !eligible;
+        row.querySelector<HTMLInputElement|HTMLSelectElement>('[name^="group-"]')!.disabled=member.disabled || !member.checked;
+        if (member.checked && !member.disabled) count++;
+        row.hidden=!eligible || !row.dataset.search?.includes(term);
+        if (!row.hidden) matches++;
+      }
+      group.disabled=people;
+      group.required=!people;
+      const noMatches=form.querySelector<HTMLElement>('[data-no-matches]');
+      if (noMatches) {
+        noMatches.hidden=matches>0;
+        noMatches.textContent=invites && !eligibleCount ? 'Все участники уже активировали кабинет.' : 'Никого не нашли. Попробуйте другое имя или email.';
+      }
+      form.querySelector<HTMLElement>('[data-invite-hint]')!.hidden=!invites;
+      if (!people) count=Number(group.selectedOptions[0]?.dataset[invites?'inactive':'total'] ?? 0);
+      form.querySelector<HTMLElement>('[data-recipient-count]')!.textContent='Получателей · '+count;
+      form.querySelector<HTMLButtonElement>('[value=review]')!.disabled=count===0 || !template.value;
+    };
+    const searchField=form.querySelector<HTMLElement>('[data-mail-search]');
+    if (searchField) searchField.hidden=false;
+    form.addEventListener('change',update);
+    search?.addEventListener('input',update);
+    window.addEventListener('pageshow',update);
+    update();
+  }
+</script>

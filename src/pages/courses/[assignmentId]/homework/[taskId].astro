@@ -1,0 +1,55 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import HomeworkSubmission from '@/components/HomeworkSubmission.astro';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import { studentAssignment } from '@/server/student.ts';
+import { homeworkDetail, readHomeworkForm, submitHomework } from '@/server/homework.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { isUuid, field } from '@/server/validation.ts';
+const {assignmentId,taskId}=Astro.params;
+if (!isUuid(assignmentId)||!isUuid(taskId)) return inaccessible();
+const student=Astro.locals.user!.id;
+const course=await studentAssignment(student,assignmentId);
+if (!course?.homework_enabled) return inaccessible();
+const detail=await homeworkDetail(course.id,taskId,student);
+if (!detail) return inaccessible();
+const {task,submissions}=detail;
+const base='/courses/'+course.id+'/homework';
+const latest=submissions[0];
+let form=new FormData();
+let issue:FormIssue|undefined;
+if (Astro.request.method==='POST') {
+  const result=await runForm(async()=>{
+    form=await readHomeworkForm(Astro.request);
+    const ok=await submitHomework(student,course.id,task.id,form);
+    return ok ? seeOther(base+'/'+task.id+'?sent=1') : inaccessible();
+  }, error=>{issue=error;});
+  if (result) return result;
+  Astro.response.status=400;
+}
+---
+<StudentLayout title={task.title} section="Домашние задания" course={course}><div class="container page">
+  <a class="crumb" href={base}><ArrowLeft size={16} aria-hidden="true" /> Домашние задания</a>
+  <header class="page-heading">
+    <h1>{task.title}</h1><p>{course.title} · {course.group_name}</p>
+    {task.lesson_id && <div><a class="crumb" href={'/courses/'+course.id+'/lessons/'+task.lesson_id}>Открыть урок {task.lesson_position}</a></div>}
+  </header>
+  <div class="reading stack">
+    <section class="panel stack"><h2>Условие задания</h2><p class="homework-text">{task.instructions}</p></section>
+    <Notice message={Astro.request.method==='GET' && Astro.url.searchParams.has('sent') ? 'Работа отправлена преподавателю.' : undefined}/>
+    <Notice message={issue?.message} error/>
+    {latest && <section class="panel stack"><h2>Моя работа</h2><HomeworkSubmission submission={latest}/>
+      {submissions.length>1 && <details class="settings-disclosure"><summary>Предыдущие попытки · {submissions.length-1}</summary>
+        {submissions.slice(1).map(s=><HomeworkSubmission submission={s}/>)}</details>}</section>}
+    {(!latest || latest.status==='revision') && <form class="panel form" method="post" enctype="multipart/form-data">
+      <h2>{latest ? 'Отправить доработку' : 'Сдать работу'}</h2>
+      <input type="hidden" name="revision" value={task.revision}/><input type="hidden" name="previous" value={latest?.id??''}/>
+      <Field name="answer" label="Текст ответа" rows={5} max={16000} value={field(form,'answer')} issue={issue}/>
+      <Field name="work_url" label="Ссылка на работу" type="url" max={2048} value={field(form,'work_url')} issue={issue}/>
+      <label class="field">Файлы<input type="file" name="files" multiple aria-describedby="file-limit"/></label>
+      <p class="hint" id="file-limit">Достаточно текста, ссылки или файла. Можно приложить до 3 файлов общим размером до 10 МБ.</p>
+      <button class="button" type="submit">Отправить на проверку</button></form>}
+  </div>
+</div></StudentLayout>

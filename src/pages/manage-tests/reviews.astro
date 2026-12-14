@@ -1,0 +1,56 @@
+---
+import { ArrowLeft, ChevronRight } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import { displayDate } from '@/server/display.ts';
+import { manualQuestion } from '@/server/quiz.ts';
+import { writtenAttempt, writtenInbox, markWritten } from '@/server/written-reviews.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+const actor=Astro.locals.user!;
+if (actor.role!=='admin' && actor.role!=='teacher') return inaccessible();
+const base='/manage-tests/reviews';
+const query=Astro.url.searchParams;
+const kind=query.get('kind') ?? '';
+const id=query.get('attempt');
+const group=query.get('group');
+if (group && !isUuid(group)) return inaccessible();
+const archive=query.get('view')==='reviewed';
+const listPath=(done:boolean)=>base+'?view='+(done?'reviewed':'pending')+(group?'&group='+group:'');
+const detailPath=(kind:string,id:string)=>base+'?kind='+kind+'&attempt='+id+(group?'&group='+group:'');
+let issue:FormIssue|undefined;
+let form=new FormData();
+if (Astro.request.method==='POST') {
+  if (!id) return inaccessible();
+  form=await Astro.request.formData();
+  const response=await runForm(async()=>await markWritten(actor,kind,id,form) ? seeOther(detailPath(kind,id)+'&saved=1') : inaccessible(),error=>{issue=error;});
+  if (response) return response;
+  Astro.response.status=issue?.field==='review' ? 409 : 400;
+}
+const attempt=id ? await writtenAttempt(actor,kind,id) : null;
+if (id && !attempt) return inaccessible();
+const rows=!id ? await writtenInbox(actor,!archive,group ?? undefined) : [];
+---
+<Shell title="Проверка ответов"><div class="container page">
+  {attempt && <a class="crumb" href={listPath(!attempt.needs_review)}><ArrowLeft size={16}/>К списку ответов</a>}
+  <header class="page-heading"><h1>{attempt ? attempt.title : 'Проверка ответов'}</h1>
+    {attempt && <p>{attempt.name} · {attempt.course} · {attempt.group_name}</p>}</header>
+  <div class="reading stack"><Notice message={issue?.message} error/><Notice message={query.has('saved') && !attempt?.needs_review ? 'Оценка сохранена и доступна студенту.' : undefined}/>
+  {attempt ? <form class="panel form" method="post">
+    <h2>{attempt.needs_review?'Письменные ответы':'Проверенные ответы'}</h2>
+    {attempt.quiz.filter(manualQuestion).map(q=><fieldset class="stack-small">
+      <legend>{q.prompt}</legend><p class="preserve-lines">{String(attempt.answers[q.id] ?? '')}</p>
+      {attempt.needs_review ? <>
+        <label class="field"><span>Баллы · максимум {q.points ?? 1}</span><input required type="number" min="0" max={q.points ?? 1} step="1" name={'points-'+q.id} value={field(form,'points-'+q.id)}/></label>
+        <label class="field"><span>Комментарий студенту (необязательно)</span><textarea maxlength="2000" rows="2" name={'comment-'+q.id}>{field(form,'comment-'+q.id)}</textarea></label>
+      </> : <><p>{attempt.manual_marks[q.id]?.points} из {q.points ?? 1} баллов</p>
+        {attempt.manual_marks[q.id]?.comment && <p class="preserve-lines">{attempt.manual_marks[q.id].comment}</p>}</>}
+    </fieldset>)}
+    {attempt.needs_review ? <button class="button">Завершить проверку</button> : <strong>Итог · {attempt.score} из {attempt.maximum}</strong>}
+  </form> : <section class="panel stack"><nav class="actions" aria-label="Статус проверки">
+    <a class:list={['button',archive?'quiet':'secondary']} href={listPath(false)} aria-current={!archive?'page':undefined}>На проверке</a>
+    <a class:list={['button',archive?'secondary':'quiet']} href={listPath(true)} aria-current={archive?'page':undefined}>Проверенные</a></nav>
+    {rows.length ? <ul class="list">{rows.map(row=><li><a class="course-choice" href={detailPath(row.kind,row.id)}>
+      <span><strong>{row.title}</strong><small>{row.name} · {row.course} · {row.group_name} · {displayDate(row.submitted_at)}</small></span><ChevronRight size={16}/></a></li>)}</ul>
+      : <p class="empty">{archive?'Проверенных ответов пока нет.':'Все письменные ответы проверены. Новые появятся здесь после сдачи квиза или теста.'}</p>}
+  </section>}</div></div></Shell>

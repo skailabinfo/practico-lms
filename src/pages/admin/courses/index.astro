@@ -1,0 +1,75 @@
+---
+import { BookOpen, Plus, Search } from 'lucide-react';
+import DirectoryRow from '@/components/DirectoryRow.astro';
+import Shell from '@/layouts/Shell.astro';
+import Field from '@/components/Field.astro';
+import Notice from '@/components/Notice.astro';
+import { createCourse, listCourses } from '@/server/admin.ts';
+import { getCourseAppearances } from '@/server/appearance.ts';
+import { assetUrl } from '@/lib/appearance.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const search = (Astro.url.searchParams.get('q') ?? '').trim().slice(0,160);
+const listPath='/admin/courses'+(search ? '?'+new URLSearchParams({q:search}) : '');
+const oldCover=Astro.url.searchParams.get('cover');
+if (oldCover) {
+  if (Astro.request.method!=='GET' || !isUuid(oldCover)) return inaccessible();
+  return seeOther('/admin/courses/'+oldCover+'/appearance#appearance-cover');
+}
+let issue: FormIssue | undefined;
+let form = new FormData();
+if (Astro.request.method === 'POST') {
+  const result = await runForm(async () => {
+    form=await Astro.request.formData();
+    const course=await createCourse(form);
+    return seeOther('/admin/courses/'+course.id);
+  }, error => { issue=error; });
+  if (result) return result;
+  Astro.response.status=400;
+}
+const creating=Astro.url.searchParams.get('form')==='create' || Boolean(issue);
+const createPath=listPath+(search?'&':'?')+'form=create#create-course';
+const courses = await listCourses(false,search);
+const appearances = await getCourseAppearances(courses.map(course=>course.id));
+const status = { draft:'Черновик', published:'Опубликован', archived:'В архиве' };
+---
+<Shell title="Курсы">
+  <div class="container page">
+    <header class="page-heading directory-heading">
+      <h1>Курсы</h1>
+      <p>Создавайте программы и публикуйте уроки для групп.</p>
+    </header>
+    <Notice message={Astro.url.searchParams.get('deleted') === 'course' ? 'Курс удален.' : undefined} />
+    <div class="course-catalog">
+      <section class="panel stack">
+        <header class="program-heading"><div class="panel-header"><BookOpen size={21} aria-hidden="true" /><h2>Список курсов</h2></div>
+          <a class="button" href={creating?listPath:createPath} aria-expanded={creating} aria-controls="create-course"><Plus size={16}/>{creating?'Свернуть':'Новый курс'}</a></header>
+      <div class="course-catalog-form" id="create-course" hidden={!creating}>
+        <h3>Новый курс</h3>
+        <form method="post" action={createPath} class="form">
+          <Notice message={issue?.message} error />
+          <Field name="title" label="Название курса" value={field(form,'title')} required max={160} {issue} />
+          <Field name="description" label="Описание" value={field(form,'description')} rows={3} max={1800} {issue} />
+          <button class="button" type="submit"><Plus size={16} aria-hidden="true" /> Создать курс</button>
+        </form>
+      </div>
+        <form method="get" class="search" role="search">
+          <Field name="q" label="Поиск по названию" value={search} max={160} />
+          <button class="button quiet" type="submit"><Search size={16} aria-hidden="true" /> Найти</button>
+        </form>
+        {search && <a class="crumb" href="/admin/courses">Сбросить поиск</a>}
+        {courses.length ? <ul class="directory-list">
+          {courses.map(course => {
+            const appearance=appearances.get(course.id);
+            const ownCover=appearance?.theme.cover?.mode==='image' ? appearance.image : undefined;
+            return <DirectoryRow kind="course" id={course.id} href={'/admin/courses/'+course.id}
+              title={course.title} description={course.description} active={course.status === 'published'}
+              status={status[course.status]} image={assetUrl(ownCover)} imagePosition={appearance?.theme.cover?.position} />;
+          })}
+        </ul> : <p class="empty">{search ? 'По этому запросу ничего не найдено.' : 'Курсов пока нет. Создайте курс и добавьте первый урок.'}</p>}
+      </section>
+
+    </div>
+  </div>
+</Shell>

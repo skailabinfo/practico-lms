@@ -1,0 +1,39 @@
+name: Ошибка
+description: Воспроизводимая проблема в работе LMS
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Эта заявка публична. Используйте тестовые данные. Возможные уязвимости и доступ к чужим данным передавайте приватно по инструкции в SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Версия или SHA коммита
+      description: Укажите тег релиза, образ или коммит. Если версия неизвестна, так и напишите.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Окружение и роль
+      description: Как установлена LMS? Для ошибок интерфейса укажите браузер и роль в кабинете.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить
+      description: Какие шаги может повторить другой человек на тестовой установке?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что должно было произойти
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло
+      description: Приведите короткий фрагмент ошибки без адресов, токенов, ссылок из писем и данных учеников.
+    validations:
+      required: true

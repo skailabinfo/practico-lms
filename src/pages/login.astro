@@ -1,0 +1,68 @@
+---
+import AccessCard from '@/layouts/AccessCard.astro';
+import Field from '@/components/Field.astro';
+import { SignInPassword } from '@/components/ui/sign-in';
+import { getInvitation } from '@/server/invitations.ts';
+import Notice from '@/components/Notice.astro';
+import { signIn, isStaff, homeFor, type Identity } from '@/server/auth.ts';
+import { db } from '@/server/db.ts';
+import { limitAction, runForm, safeTarget, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid, normalizeEmail, readEmail } from '@/server/validation.ts';
+import { managedRouteCourse } from '@/server/course-settings.ts';
+import { myCourseChoices, soleCourseAssignment } from '@/server/student.ts';
+import { themePreferencePath } from '@/lib/appearance.ts';
+
+async function destination(user: Identity | null,target: string) {
+  if (user && target===themePreferencePath) return target;
+  if (target.startsWith('/homework-files/') && (user?.role === 'teacher' || user?.role === 'student')) return target;
+  if ((target.startsWith('/manage-tests/') || target.startsWith('/manage-releases/')) && (user?.role === 'teacher' || user?.role === 'admin')) return target;
+  if (user?.role === 'teacher') return target.startsWith('/teacher') || managedRouteCourse(target) ? target : homeFor(user);
+  if (isStaff(user) && target.startsWith('/admin/')) return target;
+  if (user?.role === 'student' && target.startsWith('/courses')) {
+    const assignmentId = target.slice('/courses/'.length);
+    if (!isUuid(assignmentId)) return target;
+    const only = soleCourseAssignment(await myCourseChoices(user.id),assignmentId);
+    return only ? '/courses/'+only.id : '/courses';
+  }
+  return homeFor(user);
+}
+let target = safeTarget(Astro.url.searchParams.get('next'));
+if (Astro.locals.user) return Astro.redirect(await destination(Astro.locals.user,target));
+let issue: FormIssue | undefined;
+let email = '';
+let remember = false;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = normalizeEmail(field(form, 'email')).slice(0,254);
+  target = safeTarget(field(form,'next'));
+  remember = form.has('remember');
+  const result = await runForm(async () => {
+    await limitAction('login', Astro.clientAddress, email);
+    const loginEmail=readEmail(email);
+    const password=field(form,'password');
+    const invitation=await getInvitation(password);
+    if (invitation?.participant && invitation.email===loginEmail) return seeOther('/invite?token='+encodeURIComponent(password));
+    const cookies = await signIn(loginEmail, password, Astro.request.headers, remember);
+    const {rows:[user]} = await db.query<Identity>(
+      'SELECT id,name,email,role FROM "user" WHERE email=$1 AND activated_at IS NOT NULL',[loginEmail],
+    );
+    return seeOther(await destination(user ?? null,target),cookies);
+  }, error => { issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+---
+<AccessCard title="Вход в кабинет" description="Используйте email и пароль из приглашения.">
+  <form method="post" class="form access-form">
+    <Notice message={issue?.message} error />
+    <Notice message={!issue && Astro.url.searchParams.has('reset') ? 'Пароль обновлен. Войдите с новым паролем.' : undefined} />
+    <input type="hidden" name="next" value={target} />
+    <Field name="email" label="Email" type="email" value={email} placeholder="name@example.com" autocomplete="username" max={254} required issue={issue} />
+    <SignInPassword invalid={issue?.field === 'password'} client:load />
+    <div class="access-options">
+      <label class="access-remember"><input type="checkbox" name="remember" checked={remember} /> Запомнить меня</label>
+      <a href="/forgot-password">Забыли пароль?</a>
+    </div>
+    <button class="button access-submit" type="submit">Войти</button>
+  </form>
+</AccessCard>

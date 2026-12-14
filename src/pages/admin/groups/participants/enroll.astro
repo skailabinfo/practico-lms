@@ -1,0 +1,57 @@
+---
+import { ArrowLeft } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import Notice from '@/components/Notice.astro';
+import EnrollmentChecklist from '@/components/EnrollmentChecklist.astro';
+import EnrollmentGroupPicker from '@/components/EnrollmentGroupPicker.astro';
+import ConsultationAllowance from '@/components/ConsultationAllowance.astro';
+import { enrollSelectedParticipants, listGroups } from '@/server/admin.ts';
+import { participantDirectory } from '@/server/participants.ts';
+import { runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+
+const directory = '/admin/groups/participants';
+const filter = Astro.url.searchParams.get('group');
+let form = new FormData();
+let issue:FormIssue|undefined;
+if (Astro.request.method === 'POST') {
+  const result = await runForm(async () => {
+    form = await readLimitedForm(Astro.request,1600000,'Слишком много участников за один раз. Разделите зачисление на части.');
+    const {groupIds,added,skipped} = await enrollSelectedParticipants(form);
+    const params = new URLSearchParams({saved:'enrolled',added:String(added),skipped:String(skipped)});
+    if (groupIds.length === 1) params.set('group',groupIds[0]);
+    return seeOther(directory+'?'+params);
+  },error=>{ issue = error; });
+  if (result) return result;
+  Astro.response.status = 400;
+}
+const [people,allGroups] = await Promise.all([participantDirectory(),listGroups('')]);
+const groups = allGroups.filter(g=>g.status === 'active').sort((a,b)=>a.name.localeCompare(b.name,'ru') || a.id.localeCompare(b.id));
+const checked = new Set(form.getAll('participant_id'));
+const selectedGroups = issue ? form.getAll('group_id') : groups.filter(g=>g.id===filter).map(g=>g.id);
+---
+<Shell title="Зачислить в группы">
+  <div class="container page group-workspace">
+    <header class="group-page-heading">
+      <a class="crumb" href={directory}><ArrowLeft size={16} aria-hidden="true" />К списку участников</a>
+      <h1>Зачислить в группы</h1>
+    </header>
+    <Notice message={issue?.message} error />
+    {people.length && groups.length ? <form method="post" class="panel form directory-enrollment">
+      <EnrollmentChecklist title="Участники" name="participant_id" searchLabel="Найти участника по имени или email"
+        participants ungrouped={filter === 'none' && !issue} emptyLabel="Участники по этому запросу не найдены." {issue}>
+        {people.map(p=><label class="option" data-option={p.name+' '+p.email} data-without-group={!p.groups.length ? '' : undefined}>
+          <input type="checkbox" name="participant_id" value={p.id} checked={checked.has(p.id)} />
+          <span>{p.name}<small>{p.email} · {p.groups.length ? p.groups.map(g=>g.name).join(', ') : 'Без группы'}</small></span>
+        </label>)}
+      </EnrollmentChecklist>
+      <EnrollmentGroupPicker {groups} checked={selectedGroups} {issue} />
+      <ConsultationAllowance {form} {issue} label="Доступно консультаций в каждой новой группе" />
+      <p class="hint">Каждый отмеченный участник будет зачислен во все выбранные группы. Если курс уже открыт, новым участникам придут приглашения.</p>
+      <div class="actions"><button type="submit" class="button">Зачислить выбранных</button><a class="button quiet" href={directory}>Отмена</a></div>
+    </form> : <section class="panel">
+      {!people.length && <p>Для зачисления <a href={directory+'?form=add-member'}>добавьте участников</a>.</p>}
+      {!groups.length && <p>Для зачисления <a href="/admin/groups?form=create-group">создайте группу</a>.</p>}
+    </section>}
+  </div>
+</Shell>

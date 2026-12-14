@@ -1,0 +1,14 @@
+---
+import Shell from './Shell.astro';
+import { SignInPage } from '@/components/ui/sign-in';
+import '@/styles/login.css';
+import { getPlatformAppearance } from '@/server/appearance.ts';
+import { assetUrl, brandLogo } from '@/lib/appearance.ts';
+
+interface Props { title: string; description?: string }
+const { title, description } = Astro.props;
+const {theme,assets} = Astro.locals.appearance ??= await getPlatformAppearance();
+---
+<Shell title={title} access>
+  <SignInPage {title} {description} name={theme.name} logo={assetUrl(assets.logo) ?? brandLogo} defaultLogo={!assets.logo} showArt={theme.showLoginArt}><slot /></SignInPage>
+</Shell>

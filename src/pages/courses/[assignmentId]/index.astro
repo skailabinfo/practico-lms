@@ -1,0 +1,104 @@
+---
+import { ArrowRight, CalendarDays, ClipboardList } from 'lucide-react';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import HomeworkLinks from '@/components/HomeworkLinks.astro';
+import Progress from '@/components/Progress.astro';
+import UpcomingMeeting from '@/components/UpcomingMeeting.astro';
+import Timeline from '@/components/Timeline.astro';
+import Notice from '@/components/Notice.astro';
+import { displayDate } from '@/server/display.ts';
+import { inaccessible, seeOther } from '@/server/http.ts';
+import { courseMeetings, program, setMaterialDone, visitLesson } from '@/server/student.ts';
+import { homeworkList } from '@/server/homework.ts';
+import { learnerProgram } from '@/server/learner-program.ts';
+import { getCourseAppearances, getPlatformAppearance } from '@/server/appearance.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const id = Astro.params.assignmentId;
+if (!isUuid(id)) return inaccessible();
+const userId = Astro.locals.user!.id;
+let notice: string | undefined;
+let expandedId = Astro.url.searchParams.get('lesson');
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const lessonId = field(form,'lesson_id');
+  if (!isUuid(lessonId)) return inaccessible();
+  const path = `/courses/${id}/lessons/${lessonId}`;
+  if (field(form,'action') === 'material') {
+    const material = field(form,'material');
+    const done = field(form,'done');
+    const revision = field(form,'revision_id');
+    if ((material !== 'video' && material !== 'notes') || !['0','1'].includes(done) || !isUuid(revision)) return inaccessible();
+    const result = await setMaterialDone(userId,id,lessonId,revision,material,done === '1');
+    if (result === 'unavailable') return inaccessible();
+    if (result === 'saved') return seeOther(field(form,'source') === 'lesson'
+      ? `${path}?view=${material}#materials` : `/courses/${id}?lesson=${lessonId}#outline-${lessonId}`);
+    expandedId = lessonId;
+    Astro.response.status = 409;
+    notice = 'Урок обновился. Проверьте материалы и поставьте отметку еще раз.';
+  } else {
+    if (!await visitLesson(userId,id,lessonId,false)) return inaccessible();
+    return seeOther(path);
+  }
+}
+const [data,meetings] = await Promise.all([program(userId,id),courseMeetings(userId,id)]);
+if (!data) return inaccessible();
+const { assignment, lessons, next, completed, total } = data;
+const upcomingRelease=next ? undefined : lessons.filter(lesson=>!lesson.is_open && lesson.opens_at && !lesson.completed_at)
+  .sort((a,b)=>a.opens_at!.getTime()-b.opens_at!.getTime())[0];
+const [platform, appearances, homework] = await Promise.all([
+  Astro.locals.appearance ?? getPlatformAppearance(),
+  getCourseAppearances([assignment.course_id]),
+  assignment.homework_enabled ? homeworkList(id,userId) : [],
+]);
+Astro.locals.appearance = platform;
+const appearance = appearances.get(assignment.course_id);
+const home = appearance?.theme.studentHome ?? platform.theme.studentHome;
+const meeting = home.nextMeeting ? meetings.find(item => !item.has_ended) : undefined;
+const courseTasks = homework.filter(task => !task.lesson_id);
+const calendarPath = `/courses/${id}/calendar`;
+const outline=await learnerProgram(userId,assignment,lessons,meetings,homework);
+---
+<StudentLayout course={assignment} {appearance} {lessons} {meetings} {homework} {outline} section="Программа курса" title={assignment.title}>
+  <div class="container page">
+    <div class="stack">
+      <section class="course-summary" aria-label="Обзор курса">
+        <header class="panel course-overview">
+          <div class="stack-small">
+            <h1>{assignment.title}</h1>
+            {home.description && assignment.description && <p class="muted reading">{assignment.description}</p>}
+          </div>
+          <div class="actions">
+            {next ? <form method="post" class="actions">
+              <input type="hidden" name="lesson_id" value={next.id} />
+              <button class="button" type="submit">{lessons.some(lesson=>lesson.visited_at) ? 'Продолжить обучение' : 'Начать обучение'} <ArrowRight size={16} aria-hidden="true" /></button>
+            </form> : upcomingRelease?.opens_at ? <p class="hint">Урок {upcomingRelease.position} откроется {displayDate(upcomingRelease.opens_at)}.</p>
+              : completed > 0 && completed === total && <p class="status good">Курс пройден</p>}
+            {home.calendarLink && <a class="button quiet" href={calendarPath}><CalendarDays size={18} aria-hidden="true" /> Календарь курса</a>}
+          </div>
+        </header>
+        {home.progress && total > 0 && <Progress heading="Мой прогресс" completed={completed} total={total} />}
+      </section>
+      <div class:list={['program-columns', {'without-meeting': !meeting, 'stacked':home.layout==='stacked'}]}>
+        <section class="panel program-panel">
+          <h2>Программа курса</h2>
+          <Notice message={notice} error />
+          {outline.root.length
+            ? <Timeline {outline} {meetings} assignmentId={id} {expandedId} />
+            : <p class="empty">Опубликованных уроков пока нет.</p>}
+        </section>
+        {meeting && <aside class="program-side">
+          <UpcomingMeeting {meeting} workshop={lessons.some(lesson => lesson.id === meeting?.lesson_id)} />
+        </aside>}
+      </div>
+      {home.homework && assignment.homework_enabled && <section class="panel stack" aria-labelledby="course-homework">
+        <div class="toolbar">
+          <div class="panel-header"><ClipboardList size={21} aria-hidden="true" /><h2 id="course-homework">Домашние задания</h2></div>
+          <a class="crumb" href={`/courses/${id}/homework`}>Все задания <ArrowRight size={16} aria-hidden="true" /></a>
+        </div>
+        {courseTasks.length ? <HomeworkLinks assignmentId={id} tasks={courseTasks} /> :
+          <p class="muted">{homework.length ? 'Задания доступны в соответствующих уроках.' : 'Заданий пока нет.'}</p>}
+      </section>}
+    </div>
+  </div>
+</StudentLayout>

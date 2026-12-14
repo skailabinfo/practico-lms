@@ -1,0 +1,111 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, ChevronRight, ClipboardList, Settings2 } from 'lucide-react';
+import Shell from '@/layouts/Shell.astro';
+import HomeworkTaskFields from '@/components/HomeworkTaskFields.astro';
+import Notice from '@/components/Notice.astro';
+import HomeworkAccessForm from '@/components/HomeworkAccessForm.astro';
+import HomeworkLessonField from '@/components/HomeworkLessonField.astro';
+import { db } from '@/server/db.ts';
+import { courseHomework, homeworkLessons, saveCourseHomework } from '@/server/homework.ts';
+import { homeworkGroups, setAssignmentHomework, setCourseHomework } from '@/server/homework-access.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const {courseId} = Astro.params;
+if (!isUuid(courseId) || (Astro.locals.user?.role !== 'admin' && Astro.locals.managedCourseId!==courseId)) return inaccessible();
+const coursePath = '/admin/courses/'+courseId;
+const path = coursePath+'/homework';
+const {rows:[course]} = await db.query<{title:string;homework_enabled:boolean}>(
+  "SELECT title,homework_enabled FROM courses WHERE id=$1 AND status<>'archived'",[courseId],
+);
+if (!course) return inaccessible();
+
+let issue: FormIssue | undefined;
+let form = new FormData();
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const response = await runForm(async () => {
+    const action = field(form,'action');
+    if (action === 'homework-course') {
+      await setCourseHomework(courseId,form,Astro.locals.user!);
+      return seeOther(path+'?saved=access#homework-access');
+    }
+    if (action === 'homework-assignment') return await setAssignmentHomework('course',courseId,form,Astro.locals.user!)
+      ? seeOther(path+'?saved=access#homework-access') : inaccessible();
+    if (action !== 'create') return inaccessible();
+    const task = await saveCourseHomework(courseId,form,undefined,Astro.locals.user!);
+    return task ? seeOther(path+'/'+task+'?saved=created') : inaccessible();
+  },error => { issue = error; });
+  if (response) return response;
+  Astro.response.status = 400;
+}
+
+const [tasks,groups,lessons] = await Promise.all([courseHomework(courseId),homeworkGroups(courseId),homeworkLessons(courseId,true)]);
+const preselectedLesson = Astro.url.searchParams.get('lesson');
+const selectedLesson = field(form,'lesson_id') || lessons.find(lesson => lesson.id === preselectedLesson)?.id;
+---
+<Shell title="Домашние задания курса">
+  <div class="container page">
+    <a class="crumb" href={coursePath}><ArrowLeft size={16} aria-hidden="true" /> Программа курса</a>
+    <header class="page-heading">
+      <h1>Домашние задания</h1>
+      <p>{course.title}</p>
+    </header>
+    <div class="stack">
+      <Notice message={issue?.message} error />
+      <div class="grid-main">
+        <div class="stack">
+          <section class="panel stack" id="homework-access">
+            <div class="panel-header"><Settings2 size={21} aria-hidden="true" /><h2>Доступ к заданиям</h2></div>
+            <Notice message={!issue && Astro.url.searchParams.get('saved') === 'access' ? 'Настройки доступа сохранены.' : undefined} />
+            <form class="form homework-default-form" method="post" action={path}>
+              <input type="hidden" name="action" value="homework-course" />
+              <div class="field">
+                <label for="course-homework-mode">По умолчанию для групп курса</label>
+                <select id="course-homework-mode" name="homework">
+                  <option value="on" selected={course.homework_enabled}>Включено</option>
+                  <option value="off" selected={!course.homework_enabled}>Выключено</option>
+                </select>
+              </div>
+              {groups.some(group => group.homework_enabled !== null) && <label class="option">
+                <input type="checkbox" name="apply_to_all" />
+                <span>Применить ко всем группам<small class="hint">Отдельные настройки групп сбросятся.</small></span>
+              </label>}
+              <button class="button" type="submit">Сохранить настройку курса</button>
+            </form>
+            {groups.length > 0 && <details class="settings-disclosure homework-group-panel" open>
+              <summary>Настройки по группам</summary>
+              <ul class="list">
+                {groups.map(group => <li class="stack-small homework-group">
+                  <div class="toolbar">
+                    <strong>{group.name}</strong>
+                    <span class:list={['status', {good:group.enabled}]}>{group.enabled ? 'Включено' : 'Выключено'}</span>
+                  </div>
+                  <HomeworkAccessForm assignmentId={group.id} mode={group.homework_enabled} action={path} />
+                </li>)}
+              </ul>
+            </details>}
+          </section>
+          <section class="panel stack">
+            <div class="panel-header"><ClipboardList size={21} aria-hidden="true" /><h2>Задания курса</h2></div>
+            {tasks.length ? <ul class="list">
+              {tasks.map(task => <li><a class="course-choice" href={path+'/'+task.id}>
+                <span><strong>{task.title}</strong><small>{task.group_name ?? 'Все группы с доступом'}{task.lesson_position && ' · Урок '+task.lesson_position}</small></span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </a></li>)}
+            </ul> : <p class="muted">Заданий пока нет.</p>}
+          </section>
+        </div>
+        <form class="panel form" method="post" action={path}>
+          <h2>Новое задание</h2>
+          <input type="hidden" name="action" value="create" />
+          <input type="hidden" name="request_id" value={field(form,'request_id') || randomUUID()} />
+          <HomeworkTaskFields {form} {issue} {groups} />
+          <HomeworkLessonField {lessons} value={selectedLesson} />
+          <button class="button" type="submit">Добавить задание</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</Shell>

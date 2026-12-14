@@ -1,0 +1,26 @@
+name: Вопрос по установке
+description: Запуск, обновление, настройки или интеграция Practico LMS
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Если вы не можете войти на курс или найти оценку, обратитесь в свою школу. О возможной уязвимости сообщите приватно по SECURITY.md. Вопросы здесь видны всем.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Что хотите настроить
+      description: Сформулируйте вопрос и укажите шаг инструкции, на котором нужна помощь.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Версия и способ установки
+      description: Укажите версию LMS или SHA, способ запуска и связанные компоненты.
+    validations:
+      required: true
+  - type: textarea
+    id: attempts
+    attributes:
+      label: Что уже пробовали
+      description: Уберите из примеров пароли, адреса, данные учащихся и реальные ссылки. Файл .env оставьте у себя.

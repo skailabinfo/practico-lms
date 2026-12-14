@@ -1,0 +1,17 @@
+---
+interface Props { assignmentId: string; mode: boolean|null; action: string }
+const {assignmentId,mode,action} = Astro.props;
+---
+<form method="post" action={action} class="homework-access-form">
+  <input type="hidden" name="action" value="homework-assignment" />
+  <input type="hidden" name="assignment_id" value={assignmentId} />
+  <div class="field">
+    <label for={'homework-'+assignmentId}>Доступ к заданиям</label>
+    <select id={'homework-'+assignmentId} name="homework">
+      <option value="inherit" selected={mode === null}>Как в курсе</option>
+      <option value="on" selected={mode === true}>Включено</option>
+      <option value="off" selected={mode === false}>Выключено</option>
+    </select>
+  </div>
+  <button class="button quiet" type="submit">Сохранить</button>
+</form>

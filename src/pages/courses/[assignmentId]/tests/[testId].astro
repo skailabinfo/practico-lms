@@ -1,0 +1,89 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
+import StudentLayout from '@/layouts/StudentLayout.astro';
+import Notice from '@/components/Notice.astro';
+import QuizQuestions from '@/components/QuizQuestions.astro';
+import QuizReview from '@/components/QuizReview.astro';
+import { studentAssignment } from '@/server/student.ts';
+import { takeTest, submitTest, testResult, testStateLabel } from '@/server/course-tests.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { displayDate } from '@/server/display.ts';
+import { readQuizAnswers, type QuizAnswers } from '@/server/quiz.ts';
+import { field, isUuid } from '@/server/validation.ts';
+
+const {assignmentId,testId} = Astro.params;
+if (!isUuid(assignmentId) || !isUuid(testId)) return inaccessible();
+const student = Astro.locals.user!.id;
+const course = await studentAssignment(student,assignmentId);
+if (!course?.tests_enabled) return inaccessible();
+const base = '/courses/'+course.id+'/tests';
+const path = base+'/'+testId;
+let issue: FormIssue | undefined;
+let submission = randomUUID() as string;
+let answers: QuizAnswers = {};
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const response = await runForm(async () => {
+    submission = field(form,'submission_id');
+    answers = readQuizAnswers(form);
+    const attempt = await submitTest(student,course.id,testId,field(form,'revision_id'),submission,answers);
+    return attempt ? seeOther(path+'?result='+attempt+'#result') : inaccessible();
+  },error => { issue = error; });
+  if (response) return response;
+  if (!isUuid(submission)) submission = randomUUID();
+  if (issue?.field === 'revision_id') answers = {};
+  Astro.response.status = issue?.field === 'revision_id' ? 409 : 400;
+}
+const data = await takeTest(course.id,testId,student,submission);
+if (!data) return inaccessible();
+const {test,questions,remaining,attempts,maximum} = data;
+const attemptId = Astro.url.searchParams.get('result');
+const result = attemptId ? await testResult(course.id,testId,attemptId,student) : null;
+if (attemptId && !result) return inaccessible();
+---
+<StudentLayout title={test.title} section="Тесты" {course}>
+  <div class="container page">
+    <a class="crumb" href={base}><ArrowLeft size={16} aria-hidden="true"/> Тесты</a>
+    <header class="page-heading"><h1>{test.title}</h1><p>{course.title} · {course.group_name}</p></header>
+    <div class="reading stack">
+      <section class="panel stack">
+        <div class="actions">
+          <span class:list={['status',test.state==='open'?'good':'pending']}>{testStateLabel[test.state]}</span>
+          {remaining !== null && <span class="status">{remaining ? 'Попыток осталось · '+remaining : 'Все попытки использованы'}</span>}
+        </div>
+        {test.introduction && <p class="homework-text">{test.introduction}</p>}
+        <p class="meta">Проходной балл · {test.pass_percent}% · Максимум · {maximum} баллов</p>
+        {test.state === 'upcoming' && test.opens_at && <p class="meta">Откроется {displayDate(test.opens_at)}</p>}
+        {test.closes_at && <p class="meta">Окончание · {displayDate(test.closes_at)}</p>}
+      </section>
+      <Notice message={issue?.message} error />
+      {result && <section class="panel stack result" id="result" tabindex="-1" aria-labelledby="test-result-title">
+        <div class="result-summary stack-small">
+          <span class:list={['status',result.needs_review ? 'pending' : result.passed ? 'good' : 'problem']}>{result.needs_review ? 'На проверке у преподавателя' : result.passed ? 'Тест пройден' : 'Проходной балл не набран'}</span>
+          <h2 id="test-result-title">Результат теста</h2>
+          {result.needs_review ? <p>После проверки здесь появятся итоговые баллы и комментарий преподавателя.</p> : <p class="result-score">{result.score} из {result.maximum}</p>}
+          <p class="hint">Редакция {result.version} · Проходной балл {result.pass_percent}%</p>
+        </div>
+        <QuizReview items={result.items} />
+        {questions.length > 0 && <div class="actions"><a class="button secondary" href={path}>Пройти еще раз</a></div>}
+      </section>}
+      {!result && questions.length > 0 && <form class="panel form quiz" id="test-form" method="post" action={path}>
+        <h2>Вопросы</h2>
+        <input type="hidden" name="revision_id" value={test.revision_id} />
+        <input type="hidden" name="submission_id" value={submission} />
+        <QuizQuestions {questions} {answers} invalid={issue?.field==='answers'} />
+        <button class="button" type="submit">Сдать тест <ArrowRight size={16} aria-hidden="true"/></button>
+      </form>}
+      {attempts.length > 0 && <section class="panel stack">
+        <h2>История попыток</h2>
+        <ul class="list">{attempts.map(attempt => <li>
+          <a class="course-choice" href={path+'?result='+attempt.id+'#result'} aria-current={result?.id === attempt.id ? 'location' : undefined}>
+            <span><strong>{attempt.needs_review?'Ожидает оценки':attempt.score+' из '+attempt.maximum}</strong><small>{displayDate(attempt.submitted_at)} · Редакция {attempt.version}</small></span>
+            <span class:list={['status',attempt.needs_review?'pending':attempt.passed ? 'good' : 'problem']}>{attempt.needs_review?'На проверке':attempt.passed ? 'Зачет' : 'Без зачета'}</span>
+          </a>
+        </li>)}</ul>
+      </section>}
+    </div>
+  </div>
+</StudentLayout>

@@ -1,0 +1,44 @@
+---
+import { Paperclip, ChevronDown, ChevronRight, MessageSquareText, Plus, Video, ListTodo } from 'lucide-react';
+import { lessonMaterialTypes, type LessonMaterialType } from '@/lib/lesson-material-types.ts';
+import type { LessonDraft } from '@/server/lesson-editor.ts';
+import type { ProgramItem } from '@/server/course-program.ts';
+
+interface Props {
+  path:string; content:LessonDraft; manage:boolean; choose:boolean; notesVisible:boolean; quizVisible:boolean;
+  coursePath:string;lessonId:string;items:ProgramItem[];newSurvey?:string;
+}
+const {path,coursePath,lessonId,content,manage,choose,items,notesVisible,quizVisible,newSurvey}=Astro.props;
+const icons={file:Paperclip,notes:lessonMaterialTypes.notes.icon,video:lessonMaterialTypes.video.icon,quiz:lessonMaterialTypes.quiz.icon,
+  homework:lessonMaterialTypes.homework.icon,nps:MessageSquareText,workshop:Video,test:ListTodo,lesson:lessonMaterialTypes.notes.icon};
+const types={file:'Файл',notes:content.notesFormat==='html'?'HTML':'Markdown',video:'YouTube',quiz:'Вопросов · '+content.quiz.length,
+  homework:'Домашнее задание',nps:'NPS-опрос',workshop:'Воркшоп',test:'Тест группы',lesson:''};
+const options=(Object.keys(lessonMaterialTypes) as LessonMaterialType[]).filter(kind=>kind==='homework' ? manage : !items.some(item=>item.kind===kind));
+---
+<section class="panel stack builder-contents" aria-labelledby="lesson-contents-title">
+  <header class="program-heading"><h2 id="lesson-contents-title">Содержание урока</h2>
+    {manage && <a class="button quiet" href={coursePath+'?add=lesson-workshop&lesson='+lessonId+'#program-create'}><Video size={16}/>Запланировать воркшоп</a>}</header>
+  {items.length>0 && <ul class="builder-material-list">{items.map(item=>{
+    const Icon=icons[item.kind];
+    const href=['notes','video','quiz'].includes(item.kind)?path+'?material='+item.kind:
+      item.kind==='homework'?path+'?material=homework&task='+item.id:item.href;
+    const hiddenByDefault=item.kind==='notes' && !notesVisible || item.kind==='quiz' && !quizVisible;
+    return <li><a href={href} class="builder-material-row">
+      <span class="builder-icon"><Icon size={19} aria-hidden="true" /></span>
+      <span class="builder-row-copy"><strong>{item.title}</strong><small>{[types[item.kind],item.detail].filter(Boolean).join(' · ')}{hiddenByDefault && ' · Скрыт по умолчанию'}</small></span>
+      <ChevronRight size={17} aria-hidden="true" />
+    </a></li>;
+  })}</ul>}
+  <details class="builder-picker" id="add-material" open={choose || !items.length}>
+    <summary><Plus size={17} aria-hidden="true" />Добавить материал<ChevronDown size={16} aria-hidden="true" /></summary>
+    <div class="builder-options"><a href={coursePath+'?add=file&lesson='+lessonId+'#program-create'} class="builder-option">
+      <Paperclip size={19} aria-hidden="true"/><strong>Файл</strong></a>{options.map(kind=>{
+      const {label,description,icon:Icon}=lessonMaterialTypes[kind];
+      return <a href={path+'?material='+kind} class="builder-option">
+        <Icon size={19} aria-hidden="true" /><span class="builder-row-copy"><strong>{label}</strong><small>{description}</small></span>
+      </a>;
+    })}{manage && [{kind:'workshop',label:'Воркшоп',Icon:Video},{kind:'test',label:'Тест группы',Icon:ListTodo}].map(({kind,label,Icon})=>
+      <a href={coursePath+'?add='+kind+'&lesson='+lessonId+'#program-create'} class="builder-option"><Icon size={19} aria-hidden="true"/><strong>{label}</strong></a>)}
+    {newSurvey && <a href={newSurvey} class="builder-option"><MessageSquareText size={19} aria-hidden="true"/><span class="builder-row-copy"><strong>NPS-опрос</strong><small>Оценка занятия и отзыв студента</small></span></a>}</div>
+  </details>
+</section>

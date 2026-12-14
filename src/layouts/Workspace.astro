@@ -1,0 +1,47 @@
+---
+import { ChevronDown, GraduationCap, LogOut, Menu, X } from 'lucide-react';
+import ThemeToggle from '@/components/ThemeToggle.astro';
+import { supportEmail } from '@/server/config.ts';
+import type { StudentNavigation } from '@/lib/student-appearance.ts';
+import '@/styles/student.css';
+
+interface Props {
+  home:string; section:string; area:string; areaHref?:string; logo:string; defaultBrand:boolean; brandName:string;
+  staff?:boolean; navigation?:StudentNavigation;
+}
+const {home,section,area,areaHref,logo,defaultBrand,brandName,staff=false,navigation} = Astro.props;
+const user = Astro.locals.user!;
+const name = user.name.trim() || user.email;
+const initials = name.split(/\s+/u).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('ru');
+---
+  <div class:list={["study-shell",{"staff-workspace":staff}]} data-menu-position={navigation?.position} data-menu-style={navigation?.style} data-menu-density={navigation?.density}>
+    <aside class="study-sidebar">
+      <a class="study-brand" href={home}><img class="brand-image" src={logo} width="477" height="131" alt={brandName} data-default-brand={defaultBrand ? 'true' : undefined} /></a>
+      <slot name="navigation" />
+      {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
+    </aside>
+    <div class="study-body">
+      <header class="study-bar">
+        <button class="study-menu-button" type="button" popovertarget="study-menu" aria-controls="study-menu" aria-label="Открыть навигацию"><Menu size={20} aria-hidden="true" /></button>
+        <div class="study-location"><GraduationCap size={19} aria-hidden="true" /><span>{areaHref ? <a class="study-courses-link" href={areaHref}>{area}</a> : area}</span><span aria-hidden="true">/</span><strong>{section}</strong></div>
+        <ThemeToggle />
+        <button class="study-account" type="button" popovertarget="study-account" aria-controls="study-account" aria-label="Меню профиля">
+          <span class="study-avatar" aria-hidden="true">{initials}</span><span>{name}</span><ChevronDown size={15} aria-hidden="true" />
+        </button>
+        <div id="study-account" class="study-account-panel" popover="auto">
+          <div class="study-identity"><span class="study-avatar" aria-hidden="true">{initials}</span><div><strong>{name}</strong><p>{user.email}</p></div></div>
+          <slot name="account" />
+          <form method="post" action="/logout"><button type="submit"><LogOut size={16} aria-hidden="true" /> Выйти из кабинета</button></form>
+        </div>
+        <div id="study-menu" class="study-menu-panel" popover="auto">
+          <div class="study-menu-heading">
+            <a class="study-brand" href={home}><img class="brand-image" src={logo} width="477" height="131" alt={brandName} data-default-brand={defaultBrand ? 'true' : undefined} /></a>
+            <button class="study-menu-close" type="button" popovertarget="study-menu" popovertargetaction="hide" aria-label="Закрыть навигацию"><X size={18} aria-hidden="true" /></button>
+          </div>
+          <slot name="navigation" />
+          {supportEmail && <a class="study-help" href={`mailto:${supportEmail}`}>Поддержка</a>}
+        </div>
+      </header>
+      <main id="main" tabindex="-1"><slot /></main>
+    </div>
+  </div>

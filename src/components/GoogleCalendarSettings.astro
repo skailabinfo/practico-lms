@@ -1,0 +1,37 @@
+---
+import { CalendarClock } from 'lucide-react';
+import Notice from './Notice.astro';
+import { calendarCallback, calendarSettings } from '@/server/google-calendar.ts';
+
+const {hostId,issue} = Astro.props as {hostId:string;issue?:string};
+const {client_id,connected,needs_reconnect} = await calendarSettings(hostId);
+const messages:Record<string,string> = {
+  configured:'Приложение Google сохранено. Можно подключить календарь.',
+  connected:'Календарь подключен.', disconnected:'Календарь отключен. Действуют интервалы LMS.',
+  denied:'Вы отменили подключение.', failed:'Подключение не завершено. Начните заново и подтвердите доступ к занятости.',
+};
+const status = Astro.url.searchParams.get('calendar') ?? '';
+---
+<section class="panel stack" id="google-calendar">
+  <div class="panel-header"><CalendarClock aria-hidden="true" /><h2>Google Календарь</h2></div>
+  <Notice message={issue || messages[status]} error={!!issue || status==='failed'} />
+  <p>Для индивидуальных консультаций LMS сверяет ваши интервалы с занятостью в основном календаре Google. Участники видят только свободное время.</p>
+  {client_id && <div class="stack-small">
+    <p class="hint">{needs_reconnect ? 'Доступ истек. Запись на ваши слоты приостановлена до подключения.' : connected ? 'Ваш основной календарь подключен.' : 'Ваш календарь пока не подключен.'}</p>
+    <div class="actions">
+      <form method="post"><button class={connected && !needs_reconnect ? 'button secondary' : 'button'} name="action" value="connect-calendar">{connected ? 'Подключить заново' : 'Подключить Google Календарь'}</button></form>
+      {connected && <form method="post"><button class="button quiet" name="action" value="disconnect-calendar">Отключить календарь</button></form>}
+    </div>
+  </div>}
+  {!client_id && <p class="hint">Для первого подключения укажите данные OAuth-приложения в настройках ниже.</p>}
+  <details class="settings-disclosure" ><summary>Настройки OAuth-приложения Google</summary>
+    <p>Включите Google Calendar API в проекте Google Cloud. Создайте OAuth-клиент типа «Веб-приложение» и добавьте адрес возврата, указанный ниже.</p>
+    <a class="crumb" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Открыть Google Cloud ↗</a>
+    <div class="field"><label for="calendar-redirect">Адрес возврата</label><input id="calendar-redirect" readonly value={calendarCallback} /></div>
+    <form method="post" class="form">
+      <div class="field"><label for="calendar-client">Client ID</label><input id="calendar-client" name="client_id" value={client_id ?? ''} required maxlength="255" autocomplete="off" /></div>
+      <div class="field"><label for="calendar-secret">Client Secret</label><input id="calendar-secret" type="password" name="client_secret" required maxlength="512" autocomplete="off" /></div>
+      <button class="button secondary" name="action" value="configure-calendar">Сохранить настройки Google</button>
+    </form>
+  </details>
+</section>

@@ -1,0 +1,38 @@
+---
+import { Play } from 'lucide-react';
+interface Props { videoId: string; title: string }
+const { videoId, title } = Astro.props;
+const youtube = `https://www.youtube.com/watch?v=${videoId}`;
+const player = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`;
+---
+<div class="lesson-video" data-lesson-video>
+  <div class="video-stage">
+    <div class="video-cover">
+      <a class="video-play" href={youtube} target="_blank" rel="noopener noreferrer" data-video-play aria-label="Смотреть видео">
+        <Play size={28} fill="currentColor" aria-hidden="true" />
+        <span>Смотреть видео</span>
+      </a>
+    </div>
+    <iframe class="video-frame" hidden data-embed={player} title={`Видео урока: ${title}`}
+      allow="accelerometer; autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen
+      referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </div>
+</div>
+
+<script>
+  for (const video of document.querySelectorAll('[data-lesson-video]')) {
+    const link = video.querySelector<HTMLAnchorElement>('[data-video-play]');
+    const frame = video.querySelector<HTMLIFrameElement>('[data-embed]');
+    const cover = video.querySelector<HTMLElement>('.video-cover');
+    if (!link || !frame || !cover || !frame.dataset.embed) continue;
+    const source = frame.dataset.embed;
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      frame.src = source;
+      frame.hidden = false;
+      cover.hidden = true;
+      frame.focus();
+    });
+  }
+</script>

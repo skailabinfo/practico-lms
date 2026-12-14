@@ -1,0 +1,151 @@
+---
+import { randomUUID } from 'node:crypto';
+import { ArrowLeft, Check, Copy, Eye, EyeOff, KeyRound, Plus, ShieldOff, X } from 'lucide-react';
+import ApiKeyCreateForm from '@/components/ApiKeyCreateForm.astro';
+import EnrollmentRequestGuide from '@/components/EnrollmentRequestGuide.astro';
+import Notice from '@/components/Notice.astro';
+import Shell from '@/layouts/Shell.astro';
+import { listGroups } from '@/server/admin.ts';
+import { origin } from '@/server/config.ts';
+import { displayDate } from '@/server/display.ts';
+import { createEnrollmentKey, enrollmentPath, listEnrollmentKeys, listEnrollmentTargets, revokeEnrollmentKey } from '@/server/enrollment-api.ts';
+import { readLimitedForm } from '@/server/forms.ts';
+import { inaccessible, runForm, seeOther, type FormIssue } from '@/server/http.ts';
+import { field } from '@/server/validation.ts';
+import '@/styles/api-keys.css';
+
+const user=Astro.locals.user;
+if (user?.role!=='admin') return inaccessible();
+const path='/admin/api-keys';
+let issued:Awaited<ReturnType<typeof createEnrollmentKey>>|undefined;
+let issue:FormIssue|undefined;
+const defaults={name:'',scope:'course',groupId:'',courseId:'',limit:'0'};
+let input=defaults;
+if (Astro.request.method==='POST') {
+  const response=await runForm(async()=>{
+    const form=await readLimitedForm(Astro.request,4096,'Сократите данные формы.');
+    const action=field(form,'action');
+    if (action==='revoke') {
+      await revokeEnrollmentKey(field(form,'key_id'));
+      return seeOther(path+'?revoked=1');
+    }
+    if (action!=='create') return inaccessible();
+    input={name:field(form,'name'),scope:field(form,'scope'),groupId:field(form,'group_id'),courseId:field(form,'course_id'),limit:field(form,'consultation_limit')};
+    issued=await createEnrollmentKey(user.id,form);
+    input=defaults;
+    return new Response(null);
+  },error=>{issue=error;});
+  if (response && !issued) return response;
+  if (!response) Astro.response.status=400;
+}
+const [keys,targets,allGroups]=await Promise.all([listEnrollmentKeys(),listEnrollmentTargets(),listGroups('')]);
+const groups=allGroups.filter(g=>g.status==='active').sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+const open=Boolean(issue) || (!issued && Astro.url.searchParams.has('new'));
+const activeKeys=keys.filter(k=>!k.revoked_at && k.target_available);
+---
+<Shell title="API-ключи">
+  <div class="container page api-workspace">
+    <a class="crumb" href="/admin/profile?tab=integrations"><ArrowLeft size={16} aria-hidden="true"/>Интеграции</a>
+    <header class="api-page-head">
+      <div><h1>API-ключи</h1><p>Создавайте профили и открывайте студентам обучение из CRM или платежной системы.</p></div>
+      <div class="actions">
+        <a class="button quiet" href="#my-api-keys"><KeyRound size={16} aria-hidden="true"/>Мои ключи</a>
+        <a class="button" href={path+'?new=1#new-api-key'} data-create-toggle aria-controls="new-api-key" aria-expanded={open}><Plus size={17} aria-hidden="true"/>Создать ключ</a>
+      </div>
+    </header>
+    <Notice message={Astro.url.searchParams.get('revoked')==='1' ? 'Ключ отозван.' : undefined}/>
+    <section id="new-api-key" class="panel api-create-panel" hidden={!open} aria-labelledby="api-create-heading">
+      <h2 id="api-create-heading">Новый ключ</h2>
+      <Notice message={issue?.message} error/>
+      <ApiKeyCreateForm {path} {groups} {targets} {input} {issue} requestId={randomUUID()}/>
+    </section>
+    {issued && <section class="panel api-issued" aria-labelledby="api-issued-title" data-api-secret-panel>
+      <header class="api-block-head">
+        <div class="api-issued-title"><Check size={19} aria-hidden="true"/><h2 id="api-issued-title">Ключ выпущен</h2></div>
+        <a class="api-icon-button" href={path} aria-label="Закрыть секретный ключ" data-secret-dismiss><X size={18} aria-hidden="true"/></a>
+      </header>
+      <p><strong>{issued.name}.</strong> Скопируйте секрет сейчас. Он доступен только при выпуске.</p>
+      <div class="api-secret-row">
+        <input type="password" value={issued.secret} readonly autocomplete="off" spellcheck="false" aria-label="Новый API-ключ" id="issued-api-secret" data-api-secret/>
+        <button class="api-icon-button" type="button" aria-controls="issued-api-secret" aria-label="Показать ключ" data-secret-reveal><Eye size={18} aria-hidden="true"/><EyeOff size={18} aria-hidden="true"/></button>
+        <button class="button quiet" type="button" data-api-copy-button><Copy size={15} aria-hidden="true"/>Копировать ключ</button>
+      </div>
+      <p class="hint" role="status" data-api-copy-status></p>
+    </section>}
+    <EnrollmentRequestGuide endpoint={origin+enrollmentPath} keys={activeKeys} {targets} preferred={issued?.id}/>
+    <section id="my-api-keys" class="panel api-key-panel" aria-labelledby="api-key-list-title">
+      <header class="api-block-head"><h2 id="api-key-list-title">Ключи интеграций</h2></header>
+      {keys.length ? <table class="api-key-list" aria-labelledby="api-key-list-title">
+        <thead><tr><th>Название и ключ</th><th>Назначение</th><th>Выпущен</th><th>Последний запрос</th><th><span class="sr-only">Действия</span></th></tr></thead>
+        <tbody>{keys.map(k=><tr>
+          <th scope="row"><h3>{k.name}</h3><code>{k.prefix}••••</code>
+            <small class:list={['api-key-state',{active:!k.revoked_at && k.target_available}]}>{k.revoked_at ? 'Отозван' : k.target_available ? 'Активен' : 'Назначение недоступно'}</small>
+          </th>
+          <td data-label="Назначение"><div class="api-key-target">
+            <strong>{k.course_title ?? (k.group_id ? 'Все курсы группы' : 'Только профиль')}</strong>
+            {k.group_id && <a href={'/admin/groups/'+k.group_id}>{k.group_name}</a>}
+            {k.consultation_limit>0 && <small>Консультаций при зачислении · {k.consultation_limit}</small>}
+          </div></td>
+          <td data-label="Выпущен"><time datetime={k.created_at.toISOString()}>{displayDate(k.created_at)}</time></td>
+          <td data-label="Последний запрос">{k.last_used_at ? <time datetime={k.last_used_at.toISOString()}>{displayDate(k.last_used_at)}</time> : 'Запросов пока нет'}</td>
+          <td class="api-row-action">{!k.revoked_at && <details class="api-revoke">
+            <summary><ShieldOff size={15} aria-hidden="true"/>Отозвать ключ</summary>
+            <form method="post" action={path}>
+              <input type="hidden" name="action" value="revoke"/><input type="hidden" name="key_id" value={k.id}/>
+              <p>Остановить запросы с этим ключом?</p><div><button class="api-destructive" type="submit">Подтвердить отзыв</button>
+              <button type="button" data-revoke-cancel>Отмена</button></div>
+            </form>
+          </details>}</td>
+        </tr>)}</tbody>
+      </table> : <div class="api-key-empty"><KeyRound size={22} aria-hidden="true"/><div><strong>Ключей пока нет</strong><p>Создайте первый ключ для подключения своего сервера.</p></div></div>}
+    </section>
+  </div>
+</Shell>
+<script>
+  const createPanel=document.querySelector<HTMLElement>('#new-api-key')!;
+  const toggle=document.querySelector<HTMLElement>('[data-create-toggle]')!;
+  const showCreate=(show:boolean)=>{
+    createPanel.hidden=!show;
+    toggle.setAttribute('aria-expanded',String(show));
+    if (show) createPanel.querySelector<HTMLInputElement>('[name=name]')?.focus();
+    else toggle.focus();
+  };
+  toggle.addEventListener('click',e=>{e.preventDefault();showCreate(createPanel.hasAttribute('hidden'));});
+  createPanel.querySelector('[data-create-cancel]')?.addEventListener('click',e=>{
+    e.preventDefault();
+    createPanel.querySelector('form')?.reset();
+    showCreate(false);
+  });
+  for (const btn of document.querySelectorAll('[data-revoke-cancel]')) btn.addEventListener('click',()=>{
+    const details=btn.closest('details')!;
+    details.open=false;
+    details.querySelector('summary')?.focus();
+  });
+  const panel=document.querySelector<HTMLElement>('[data-api-secret-panel]');
+  if (panel) {
+    const value=panel.querySelector<HTMLInputElement>('[data-api-secret]')!;
+    const reveal=panel.querySelector<HTMLButtonElement>('[data-secret-reveal]')!;
+    const status=panel.querySelector<HTMLElement>('[data-api-copy-status]')!;
+    const visibility=(show:boolean)=>{
+      value.type=show?'text':'password';
+      reveal.setAttribute('aria-label',show?'Скрыть ключ':'Показать ключ');
+    };
+    reveal.addEventListener('click',()=>visibility(value.type==='password'));
+    panel.querySelector('[data-api-copy-button]')?.addEventListener('click',async()=>{
+      try {
+        await navigator.clipboard.writeText(value.value);
+        status.textContent='Ключ скопирован.';
+      } catch {
+        visibility(true);
+        value.focus();
+        value.select();
+        status.textContent='Ключ выделен. Скопируйте его вручную.';
+      }
+    });
+    window.addEventListener('pagehide',()=>{
+      value.value='';
+      value.removeAttribute('value');
+      panel.remove();
+    },{once:true});
+  }
+</script>

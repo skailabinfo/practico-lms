@@ -1,0 +1,18 @@
+node_modules
+.astro/
+dist/
+.env
+.env.*
+!.env.example
+.local/
+test-results/
+playwright-report/
+.DS_Store
+
+# Local exports and database snapshots
+*.dump
+*.backup
+*.log
+*.pem
+*.key
+/release/
