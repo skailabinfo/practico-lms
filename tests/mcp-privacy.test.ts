@@ -20,7 +20,7 @@ test('short names do not corrupt cabinet links, opaque participant codes or vers
   const redact=makePrivacyFilter(['A B D','Ирина']);
   const uuid='6a02030a-1111-4444-b444-123456abcdef';
   const stamp='1a2b3d4f'.repeat(8);
-  for (const value of [uuid,'https://lms.practico.ai/courses/'+uuid,'st_'+'1a2b3d4f'.repeat(3),stamp]) {
+  for (const value of [uuid,'https://learn.example.org/courses/'+uuid,'st_'+'1a2b3d4f'.repeat(3),stamp]) {
     assert.equal(redact(value),value);
   }
   const handoutFilter=makePrivacyFilter(['Студент 90e2','F','FC']);

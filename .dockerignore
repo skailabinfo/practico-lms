@@ -12,3 +12,11 @@
 !migrations/
 !migrations/**
 **/.DS_Store
+!LICENSE
+!THIRD_PARTY.md
+**/.env*
+**/*.pem
+**/*.key
+**/*.dump
+**/*.backup
+**/*.log

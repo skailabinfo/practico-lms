@@ -1,0 +1,26 @@
+name: Предложение
+description: Новый сценарий, улучшение существующей функции или интеграция
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опишите задачу на вымышленном примере. Перед публикацией проверьте, есть ли похожая тема в Issues или ROADMAP.md.
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Кому и для чего нужна доработка
+      description: Что пользователь пытается сделать и где возникает затруднение?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Как проверить результат
+      description: Какой результат покажет, что задача решена?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Что уже пробовали
+      description: Подойдет ли изменение настроек, темы или внешней интеграции? Какие есть ограничения?

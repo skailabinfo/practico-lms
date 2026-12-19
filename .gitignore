@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 .astro/
 dist/
 .env
@@ -8,3 +8,11 @@ dist/
 test-results/
 playwright-report/
 .DS_Store
+
+# Local exports and database snapshots
+*.dump
+*.backup
+*.log
+*.pem
+*.key
+/release/

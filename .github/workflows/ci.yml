@@ -3,7 +3,6 @@ name: Practico LMS
 on:
   workflow_dispatch:
   push:
-    branches-ignore: [deploy/staging]
   pull_request:
 
 permissions:
@@ -36,11 +35,22 @@ jobs:
           - 18025:8025
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
+      - run: npm run check:project
       - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm sbom --package-lock-only --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.cdx.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-inventory
+          path: ${{ runner.temp }}/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
       - run: npm run check
       - run: npm run lint
       - run: npm test
@@ -74,54 +84,3 @@ jobs:
           docker stop practico-ci
           trap - EXIT
           npm run test:mail-retry
-      - name: Save verified image for publication
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: docker save practico-lms:verified | gzip -1 > "${RUNNER_TEMP}/practico-lms.tar.gz"
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        with:
-          name: verified-image
-          path: ${{ runner.temp }}/practico-lms.tar.gz
-          compression-level: 0
-          retention-days: 1
-
-  publish:
-    needs: verify
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      packages: write
-      contents: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: verified-image
-          path: ${{ runner.temp }}
-      - name: Publish tested image to GitHub Container Registry
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
-          docker load -i "${RUNNER_TEMP}/practico-lms.tar.gz"
-          docker tag practico-lms:verified "$image"
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$image"
-
-  promote:
-    needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: promote-staging
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Promote current verified main to the Timeweb deployment branch
-        run: |
-          git fetch origin main
-          if [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ]; then
-            git push origin "${GITHUB_SHA}:refs/heads/deploy/staging"
-          fi

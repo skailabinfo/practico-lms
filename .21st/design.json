@@ -1,7 +1,7 @@
 {
   "version": 1,
   "project": {"name":"Practico LMS","productType":"Russian-language learning portal and administration","stack":["Astro SSR","React","TypeScript","Tailwind CSS"]},
-  "sources": {"tokens":["src/styles/global.css","src/lib/appearance.ts"],"components":["src/components"],"assets":["public/brand"],"instructions":["AGENTS.md",".21st/DESIGN.md","PRACTICO_LMS_HANDOFF.md"]},
+  "sources": {"tokens":["src/styles/global.css","src/lib/appearance.ts"],"components":["src/components"],"assets":["public/brand"],"instructions":["AGENTS.md",".21st/DESIGN.md","docs/ARCHITECTURE.md"]},
   "design": {
     "colorMode":"light and dark",
     "colors":{"brand":"#0080FF","action":"#005FCC","ink":"#182332","muted":"#566275","line":"#8C98A939","surface":"#FFFFFF","canvas":"#F4F7FC","blueSoft":"#E6EFFA","green":"#257F46","greenSoft":"#E9F6EF","orange":"#BB3711","orangeSoft":"#FFF0EB","violet":"#5243C3","violetSoft":"#EFEEFA"},

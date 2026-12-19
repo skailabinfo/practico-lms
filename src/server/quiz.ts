@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { booleanChoices, questionKinds, quizLimits, type QuizDraft, type QuestionKind } from '../lib/quiz-format.ts';
+import { normalizedAnswer } from './quiz-grading.ts';
 import { FieldError, field } from './validation.ts';
 
+export { gradeQuiz, manualQuestion, quizMaximum, quizReview } from './quiz-grading.ts';
 export type { QuizDraft } from '../lib/quiz-format.ts';
 export type QuizOption = { id: string; text: string };
 export type PublicQuestion = { id: string; prompt: string; options: QuizOption[]; leftItems?: QuizOption[]; kind?: QuestionKind; points?: number };
@@ -13,9 +15,6 @@ export type QuizQuestion = PublicQuestion & {
   explanation: string;
 };
 export type ManualMarks = Record<string,{points:number;comment:string}>;
-export function manualQuestion(question: Pick<QuizQuestion,'kind'|'accepted'>) {
-  return question.kind==='long' || (question.kind==='text' && !question.accepted?.length);
-}
 export type QuizAnswers = Record<string, string | string[]>;
 
 export function quizDraft(form: FormData): QuizDraft[] {
@@ -64,10 +63,6 @@ export function draftFromQuiz(quiz: QuizQuestion[]): QuizDraft[] {
     ...(question.accepted ? {accepted:question.accepted} : {}),
     ...(question.leftItems ? {pairs:question.leftItems.map(left=>({left:left.text,right:question.options.find(right=>right.id===question.matches?.[left.id])!.text}))} : {}),
   }));
-}
-
-function normalizedAnswer(answer: string) {
-  return answer.normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');
 }
 
 export function checkQuizSize(drafts: QuizDraft[]) {
@@ -143,56 +138,4 @@ export function readQuizAnswers(form: FormData): QuizAnswers {
     answers[id] = previous === undefined ? value : Array.isArray(previous) ? [...previous,value] : [previous,value];
   }
   return answers;
-}
-
-function correctAnswer(question: QuizQuestion, response: string | string[] | undefined) {
-  if (manualQuestion(question)) return false;
-  if (question.kind==='matching') return question.leftItems!.every((left,i)=>Array.isArray(response) && question.matches![left.id]===response[i]);
-  if (question.kind === 'exact' || question.kind === 'text') {
-    return typeof response === 'string' && question.accepted!.some(answer => normalizedAnswer(answer) === normalizedAnswer(response));
-  }
-  if (question.kind === 'multiple') {
-    const choices = Array.isArray(response) ? response : [response];
-    return choices.length === question.correctIds!.length && question.correctIds!.every(id => choices.includes(id));
-  }
-  return response === question.correctId;
-}
-
-function validAnswer(question: QuizQuestion, response: string | string[] | undefined) {
-  if (question.kind==='matching') return Array.isArray(response) && response.length===question.leftItems!.length &&
-    new Set(response).size===response.length && response.every(id=>question.options.some(option=>option.id===id));
-  if (question.kind === 'long') return typeof response==='string' && response.length<=quizLimits.longAnswer && Boolean(response.trim());
-  if (question.kind === 'text' || question.kind==='exact') return typeof response === 'string' && response.length <= quizLimits.answer && Boolean(response.trim());
-  if (typeof response === 'string') return question.options.some(option => option.id === response);
-  if (question.kind !== 'multiple' || !response?.length || response.length > question.options.length) return false;
-  return new Set(response).size === response.length && response.every(id => question.options.some(option => option.id === id));
-}
-
-export function gradeQuiz(quiz: QuizQuestion[], answers: QuizAnswers) {
-  if (!quiz.length || Object.keys(answers).length !== quiz.length || quiz.some(question => !validAnswer(question,answers[question.id]))) {
-    const message=quiz.some(q=>q.kind==='matching' && !validAnswer(q,answers[q.id]))
-      ? 'Выберите соответствие для каждого элемента. Каждый вариант можно использовать один раз.' : 'Ответьте на каждый вопрос.';
-    throw new FieldError(message,'answers');
-  }
-  return quiz.reduce((score,question) => score + (correctAnswer(question,answers[question.id]) ? question.points ?? 1 : 0),0);
-}
-
-export const quizMaximum = (quiz: QuizQuestion[]) => quiz.reduce((total,question) => total+(question.points ?? 1),0);
-
-export function quizReview(quiz: QuizQuestion[], answers: QuizAnswers, marks:ManualMarks={}) {
-  return quiz.map(question => {
-    const answer = answers[question.id];
-    const selected = Array.isArray(answer) ? answer : [answer];
-    const correctIds = question.correctIds ?? [question.correctId];
-    const manual=manualQuestion(question);
-    const mark=marks[question.id];
-    const matched=(keys:(string|undefined)[]) => question.leftItems!.map((left,i)=>left.text+' → '+(question.options.find(right=>right.id===keys[i])?.text ?? '')).join('\n');
-    return {
-      prompt:question.prompt,manual,mark,maximum:question.points ?? 1,
-      correct:manual ? mark?.points===(question.points ?? 1) : correctAnswer(question,answer),
-      correctText:question.kind==='matching' ? matched(question.leftItems!.map(left=>question.matches![left.id])) : (question.accepted ?? question.options.filter(option => correctIds.includes(option.id)).map(option => option.text)).join(' / '),
-      submitted:question.kind==='matching' ? matched(selected) : (manual || question.kind==='text' || question.kind==='exact') ? String(answer ?? '') : question.options.filter(option => selected.includes(option.id)).map(option => option.text).join(' / '),
-      explanation:question.explanation,
-    };
-  });
 }
