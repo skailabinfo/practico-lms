@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Сообщить об уязвимости
+    url: https://github.com/skailabinfo/practico-lms/security/policy
+    about: Проверьте способ конфиденциальной связи. Не публикуйте детали уязвимости в Issues.
+  - name: Помощь ученику или преподавателю
+    url: https://github.com/skailabinfo/practico-lms/blob/main/SUPPORT.md
+    about: Как связаться со школой по поводу доступа, работы или оценки.

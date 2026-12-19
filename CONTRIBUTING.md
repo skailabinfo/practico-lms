@@ -17,6 +17,7 @@
 Для проверки кода используйте версию Node.js из [`.nvmrc`](.nvmrc) и npm 11. Запускайте команды из корня репозитория.
 
 ```sh
+npm run check:project
 npm ci
 npm run check
 npm run lint
